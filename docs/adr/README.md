@@ -9,3 +9,4 @@ Decisões difíceis de reverter, com contexto e alternativas. Crie com `/adr`. M
 | [0003](0003-licenca-idioma-e-merge.md) | Licença AGPL-3.0-only, pt-BR no código e merge por rebase | aceito |
 | [0004](0004-repositorio-separado-com-crates-copiados.md) | Repositório separado com crates copiados do Emissor de NFS-e | aceito |
 | [0005](0005-idempotencia-pela-chave-de-acesso.md) | Idempotência da emissão pela chave de acesso | aceito |
+| [0006](0006-duplicidade-539-e-denegacao.md) | Duplicidade 539, retorno ilegível e denegação na emissão | aceito |

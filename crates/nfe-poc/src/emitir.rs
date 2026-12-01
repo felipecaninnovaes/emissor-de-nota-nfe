@@ -1,4 +1,4 @@
-//! `emitir` (R7–R9, R11, R12; ADR 0005).
+//! `emitir` (R7–R9, R11, R12; ADRs 0005 e 0006).
 //!
 //! Idempotência: a chave de acesso identifica a nota. Depois que o lote sai, qualquer dúvida
 //! (timeout, conexão caída, retorno ilegível, duplicidade 204/539) leva a **uma** consulta pela
