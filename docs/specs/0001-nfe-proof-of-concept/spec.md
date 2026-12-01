@@ -1,6 +1,6 @@
 # 0001 — Prova de conceito da NF-e em homologação (Fase 0)
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-01
 - **ADRs relacionados:** [0003](../../adr/0003-licenca-idioma-e-merge.md), [0004](../../adr/0004-repositorio-separado-com-crates-copiados.md), [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0006](../../adr/0006-duplicidade-539-e-denegacao.md). Base: [analise-de-requisitos.md](../../analise-de-requisitos.md) §2.3, §2.4, §4.6, §4.7, §9.
@@ -97,3 +97,4 @@ Cada critério vira pelo menos um teste (CA15 é verificação manual).
 | 2026-12-01 | CA15: a inutilização em SP espera 998 em vez de 102 | A homologação SP devolveu 998 "Serviço Desativado": o Ajuste SINIEF 40/2026 dispensou a inutilização em AC, BA e SP. Aprovado pelo usuário |
 | 2026-12-01 | R13: CODE-128 subconjunto B para chave com CNPJ alfanumérico | O subconjunto C só codifica dígitos (achado da revisão) |
 | 2026-12-01 | ADRs relacionados apontam para 0003–0006 | Os ADRs previstos foram criados |
+| 2026-12-01 | Status: implementada | Tarefas T1–T17 concluídas e roteiro de homologação executado (CA15) |

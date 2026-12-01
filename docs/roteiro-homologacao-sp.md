@@ -44,6 +44,6 @@ Preencha depois de executar. Anote os cStat de rejeição que aparecerem: eles v
 | 2 | 2026-12-01 | 696 | Operação com não contribuinte deve indicar operação com consumidor final | — | 1ª tentativa: o exemplo de config tinha `consumidor_final = false` com `ind_ie_dest = 9`; corrigido no código (recusa antes do envio) e no exemplo |
 | 2 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | lote 104; série 1, número 1; `procNFe` gravado |
 | 3 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | mesmo protocolo |
-| 4 | 2026-12-01 | — | — | — | PDF gerado; conferência visual pela pessoa responsável |
+| 4 | 2026-12-01 | — | — | — | PDF gerado e conferido pela pessoa responsável: chave em grupos de 4, código de barras lido, marca "SEM VALOR FISCAL" |
 | 5 | 2026-12-01 | 135 | Evento registrado e vinculado a NF-e | 135260011113264 | lote de evento 128; `procEvento` gravado |
 | 6 | 2026-12-01 | 998 | Rejeição: Serviço Desativado | — | faixa 2–4; inutilização desativada em SP (Ajuste SINIEF 40/2026) |

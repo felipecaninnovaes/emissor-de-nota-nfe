@@ -100,7 +100,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_pdf::code128::tests::decodifica_chave`, `nfe_pdf::danfe::tests::gera_pdf` (CA14)
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T17** — roteiro manual, `architecture.md`, `CHANGELOG.md`; execução pelo usuário; mensagens pt-BR para os `cStat` vistos
+- [x] **T17** — roteiro manual, `architecture.md`, `CHANGELOG.md`; execução pelo usuário; mensagens pt-BR para os `cStat` vistos
   - Requisitos: R15, R16
   - Arquivos: `docs/roteiro-homologacao-sp.md`, `docs/architecture.md`, `CHANGELOG.md`, `crates/nfe-poc/src/mensagens.rs`
   - Teste: `nfe_poc::mensagens::tests::*`; CA15 manual (107, 100, 100, 135, 102 registrados)
@@ -124,4 +124,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T15: código em `src/eventos.rs` (não `cancelar.rs`/`inutilizar.rs`); sem `--protocolo`, o `cancelar` lê o `nProt` do `procNFe` gravado (`nfe_xml::ler_proc_nfe`).
 - T16: DANFE testado por leitura dos campos, decodificação do CODE-128C e geração de `%PDF-`; o layout não foi conferido visualmente pelo agente (sem renderizador de PDF no ambiente). `danfe` não pede senha nem usa rede.
 - Revisão (`/review`): retorno ilegível depois do envio agora reconcilia pela chave; 539 consulta a chave do `xMotivo` e não diz mais que o número está livre; denegação grava o `procNFe` e não manda usar `--forcar`; CODE-128 B para chave alfanumérica; valores além do leiaute viram erro (sem estouro); repetir cancelamento/inutilização grava `-N` em vez de sobrescrever; `fmt-file` recebe o caminho por variável de ambiente; CA16 ganhou `senha_e_pedida_uma_vez_sem_eco_e_nao_vai_para_a_saida`.
-- T17: roteiro, `architecture.md` e `CHANGELOG.md` prontos; `mensagens.rs` já orienta 108/109, 204/539, 217 e 656. Falta a execução manual em homologação (CA15) e acrescentar as mensagens dos cStat que aparecerem nela: por isso a T17 continua aberta.
+- T17: roteiro, `architecture.md` e `CHANGELOG.md` prontos; `mensagens.rs` já orienta 108/109, 204/539, 217 e 656. Roteiro executado em 2026-12-01 (107, 100, 100, DANFE conferido, 135, 998); a 696 e a 998 viraram mensagens em `mensagens.rs`. A inutilização em SP devolve 998 (Ajuste SINIEF 40/2026), e o CA15 foi ajustado na spec.
