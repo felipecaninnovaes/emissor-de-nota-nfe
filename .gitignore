@@ -6,7 +6,13 @@
 *.key
 *.p12
 *.pfx
+*.crt
+*.cer
 secrets/
+/certs/
+# Certificados autoassinados de teste (sem valor fora dos testes)
+!**/tests/fixtures/*.pfx
+!**/tests/fixtures/*.pem
 
 # --- IA / preferências pessoais ---
 CLAUDE.local.md
@@ -32,7 +38,16 @@ coverage/
 tmp/
 
 # --- Stack ---
-# TODO(bootstrap): adicionar entradas da stack (node_modules/, target/, .venv/, dist/, bin/ ...)
+/target/
+# Saída da nfe-poc (XML enviados e retornados, PDFs) e configuração local com dados da empresa
+/saida/
+nfe-poc.toml
+*.danfe.pdf
+# XML de clientes nunca entram; só schemas oficiais, exemplos sem dados reais e fixtures de teste
+*.xml
+!/xsd/**/*.xml
+!/exemplos/**/*.xml
+!**/tests/fixtures/*.xml
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

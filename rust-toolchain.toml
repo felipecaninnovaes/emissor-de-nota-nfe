@@ -1,0 +1,6 @@
+# Versão usada no desenvolvimento e no CI. A versão mínima suportada é a do `rust-version` em
+# Cargo.toml. Ao trocar aqui, troque também `dtolnay/rust-toolchain@` em .github/workflows/ci.yml.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

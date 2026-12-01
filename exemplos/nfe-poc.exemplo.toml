@@ -1,0 +1,70 @@
+# Modelo da configuração da nfe-poc. Copie para nfe-poc.toml na raiz (ignorado pelo git)
+# e troque pelos dados da empresa de teste. Nenhum dado aqui é real.
+# A senha do certificado NÃO vai aqui: a CLI pede no terminal, sem eco.
+
+natureza_operacao = "Venda de mercadoria"
+forma_pagamento = "01"          # tPag: 01 dinheiro, 17 PIX
+consumidor_final = true         # indFinal: obrigatório true com ind_ie_dest = 9 (cStat 696)
+saida = "saida"                 # pasta dos XML enviados e retornados (ignorada pelo git)
+xmllint = "xmllint"             # programa xmllint (PATH ou caminho completo)
+# xsd = "xsd"                   # pasta dos XSD; sem ela, a xsd/ do repositório onde a CLI foi compilada
+# Caminhos relativos (saida, xsd, pfx, raizes_extras) valem a partir da pasta deste arquivo.
+
+[certificado]
+pfx = "C:/caminho/para/e-cnpj-a1.pfx"
+# Cadeia ICP-Brasil em PEM, se o Windows não reconhecer o servidor de homologação de SP:
+raizes_extras = []
+
+[emitente]
+cnpj = "11222333000181"
+razao_social = "Empresa de Teste Ltda"
+ie = "111111111119"
+
+[emitente.endereco]
+logradouro = "Rua de Teste"
+numero = "100"
+bairro = "Centro"
+codigo_municipio = "3550308"
+municipio = "Sao Paulo"
+uf = "SP"
+cep = "01001000"
+fone = "1130000000"
+
+[destinatario]
+cnpj = "12ABC34501DE35"         # ou cpf = "..."
+nome = "Cliente de Teste"       # em homologação vai o texto exigido pela SEFAZ
+ind_ie_dest = 9                 # 1 contribuinte, 2 isento, 9 não contribuinte
+
+[destinatario.endereco]
+logradouro = "Rua de Teste"
+numero = "200"
+bairro = "Se"
+codigo_municipio = "3550308"
+municipio = "Sao Paulo"
+uf = "SP"
+cep = "01001000"
+
+[item]
+codigo = "001"
+descricao = "Produto de teste"
+ncm = "61091000"
+unidade = "UN"
+quantidade = "2"
+valor_unitario = "50.00"
+
+# Opcional; sem esta seção valem os valores do ano-teste 2026 (confirmar com a contabilidade).
+[ibs_cbs]
+cst = "000"
+c_class_trib = "000001"
+p_ibs_uf = "0.1"
+p_ibs_mun = "0"
+p_cbs = "0.9"
+
+[responsavel_tecnico]
+cnpj = "11222333000181"
+contato = "Responsavel de Teste"
+email = "teste@example.com"
+fone = "1130000000"
+# Só se a SEFAZ exigir CSRT:
+# id_csrt = "01"
+# csrt = "..."

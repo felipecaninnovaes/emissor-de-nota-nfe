@@ -1,9 +1,9 @@
 # 0001 — Prova de conceito da NF-e em homologação (Fase 0)
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-01
-- **ADRs relacionados:** a criar — licença e idioma do código (AGPL, pt-BR); idempotência pela chave de acesso. Base: [analise-de-requisitos.md](../../analise-de-requisitos.md) §2.3, §2.4, §4.6, §4.7, §9.
+- **ADRs relacionados:** [0003](../../adr/0003-licenca-idioma-e-merge.md), [0004](../../adr/0004-repositorio-separado-com-crates-copiados.md), [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0006](../../adr/0006-duplicidade-539-e-denegacao.md). Base: [analise-de-requisitos.md](../../analise-de-requisitos.md) §2.3, §2.4, §4.6, §4.7, §9.
 
 ## Contexto e problema
 O emissor de NF-e modelo 55 vai reaproveitar a stack do Emissor de NFS-e (`D:\PROJECTS\emissor-de-nota`), mas a integração é outra: SOAP 1.2 com o autorizador da UF, leiaute 4.00 com IBS/CBS, chave de acesso de 44 dígitos, eventos e inutilização. Antes de investir no app desktop é preciso provar, de ponta a ponta e em homologação, que certificado A1, mTLS, assinatura XMLDSIG, leiaute e transporte SOAP são aceitos pela SEFAZ-SP. O repositório (`git@github.com:felipecaninnovaes/emissor-de-nota-nfe.git`) ainda é o modelo sem bootstrap, então esta spec inclui a fundação do workspace Rust.
@@ -39,7 +39,7 @@ O emissor de NF-e modelo 55 vai reaproveitar a stack do Emissor de NFS-e (`D:\PR
 | R10 | A CLI `nfe-poc` tem os subcomandos `status`, `emitir`, `consultar`, `cancelar`, `inutilizar` e `danfe`. Certificado por caminho do `.pfx` e senha pedida no terminal (sem eco, nunca por argumento nem variável de ambiente); dados do emitente e do destinatário por um arquivo de configuração local fora do repositório (com `exemplos/` versionado sem dados reais); série e número por argumento. | obrigatório |
 | R11 | Cada operação grava em uma pasta de saída o XML enviado e o retornado (`<chave>-nfe.xml`, `<chave>-procNFe.xml`, `<chave>-110111-01-procEvento.xml`, `inut-<serie>-<ini>-<fim>.xml`), e a CLI imprime `cStat`, `xMotivo` e protocolo. | obrigatório |
 | R12 | Resposta duplicidade (204/539) ou falha de rede/timeout após o envio no `emitir` leva a CLI a consultar o protocolo pela chave antes de qualquer novo envio e a informar o resultado; nunca reenvia automaticamente. | obrigatório |
-| R13 | `nfe-pdf` gera, a partir do `procNFe`, um DANFE simples em PDF com a chave em grupos de 4, o código de barras CODE-128C da chave, emitente, destinatário, item, totais, protocolo e a marca "SEM VALOR FISCAL", usando `krilla` (código de barras desenhado sem dependência nova, ou dependência justificada). | obrigatório |
+| R13 | `nfe-pdf` gera, a partir do `procNFe`, um DANFE simples em PDF com a chave em grupos de 4, o código de barras CODE-128 da chave (subconjunto C; com CNPJ alfanumérico, C nos dígitos e B nas letras), emitente, destinatário, item, totais, protocolo e a marca "SEM VALOR FISCAL", usando `krilla` (código de barras desenhado sem dependência nova, ou dependência justificada). | obrigatório |
 | R14 | Nenhum segredo, `.pfx`, XML de cliente ou dado real entra no repositório ou em log; os testes usam o certificado autoassinado de teste copiado do projeto atual. | obrigatório |
 | R15 | Roteiro manual em `docs/` (status → emitir → consultar → danfe → cancelar → inutilizar) executado pelo usuário em homologação SP, com data, `cStat` e observações de cada passo. | obrigatório |
 | R16 | Mensagens de rejeição com orientação em pt-BR para os `cStat` encontrados no roteiro manual. | desejável |
@@ -61,7 +61,7 @@ Cada critério vira pelo menos um teste (CA15 é verificação manual).
 - **CA12 (R12)** — Dado timeout no envio, ou retorno 204/539, quando `emitir` roda, então a CLI chama `NFeConsultaProtocolo4` pela chave, grava o `procNFe` se a nota existir e não reenvia em nenhum caso.
 - **CA13 (R8)** — Dada a SEFAZ simulada para `status`, `cancelar` (135) e `inutilizar` (102), quando cada subcomando roda, então os XMLs de retorno são lidos e gravados conforme R11.
 - **CA14 (R13)** — Dado um `procNFe` de exemplo, quando `danfe` roda, então gera um PDF com a chave formatada e um código de barras CODE-128C cuja decodificação (teste com o padrão de barras esperado) devolve a chave.
-- **CA15 (R15)** — Dado o certificado e a empresa de teste em SP, quando o usuário executa o roteiro em homologação, então obtém 107 no status, 100 na autorização, 100 na consulta, 135 no cancelamento e 102 na inutilização, registrados no documento.
+- **CA15 (R15)** — Dado o certificado e a empresa de teste em SP, quando o usuário executa o roteiro em homologação, então obtém 107 no status, 100 na autorização, 100 na consulta, 135 no cancelamento e, na inutilização, 998 (serviço desativado em SP pelo Ajuste SINIEF 40/2026) com a orientação em pt-BR; 102 só em UF que ainda inutiliza. Tudo registrado no documento.
 - **CA16 (R10, R14)** — Dado `nfe-poc` sem senha no terminal, quando qualquer subcomando que assina é executado, então a senha é pedida sem eco e não aparece em log nem em arquivo gravado.
 
 ## Casos de borda e erros
@@ -94,3 +94,8 @@ Cada critério vira pelo menos um teste (CA15 é verificação manual).
 |---|---|---|
 | 2026-12-01 | Criação | Fase 0 da [análise de requisitos](../../analise-de-requisitos.md) |
 | 2026-12-01 | Endereço do repositório no GitHub em Contexto e R1; spec aprovada | Pedido do usuário |
+| 2026-12-01 | CA15: a inutilização em SP espera 998 em vez de 102 | A homologação SP devolveu 998 "Serviço Desativado": o Ajuste SINIEF 40/2026 dispensou a inutilização em AC, BA e SP. Aprovado pelo usuário |
+| 2026-12-01 | R13: CODE-128 subconjunto B para chave com CNPJ alfanumérico | O subconjunto C só codifica dígitos (achado da revisão) |
+| 2026-12-01 | ADRs relacionados apontam para 0003–0006 | Os ADRs previstos foram criados |
+| 2026-12-01 | R13: chave alfanumérica mistura os subconjuntos C e B | Só em B, as barras ficavam estreitas demais (cerca de 0,145 mm) para a caixa do DANFE (achado do /ship) |
+| 2026-12-01 | Status: implementada | Tarefas T1–T17 concluídas e roteiro de homologação executado (CA15) |

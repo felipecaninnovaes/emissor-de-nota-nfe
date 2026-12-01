@@ -1,0 +1,17 @@
+[package]
+name = "nfe-xml"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+chrono = "0.4.45"
+nfe-cert = { version = "0.1.0", path = "../nfe-cert" }
+nfe-core = { version = "0.1.0", path = "../nfe-core" }
+roxmltree = "0.21.1"
+rsa = { version = "0.9", features = ["sha1", "sha2"] }
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2.0.21"

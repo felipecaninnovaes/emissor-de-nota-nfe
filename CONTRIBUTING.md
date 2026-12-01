@@ -14,8 +14,10 @@ Todos os comandos estão em `just --list`.
 1. Para mudanças não triviais, abra uma issue antes para alinhar o problema.
 2. Crie uma branch a partir da `main`: `feat/…`, `fix/…`, `docs/…`, `refactor/…`, `chore/…`.
 3. Mudança de comportamento vem com teste; correção de bug vem com teste que a reproduz.
-4. Commits em [Conventional Commits](https://www.conventionalcommits.org/pt-br/v1.0.0/), em inglês.
-5. Abra o PR preenchendo o template. O título do PR também deve ser Conventional — ele vira o commit do squash.
+4. Commits em [Conventional Commits](https://www.conventionalcommits.org/pt-br/v1.0.0/): tipo em inglês (`feat`, `fix`…), assunto em pt-BR. Código, identificadores, comentários e mensagens também em pt-BR.
+5. Abra o PR preenchendo o template. O título do PR também deve ser Conventional. O merge é por rebase, sem squash: cada commit da branch chega à `main`.
+
+Ao contribuir, você concorda em licenciar sua contribuição sob a [AGPL-3.0-only](LICENSE).
 
 Features maiores usam specs em `docs/specs/` (veja [docs/workflow.md](docs/workflow.md)). Decisões arquiteturais ficam em [docs/adr/](docs/adr/).
 

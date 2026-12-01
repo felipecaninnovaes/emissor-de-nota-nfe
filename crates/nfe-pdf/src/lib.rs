@@ -1,0 +1,8 @@
+//! DANFE simples em PDF a partir do `nfeProc` (spec 0001, R13).
+
+pub mod code128;
+pub mod danfe;
+pub mod fontes;
+
+pub use danfe::{DadosDanfe, ErroPdf, gerar_danfe};
+pub use fontes::{ErroFonte, Fonte, Fontes};

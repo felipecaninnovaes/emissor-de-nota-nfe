@@ -1,6 +1,6 @@
 # 0002 — Fundação para desenvolvimento assistido por IA
 
-- **Status:** aceito
+- **Status:** aceito; itens **Git** (squash), **Idioma** e **Público** substituídos por [0003](0003-licenca-idioma-e-merge.md)
 - **Data:** 2026-11-11
 
 ## Contexto

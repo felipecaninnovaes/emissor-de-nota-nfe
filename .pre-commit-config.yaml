@@ -1,6 +1,8 @@
 # Hooks agnósticos de linguagem. `just setup` instala; `just hooks-update` atualiza versões.
 # Hooks específicos da stack devem chamar o justfile (repo: local) para não duplicar config.
 default_install_hook_types: [pre-commit, commit-msg]
+# Schemas oficiais da SEFAZ ficam byte a byte como publicados (xsd/README.md).
+exclude: ^xsd/
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

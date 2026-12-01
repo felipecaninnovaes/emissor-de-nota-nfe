@@ -1,6 +1,6 @@
 name: pr-title
 
-# O título do PR vira a mensagem do squash merge, então precisa ser Conventional Commit.
+# O título do PR segue Conventional Commits (tipo em inglês, assunto em pt-BR; ADR 0003).
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -29,4 +29,4 @@ jobs:
             revert
             style
           subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: "O assunto deve começar com letra minúscula (inglês, imperativo)."
+          subjectPatternError: "O assunto deve começar com letra minúscula (pt-BR, imperativo)."

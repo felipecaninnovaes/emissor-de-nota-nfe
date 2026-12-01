@@ -1,7 +1,6 @@
 # Contrato de comandos do projeto.
 # Claude Code, hooks, pre-commit e CI chamam SOMENTE estas receitas:
-# troque a implementação, nunca o nome. Receitas ainda não configuradas
-# estão marcadas com TODO(bootstrap) e terminam com sucesso.
+# troque a implementação, nunca o nome.
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
@@ -9,37 +8,63 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list --unsorted
 
-# Instala dependências da stack e os git hooks
+# Instala os git hooks e baixa as dependências
 setup:
     pre-commit install --install-hooks --hook-type pre-commit --hook-type commit-msg
-    @echo "setup: TODO(bootstrap) instalar dependencias da stack"
+    cargo fetch --locked
 
-# Verificação completa (exigida pelo hook Stop e pelo CI)
-check: fmt-check lint test
+# Verificação completa do workspace (exigida pelo hook Stop; igual ao job `check` do CI)
+check: fmt-check lint _test-workspace
 
 # Formata todo o código
 fmt:
-    @echo "fmt: TODO(bootstrap)"
+    cargo fmt --all
 
 # Falha se algum arquivo não estiver formatado
 fmt-check:
-    @echo "fmt-check: TODO(bootstrap)"
+    cargo fmt --all --check
 
-# Formata um único arquivo (chamado pelo hook PostToolUse a cada edição)
-fmt-file file:
-    @echo "fmt-file: TODO(bootstrap) {{file}}"
+# Formata um único arquivo .rs; outras extensões são ignoradas (chamado pelo hook PostToolUse).
+# O caminho chega como variável de ambiente (`$file`), nunca interpolado no comando: um nome de
+# arquivo com aspas ou `;` não vira código.
+[windows]
+fmt-file $file:
+    if ($env:file -like '*.rs') { rustfmt --edition 2024 -- $env:file }
 
-# Lint + typecheck
+# Formata um único arquivo .rs; outras extensões são ignoradas (chamado pelo hook PostToolUse)
+[unix]
+fmt-file $file:
+    case "$file" in *.rs) rustfmt --edition 2024 -- "$file" ;; esac
+
+# Clippy em todo o workspace, avisos viram erro
 lint:
-    @echo "lint: TODO(bootstrap)"
+    cargo clippy --workspace --all-targets --locked -- -D warnings
 
-# Roda os testes; aceita caminho/filtro: just test path/to/test
+# Testes; aceita filtro e opções do cargo: just test -p nfe-xml, just test nome_do_teste
 test *args:
-    @echo "test: TODO(bootstrap) {{args}}"
+    cargo test --locked {{args}}
 
-# Build de produção
+# Testes do workspace para o check
+[windows]
+_test-workspace:
+    cargo test --workspace --locked
+
+# Testes do workspace para o check; identidade_mtls_a_partir_do_pfx só passa no Windows (fixture RC2-40 e OpenSSL 3)
+[unix]
+_test-workspace:
+    cargo test --workspace --locked -- --skip identidade_mtls_a_partir_do_pfx
+
+# Testes ignorados que precisam de xmllint e xmlsec1 no PATH (XSD oficial e conferência das assinaturas; pfx_reais_abrem_ate_o_mac precisa de PFX reais e fica de fora)
+test-xml:
+    cargo test --workspace --locked -- --ignored --skip identidade_mtls_a_partir_do_pfx --skip pfx_reais_abrem_ate_o_mac
+
+# Licenças e alertas de segurança das dependências
+deny:
+    cargo deny check advisories licenses
+
+# Build de release do workspace
 build:
-    @echo "build: TODO(bootstrap)"
+    cargo build --workspace --release --locked
 
 # Procura segredos no histórico git
 scan-secrets:

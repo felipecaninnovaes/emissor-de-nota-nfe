@@ -33,11 +33,11 @@ Numa branch `feat/NNNN-slug`, para cada tarefa: teste falhando → implementaç�
 Dois subagentes em paralelo, sem acesso à conversa: `spec-reviewer` (rastreabilidade R# → código → teste, bugs com cenário) e `security-reviewer`. Achados são consolidados por severidade; estilo é descartado de propósito — um revisor instruído a achar problemas sempre acha algo, e corrigir tudo gera abstrações desnecessárias.
 
 ### 5. `/ship` — PR
-Verifica, organiza commits, push (com confirmação) e `gh pr create` com o template. **Gate:** CI verde + merge humano (squash).
+Verifica, organiza commits, push (com confirmação) e `gh pr create` com o template. **Gate:** CI verde + merge humano (rebase, sem squash).
 
 ## Git
 - `main` sempre verde e protegida; trabalho em branches curtas (`feat/`, `fix/`, `refactor/`, `docs/`, `chore/`), vida de horas a poucos dias.
-- Conventional Commits em inglês; o título do PR vira o commit do squash.
+- Conventional Commits com tipo em inglês e assunto em pt-BR; merge por rebase, então cada commit da branch precisa fazer sentido sozinho ([ADR 0003](adr/0003-licenca-idioma-e-merge.md)).
 - Rebase na `main` antes do PR se houver conflito; force push só com `--force-with-lease` na própria branch.
 
 ## Onde cada regra vive
