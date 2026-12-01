@@ -30,3 +30,7 @@ jobs:
             style
           subjectPattern: ^(?![A-Z]).+$
           subjectPatternError: "O assunto deve começar com letra minúscula (pt-BR, imperativo)."
+          # O Dependabot escreve o título em inglês ("Bump x from y to z") e marca o PR com o
+          # rótulo `dependencies`; esses PRs não passam pela regra do assunto em pt-BR.
+          ignoreLabels: |
+            dependencies

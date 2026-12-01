@@ -17,5 +17,22 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # Versões principais da criptografia andam juntas (o rsa fixa der/sha1/sha2/x509-cert) e o
+    # código delas é copiado do Emissor de NFS-e (ADR 0004): atualização manual, com ADR.
+    ignore:
+      - dependency-name: der
+        update-types: [version-update:semver-major]
+      - dependency-name: sha1
+        update-types: [version-update:semver-major]
+      - dependency-name: sha2
+        update-types: [version-update:semver-major]
+      - dependency-name: x509-cert
+        update-types: [version-update:semver-major]
+      - dependency-name: rsa
+        update-types: [version-update:semver-major]
+      - dependency-name: p12-keystore
+        update-types: [version-update:semver-major]
+      - dependency-name: getrandom
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: build
