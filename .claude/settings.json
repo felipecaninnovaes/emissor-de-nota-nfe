@@ -48,6 +48,8 @@
       "Read(**/*.key)",
       "Read(**/*.p12)",
       "Read(**/*.pfx)",
+      "Read(**/saida/**)",
+      "Read(**/nfe-poc.toml)",
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",
       "Read(~/.config/gh/**)",

@@ -5,4 +5,4 @@ Este projeto adota o [Contributor Covenant, versão 2.1](https://www.contributor
 Em resumo: seja respeitoso, acolhedor e construtivo; assédio e comportamento excludente não são tolerados.
 
 ## Aplicação
-Casos de comportamento abusivo, de assédio ou inaceitável podem ser reportados para **TODO(bootstrap): contato**. Todas as denúncias serão analisadas com confidencialidade.
+Casos de comportamento abusivo, de assédio ou inaceitável podem ser reportados para o mantenedor pelo [reporte privado do GitHub](https://github.com/felipecaninnovaes/emissor-de-nota-nfe/security/advisories/new). Todas as denúncias serão analisadas com confidencialidade.

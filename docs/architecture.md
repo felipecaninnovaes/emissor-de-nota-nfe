@@ -1,22 +1,28 @@
 # Arquitetura
 
-> Só o que **não** é óbvio lendo o código: fronteiras, fluxos, integrações e o porquê. Estrutura de pastas o agente descobre sozinho — não liste aqui.
-
-<!-- TODO(bootstrap): primeira versão da arquitetura -->
+> Só o que **não** é óbvio lendo o código: fronteiras, fluxos, integrações e o porquê.
 
 ## Contexto
-Quem usa o sistema e com quais sistemas externos ele conversa.
+Fase 0 ([spec 0001](specs/0001-nfe-proof-of-concept/spec.md)): uma pessoa da empresa emissora roda a CLI `nfe-poc` no Windows com o e-CNPJ A1 dela e conversa com os web services de **homologação** da SEFAZ-SP. Não há banco de dados nem interface gráfica; o estado são os arquivos XML em `saida/`.
 
 ## Componentes
 | Componente | Responsabilidade | Depende de |
 |---|---|---|
+| `nfe-core` | tipos e regras sem E/S: CNPJ (inclusive alfanumérico), série, número, chave de acesso | — |
+| `nfe-cert` | abre o PKCS#12, inspeciona (CNPJ, validade, EKU) e assina RSA-SHA1 | `nfe-core` |
+| `nfe-xml` | monta NF-e, pedidos, evento e inutilização; C14N + XMLDSIG; valida no XSD; lê retornos e monta os `proc` | `nfe-core`, `nfe-cert` |
+| `nfe-sefaz` | envelope SOAP 1.2 e cliente HTTPS com mTLS; trait `Sefaz` | `nfe-cert` |
+| `nfe-pdf` | DANFE simples a partir do `nfeProc` | — |
+| `nfe-poc` | CLI: lê a config, pede a senha, orquestra, grava `saida/` | todos |
 
 ## Fluxos principais
-Caminho de uma requisição/evento importante, ponta a ponta.
+`emitir`: config + série/número → chave → NF-e → assinatura → validação XSD (`xmllint`) → `enviNFe` síncrono → `protNFe` 100 → `nfeProc` gravado com os bytes da NF-e enviada. Recibo (103) → `NFeRetAutorizacao4`. Duplicidade (204/539) ou falha depois do envio → consulta pela chave antes de qualquer reenvio (nunca automático).
 
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |
 |---|---|---|---|
+| SEFAZ-SP homologação (SOAP 1.2) | status, autorização, consultas, evento, inutilização | mTLS com o e-CNPJ A1 (senha pelo terminal) | nenhuma |
+| `xmllint` (processo local) | validar todo XML no XSD versionado antes de enviar | — | nenhuma |
 
 ## Decisões
 Ver [adr/](adr/).

@@ -10,7 +10,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_core::tests::workspace_compila`
   - Verificar: `just check`
 
-- [ ] **T2** — AGPL, pt-BR e merge por rebase; zerar `TODO(bootstrap)`
+- [x] **T2** — AGPL, pt-BR e merge por rebase; zerar `TODO(bootstrap)`
   - Requisitos: R2, R14
   - Arquivos: `LICENSE`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/workflow.md`, `docs/architecture.md`, `.github/workflows/pr-title.yml`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/config.yml`, `.claude/settings.json`, `docs/adr/0002-*`, `docs/adr/0003-*`
   - Teste: `rg "TODO\(bootstrap\)"` sem ocorrências fora de `.claude/`
