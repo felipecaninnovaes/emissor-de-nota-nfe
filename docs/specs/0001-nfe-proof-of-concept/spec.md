@@ -84,9 +84,9 @@ Cada critério vira pelo menos um teste (CA15 é verificação manual).
 - Plataforma principal Windows; testes que exigem `xmllint`/`xmlsec1` marcados `#[ignore]` e rodados no CI, como no projeto atual.
 
 ## Questões em aberto
-- [ ] Pacote de schemas exato (PL com RTC) e versão da NT 2025.002 em vigor na homologação SP em dez/2026 — baixar do Portal da NF-e no `/plan`.
-- [ ] SP exige CSRT/`hashCSRT` no `infRespTec` em homologação? Se sim, o usuário precisa obter o CSRT antes do roteiro manual.
-- [ ] O servidor de homologação da SEFAZ-SP valida com a cadeia do repositório do Windows ou é preciso embarcar raízes ICP-Brasil já nesta fase?
+- [x] Pacote de schemas exato (PL com RTC) e versão da NT 2025.002 em vigor na homologação SP em dez/2026. Resposta: `xsd/` junta PL_010h, PL_010d e PL_009 (origem e SHA-256 em `xsd/README.md`), e a NF-e foi autorizada com ele.
+- [x] SP exige CSRT/`hashCSRT` no `infRespTec` em homologação? Resposta: não; a NF-e foi autorizada (cStat 100) sem CSRT em 01/12/2026.
+- [ ] O servidor de homologação da SEFAZ-SP valida com a cadeia do repositório do Windows ou é preciso embarcar raízes ICP-Brasil já nesta fase? O navegador do Windows recusou a cadeia; falta registrar se a CLI precisou de `raizes_extras` no roteiro.
 - [ ] Quais campos e valores do grupo IBS/CBS (CST, `cClassTrib`) usar para a venda do Simples Nacional na NF-e — confirmar com a contabilidade ou com a NT.
 
 ## Histórico de mudanças
@@ -98,4 +98,5 @@ Cada critério vira pelo menos um teste (CA15 é verificação manual).
 | 2026-12-01 | R13: CODE-128 subconjunto B para chave com CNPJ alfanumérico | O subconjunto C só codifica dígitos (achado da revisão) |
 | 2026-12-01 | ADRs relacionados apontam para 0003–0006 | Os ADRs previstos foram criados |
 | 2026-12-01 | R13: chave alfanumérica mistura os subconjuntos C e B | Só em B, as barras ficavam estreitas demais (cerca de 0,145 mm) para a caixa do DANFE (achado do /ship) |
+| 2026-12-01 | Questões em aberto: respondidas as do pacote de schemas e do CSRT | Resultado do roteiro de homologação |
 | 2026-12-01 | Status: implementada | Tarefas T1–T17 concluídas e roteiro de homologação executado (CA15) |

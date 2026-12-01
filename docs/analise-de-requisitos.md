@@ -2,6 +2,13 @@
 
 Levantamento do que é preciso para construir um emissor desktop de NF-e com a mesma stack e o mesmo design do [Emissor de NFS-e](../../emissor-de-nota) (Rust + Tauri 2, design system "Emissor NFS-e"). Data: 01/12/2026. Itens marcados com **(conferir)** dependem de Nota Técnica ou legislação que muda com frequência e devem ser confirmados no [Portal Nacional da NF-e](https://www.nfe.fazenda.gov.br/portal) antes de virar spec.
 
+> **Atualização de 01/12/2026, depois da Fase 0.** A [spec 0001](specs/0001-nfe-proof-of-concept/spec.md) foi implementada e o roteiro rodou na homologação da SEFAZ-SP: status 107, autorização 100, consulta 100, cancelamento 135. Três premissas desta análise mudaram:
+> - **Inutilização:** a NT 2023.002 v1.02 (publicada em 27/10/2026) elimina os serviços de inutilização, e o Ajuste SINIEF 40/2026 já os dispensa em AC, BA e SP. A homologação de SP responde 998 (serviço desativado). O alcance por UF e as datas precisam ser conferidos na NT **(conferir)**.
+> - **Autorização assíncrona:** a mesma NT elimina o envio assíncrono (`indSinc=0` passa a ser rejeitado com cStat 129). Produção está prevista para 05/04/2027; as fontes divergem sobre a data de homologação **(conferir)**. O MVP fica só com o envio síncrono.
+> - **Decisões estruturais:** repositório separado com crates copiados ([ADR 0004](adr/0004-repositorio-separado-com-crates-copiados.md)), AGPL-3.0-only, pt-BR e merge por rebase ([ADR 0003](adr/0003-licenca-idioma-e-merge.md)), idempotência pela chave de acesso ([ADRs 0005](adr/0005-idempotencia-pela-chave-de-acesso.md) e [0006](adr/0006-duplicidade-539-e-denegacao.md)).
+>
+> Também se confirmou na Fase 0: SP autorizou em homologação **sem** CSRT, e uma venda a não contribuinte (`indIEDest=9`) exige consumidor final (`indFinal=1`, cStat 696).
+
 ---
 
 ## 1. Resumo executivo
@@ -46,7 +53,7 @@ Levantamento do que é preciso para construir um emissor desktop de NF-e com a m
 | `nfse-poc` | `nfe-poc` — CLI de diagnóstico (status do serviço, consulta por chave, assinar e validar) | baixo |
 | `app` + `ui/` | app novo com o mesmo esqueleto (`comandos/`, `chamar`, navegação, tabela, formulários, trava) | médio |
 
-### 2.3 Decisão estrutural em aberto: repositório separado × monorepo
+### 2.3 Repositório separado × monorepo (decidido: opção 1, [ADR 0004](adr/0004-repositorio-separado-com-crates-copiados.md))
 
 O repositório `emissor-de-nota-nfe` foi criado separado. Três caminhos:
 
@@ -56,7 +63,7 @@ O repositório `emissor-de-nota-nfe` foi criado separado. Três caminhos:
 
 Sugestão: começar pelo 1, com os crates copiados sem alteração de API, e decidir sobre o 2 depois do MVP.
 
-### 2.4 Conflitos com o modelo deste repositório
+### 2.4 Conflitos com o modelo deste repositório (resolvidos na Fase 0: [ADR 0003](adr/0003-licenca-idioma-e-merge.md), ADRs em `docs/adr/`)
 
 O `CLAUDE.md` deste repositório ainda é o modelo (TODO de bootstrap) e diverge do projeto atual:
 
@@ -168,14 +175,14 @@ Fluxo na tela (mesma lógica de "Emitir nota" + "Revisar"): **empresa → nature
 | RF-EMI-06 | Informações complementares (`infCpl`) e ao fisco (`infAdFisco`) com variáveis, como a descrição da NFS-e | M |
 | RF-EMI-07 | **Validação antes de reservar número** (XSD + regras de negócio locais conhecidas), como `Emissor::validar` | M |
 | RF-EMI-08 | Chave de acesso de 44 dígitos (cUF, AAMM, CNPJ, mod, série, nNF, tpEmis, cNF, DV módulo 11); `cNF` aleatório, diferente de `nNF` | M |
-| RF-EMI-09 | Envio síncrono (`indSinc=1`, uma NF-e por lote) com fallback para o retorno assíncrono (`NFeRetAutorizacao4`) quando a UF devolver recibo | M |
+| RF-EMI-09 | Envio síncrono (`indSinc=1`, uma NF-e por lote). O retorno assíncrono (`NFeRetAutorizacao4`) só enquanto a NT 2023.002 v1.02 não vigorar: produção prevista para 05/04/2027 **(conferir)** | M |
 | RF-EMI-10 | Gravar `nfeProc` (NF-e + `protNFe`) exatamente como retornado, com SHA-256 | M |
-| RF-EMI-11 | Situações: `reservada`, `enviando`, `autorizada`, `rejeitada`, **`denegada`** (irregularidade do emitente/destinatário: o número fica consumido e a nota não pode ser cancelada), `incerta`, `cancelada`, **`inutilizada`**, **`contingencia`** (emitida offline, pendente de transmissão) | M |
+| RF-EMI-11 | Situações: `reservada`, `enviando`, `autorizada`, `rejeitada`, **`denegada`** (irregularidade do emitente/destinatário: o número fica consumido e a nota não pode ser cancelada), `incerta`, `cancelada`, **`inutilizada`** (só nas UFs que ainda tiverem o serviço; ver RF-POS-03), **`contingencia`** (emitida offline, pendente de transmissão) | M |
 | RF-EMI-12 | "Corrigir e emitir" de rejeitada; "Copiar" de autorizada; devolução a partir de uma nota (preenche `NFref`, inverte CFOP, `finNFe=4`) | M |
 | RF-EMI-13 | Importação de pedidos por planilha e emissão em lote | F2 |
 | RF-EMI-14 | NFC-e (modelo 65, QR Code, CSC) | **Fora** do MVP (decidir) |
 
-**Diferença importante na idempotência:** na NFS-e o Id da DPS é a chave de idempotência e uma rejeição consome o número. Na NF-e a **chave de acesso é a idempotência**: uma NF-e rejeitada **não** consome o número (pode ser reenviada corrigida com o mesmo número, gerando nova chave só se mudar `cNF`/data) e números abandonados precisam de **inutilização**. A resposta "duplicidade de NF-e" (cStat 204/539) exige consultar o protocolo pela chave antes de qualquer decisão. Registrar em ADR.
+**Diferença importante na idempotência:** na NFS-e o Id da DPS é a chave de idempotência e uma rejeição consome o número. Na NF-e a **chave de acesso é a idempotência**: uma NF-e rejeitada **não** consome o número (pode ser reenviada corrigida com o mesmo número, gerando nova chave só se mudar `cNF`/data) e números abandonados precisavam de **inutilização**, que a NT 2023.002 v1.02 elimina (em SP já desativada) **(conferir)**: buracos de numeração deixam de exigir pedido à SEFAZ. A resposta "duplicidade de NF-e" (cStat 204/539) exige consultar o protocolo pela chave antes de qualquer decisão. Registrar em ADR.
 
 ### 4.7 Comunicação com a SEFAZ
 
@@ -212,7 +219,7 @@ Requisitos técnicos:
 | --- | --- | --- |
 | RF-POS-01 | Cancelamento com justificativa 15–255 caracteres, aviso de prazo (24 h) | M |
 | RF-POS-02 | Carta de correção com contador de sequência (até 20), validação do texto e PDF da CC-e | M |
-| RF-POS-03 | Inutilização de faixa (série, início, fim, justificativa), sugerida automaticamente para buracos de numeração | M |
+| RF-POS-03 | ~~Inutilização de faixa, sugerida automaticamente para buracos de numeração~~. Eliminada pela NT 2023.002 v1.02 e já desativada em SP (cStat 998); manter só se alguma UF-alvo ainda tiver o serviço **(conferir)** | ~~M~~ → decidir |
 | RF-POS-04 | Reconciliação de incertas ao abrir e pelo botão "Verificar" (consulta por chave) | M |
 | RF-POS-05 | Arquivamento `<pasta>/<EMPRESA - CNPJ>/<AAAA-MM>/NFe-<chave>-procNFe.xml` + PDF + XML de eventos | M |
 | RF-POS-06 | E-mail com XML e DANFE ao destinatário (e transportador), modelos por empresa, como hoje | M |
@@ -319,8 +326,8 @@ A identidade continua a mesma — papel creme, tinta, mono em todo número, quad
 
 ## 9. Roteiro sugerido
 
-- **Fase 0 — prova de conceito (CLI `nfe-poc`)**: status do serviço em homologação com mTLS + SOAP; montar NF-e mínima (1 item, Simples, CSOSN 102, venda interna), assinar, validar no XSD, autorizar em homologação; cancelar; inutilizar.
-- **Fase 1 — MVP desktop**: cadastros (empresa, destinatário, transportadora, produto, natureza, perfil), emissão com revisão, DANFE, e-mail, reconciliação, cancelamento, CC-e, inutilização, contingência SVC + EPEC, ZIP mensal, IBS/CBS.
+- **Fase 0 — prova de conceito (CLI `nfe-poc`)** — **concluída em 01/12/2026** ([spec 0001](specs/0001-nfe-proof-of-concept/spec.md)): status do serviço em homologação com mTLS + SOAP; montar NF-e mínima (1 item, Simples, CSOSN 102, venda interna), assinar, validar no XSD, autorizar em homologação; cancelar. Inutilizar: SP respondeu 998 (serviço desativado).
+- **Fase 1 — MVP desktop**: cadastros (empresa, destinatário, transportadora, produto, natureza, perfil), emissão com revisão, DANFE, e-mail, reconciliação, cancelamento, CC-e, contingência SVC + EPEC, ZIP mensal, IBS/CBS.
 - **Fase 2**: ICMS-ST calculado, DIFAL, FCP, IPI, cBenef, importação de pedidos e produtos, consulta de cadastro, relatórios, tabelas atualizáveis.
 - **Fase 3**: distribuição DF-e e manifestação, exportação, estrangeiro, NFC-e (se decidido).
 
@@ -331,8 +338,9 @@ A identidade continua a mesma — papel creme, tinta, mono em todo número, quad
 1. **Perfil do cliente:** comércio do Simples Nacional? Indústria (IPI)? Lucro Presumido/Real? Define o tamanho do motor de tributação.
 2. **UFs-alvo** no início (endpoints, CSRT, cBenef).
 3. **NFC-e** entra no escopo? Muda o cadastro (CSC), o DANFE (QR Code) e o fluxo (contingência offline).
-4. **Repositório separado ou app único** NFS-e + NF-e (§2.3).
-5. **Licença** do novo projeto (AGPL como o atual, ou outra — e o efeito sobre o código copiado).
+4. ~~**Repositório separado ou app único** NFS-e + NF-e (§2.3).~~ Decidido: repositório separado ([ADR 0004](adr/0004-repositorio-separado-com-crates-copiados.md)).
+5. ~~**Licença** do novo projeto.~~ Decidido: AGPL-3.0-only ([ADR 0003](adr/0003-licenca-idioma-e-merge.md)).
+7. **Inutilização:** alguma UF-alvo ainda terá o serviço depois da NT 2023.002 v1.02? Se não, RF-POS-03 sai do escopo.
 6. **ICMS-ST calculado** já no MVP ou só ST retida anteriormente?
 
 ---
@@ -348,4 +356,8 @@ A identidade continua a mesma — papel creme, tinta, mono em todo número, quad
 - [Inventti — NT 2026.010: novo leiaute do DANFE com IBS, CBS e IS](https://inventti.com.br/?p=25143)
 - [Senior — NT 2026.002: DANFE simplificado](https://documentacao.senior.com.br/exigenciaslegais/noticias/federal/2026/2026-05-25-nf-e-nfc-e-nota-tecnica-no-2026-002-v-1-00-operacoes-de-vendas-presenciais-e-nao-presenciais-com-impressao-de-danfe-simp)
 - [NT 2026.007 — NF-e sem IE (SVRS)](https://www.reformatributaria.com/wp-content/uploads/2026/08/NT2026.007_v1.00-Emissao-de-NF-e-sem-IE-e-RV-LCC.pdf)
+- [Inventti — NT 2023.002 v1.02: fim da autorização assíncrona e dos serviços de inutilização](https://inventti.com.br/?p=25243)
+- [NT 2023.002 v1.02 (PDF)](https://www.reformatributaria.com/wp-content/uploads/2026/10/NFe_NT2023.002_v1.02-Fim-autorizacao-assincrona-e-inutilizacao.pdf)
+- [Senior — NT 2023.002 v1.02: eliminação da autorização assíncrona e da inutilização](https://documentacao.senior.com.br/exigenciaslegais/noticias/federal/2026/2026-10-27-nf-e-nfc-e-nota-tecnica-no-2023-002-versao-1-02-eliminacao-da-autorizacao-assincrona-e-dos-servicos-de-inutilizacao)
+- [Forecast Fiscal — inutilização de numeração e o cStat 998](https://forecastfiscal.com.br/guias/inutilizacao-nfe)
 - Projeto de referência: `D:\PROJECTS\emissor-de-nota` (`docs/arquitetura.md`, `docs/fiscal.md`, `docs/escopo.md`, `AGENTS.md`) e o design system "Emissor NFS-e"
