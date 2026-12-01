@@ -123,3 +123,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T14: a checagem de repetição também recusa série/número com `-nfe.xml` sem `procNFe` (envio anterior sem resultado), não só com `procNFe`. Teste extra `fluxos::emissao::emitir_103_em_processamento_nao_insiste`.
 - T15: código em `src/eventos.rs` (não `cancelar.rs`/`inutilizar.rs`); sem `--protocolo`, o `cancelar` lê o `nProt` do `procNFe` gravado (`nfe_xml::ler_proc_nfe`).
 - T16: DANFE testado por leitura dos campos, decodificação do CODE-128C e geração de `%PDF-`; o layout não foi conferido visualmente pelo agente (sem renderizador de PDF no ambiente). `danfe` não pede senha nem usa rede.
+- T17: roteiro, `architecture.md` e `CHANGELOG.md` prontos; `mensagens.rs` já orienta 108/109, 204/539, 217 e 656. Falta a execução manual em homologação (CA15) e acrescentar as mensagens dos cStat que aparecerem nela: por isso a T17 continua aberta.

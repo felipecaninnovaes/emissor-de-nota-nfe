@@ -18,11 +18,16 @@ Fase 0 ([spec 0001](specs/0001-nfe-proof-of-concept/spec.md)): uma pessoa da emp
 ## Fluxos principais
 `emitir`: config + série/número → chave → NF-e → assinatura → validação XSD (`xmllint`) → `enviNFe` síncrono → `protNFe` 100 → `nfeProc` gravado com os bytes da NF-e enviada. Recibo (103) → `NFeRetAutorizacao4`. Duplicidade (204/539) ou falha depois do envio → consulta pela chave antes de qualquer reenvio (nunca automático).
 
+Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** do envio), `<chave>-autorizacao-ret.xml`, `<chave>-procNFe.xml`, `<chave>-110111-NN-{evento,ret,procEvento}.xml`, `inut-<série>-<início>-<fim>{-ped,-ret,}.xml`. Os `proc` juntam os bytes assinados enviados com o grupo recortado do retorno, sem re-serializar, e nunca são sobrescritos.
+
+`danfe` lê só o `procNFe` gravado: não usa certificado nem rede.
+
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |
 |---|---|---|---|
-| SEFAZ-SP homologação (SOAP 1.2) | status, autorização, consultas, evento, inutilização | mTLS com o e-CNPJ A1 (senha pelo terminal) | nenhuma |
-| `xmllint` (processo local) | validar todo XML no XSD versionado antes de enviar | — | nenhuma |
+| SEFAZ-SP homologação (SOAP 1.2, `homologacao.nfe.fazenda.sp.gov.br/ws/*4.asmx`) | status, autorização, recibo, consulta, evento, inutilização | mTLS com o e-CNPJ A1 (senha pelo terminal); cadeia ICP-Brasil extra em PEM se o Windows não confiar no servidor | nenhuma |
+| `xmllint` (processo local) | validar todo XML no XSD versionado (`xsd/`) antes de enviar | — | nenhuma |
+| Fontes do sistema (Arial, Microsoft Sans Serif) | DANFE | — | `WINDIR` (localização das fontes) |
 
 ## Decisões
 Ver [adr/](adr/).
