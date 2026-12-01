@@ -7,6 +7,7 @@ pub mod assinatura;
 pub mod c14n;
 mod escrita;
 pub mod nfe;
+pub mod pedidos;
 
 pub mod xsd;
 
@@ -14,5 +15,9 @@ pub use assinatura::{Assinante, ErroAssinatura, assinar, verificar};
 pub use nfe::{
     Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, NfeGerada, NfeInvalida,
     ResponsavelTecnico, gerar_nfe,
+};
+pub use pedidos::{
+    DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoInutilizacao, PedidoInvalido, gerar_evento_cancelamento,
+    gerar_inutilizacao, lote_evento, lote_nfe, pedido_consulta_protocolo, pedido_consulta_recibo, pedido_status,
 };
 pub use xsd::{ErroXsd, Esquema, ValidadorXsd, Xmllint};

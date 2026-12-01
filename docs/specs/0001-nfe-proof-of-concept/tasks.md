@@ -58,7 +58,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_xml::nfe::tests::{xnome_homologacao, contem_ibscbs, valida_no_xsd_oficial}` (CA5, CA6)
   - Verificar: `just test -p nfe-xml` e `just test-xml`
 
-- [ ] **T10** — pedidos `enviNFe`, `consStatServ`, `consSitNFe`, `consReciNFe`, evento 110111 e `inutNFe` assinados
+- [x] **T10** — pedidos `enviNFe`, `consStatServ`, `consSitNFe`, `consReciNFe`, evento 110111 e `inutNFe` assinados
   - Requisitos: R6, R7
   - Arquivos: `crates/nfe-xml/src/{pedidos,evento,inutilizacao}.rs`, `crates/nfe-xml/tests/assinaturas.rs`
   - Teste: `assinaturas::tres_assinaturas_conferem_xmlsec1` e validação XSD de cada pedido (CA7)
@@ -116,3 +116,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T7: `gerar_cnf` usa `getrandom` 0.2 (MIT/Apache-2.0), que já estava na árvore via `rsa`; nenhum crate novo no `Cargo.lock`.
 - T8: o pacote vigente (PL_010h) é parcial; `xsd/nfe-v4.00/` junta PL_010h + PL_010d + PL_009 (o mais novo de cada arquivo) e `xsd/evento-cancelamento-v1.00/` vem do pacote do evento 110111 (origem e SHA-256 em `xsd/README.md`). `xsd/` fica fora dos hooks e do ajuste de fim de linha.
 - T9: IBS/CBS com os valores do ano-teste 2026 (CST 000, `cClassTrib` 000001, CBS 0,9%, IBS UF 0,1%) em `IbsCbs::ano_teste_2026`, sobrescrevíveis na config; PIS/COFINS como `PISOutr`/`COFINSOutr` CST 49 zerados. Ainda precisam de confirmação da contabilidade (questão aberta da spec).
+- T10: os pedidos ficaram num só `pedidos.rs` (não `evento.rs`/`inutilizacao.rs`); o teste é `assinaturas::tres_assinaturas_conferem_xmlsec1` mais `pedidos_validam_no_xsd_oficial`.

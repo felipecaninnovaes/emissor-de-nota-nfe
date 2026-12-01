@@ -17,8 +17,8 @@ impl Xml {
         x
     }
 
-    /// Fragmento sem declaração (para embutir em outro documento).
-    #[allow(dead_code)] // usado pelos pedidos (T10)
+    /// Fragmento sem declaração (só nos testes do escritor).
+    #[cfg(test)]
     pub(crate) fn fragmento(capacidade: usize) -> Self {
         Xml(String::with_capacity(capacidade))
     }
@@ -63,7 +63,6 @@ impl Xml {
 
     /// Insere um fragmento já gerado e assinado por este crate (ex.: a `NFe` dentro do `enviNFe`),
     /// sem a declaração XML. Nunca recebe texto vindo de fora.
-    #[allow(dead_code)] // usado pelos pedidos (T10)
     pub(crate) fn embutir(&mut self, xml_gerado: &str) {
         let sem_declaracao = match xml_gerado.strip_prefix("<?xml") {
             Some(resto) => resto.split_once("?>").map_or(xml_gerado, |(_, depois)| depois),
