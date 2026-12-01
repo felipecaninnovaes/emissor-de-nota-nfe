@@ -1,0 +1,42 @@
+# Configuração do cargo-deny (`cargo deny check licenses`).
+# Só licenças compatíveis com a AGPL-3.0 do projeto (ADR 0003).
+
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+allow = [
+    "AGPL-3.0-only",
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[advisories]
+version = 2
+# Crate sem manutenção só barra o CI quando é dependência direta; as transitivas ficam a cargo de quem as puxa.
+unmaintained = "workspace"
+ignore = [
+    # Marvin (canal lateral de tempo na decifração RSA), sem correção publicada. O projeto só
+    # assina a NF-e e os eventos localmente e não decifra nada que venha de fora, então o ataque não se aplica.
+    { id = "RUSTSEC-2023-0071", reason = "só assinatura local; sem decifração remota a medir" },
+    # chrono sem manutenção, sem versão corrigida; é dependência direta de vários crates. Não há falha conhecida; a troca pelo jiff fica para depois.
+    { id = "RUSTSEC-2026-0543", reason = "chrono sem manutenção, sem falha conhecida; troca pelo jiff pendente" },
+    # ttf-parser sem manutenção e sem substituto direto (o krilla ainda usa o mesmo crate). O
+    # nfe-pdf só lê as fontes do sistema operacional; a troca pelo skrifa fica para depois.
+    { id = "RUSTSEC-2026-0192", reason = "só lê fontes do sistema; troca pelo skrifa pendente" },
+]

@@ -1,16 +1,28 @@
 {
-  "packages": [
-    "just@latest",
-    "jq@latest",
-    "gitleaks@latest",
-    "pre-commit@latest",
-    "gh@latest",
-    "git@latest"
-  ],
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.20.0/.schema/devbox.schema.json",
+  "packages": {
+    "rustup": "1.29.2",
+    "gnumake": "4.4.1",
+    "perl": "5.42.3",
+    "pkg-config": "0.29.2",
+    "libxml2": "2.15.4",
+    "xmlsec": "1.3.12",
+    "cargo-deny": "0.20.2",
+    "gcc": "16.2.0",
+    "jq": "latest",
+    "gh": "latest",
+    "github:NixOS/nixpkgs/e62746b0b472753ef019baceab6f1e2e52014980#just": "",
+    "github:NixOS/nixpkgs/e62746b0b472753ef019baceab6f1e2e52014980#pre-commit": "",
+    "github:NixOS/nixpkgs/e62746b0b472753ef019baceab6f1e2e52014980#gitleaks": ""
+  },
   "shell": {
+    "init_hook": [
+      "rustup which rustc >/dev/null 2>&1 || rustup toolchain install"
+    ],
     "scripts": {
       "setup": "just setup",
-      "check": "just check"
+      "check": "just check",
+      "test-xml": "just test-xml"
     }
   }
 }

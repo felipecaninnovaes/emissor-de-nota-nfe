@@ -4,7 +4,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada para `main`, commit inicial do repositório-modelo, branch `feat/0001-nfe-poc`. Push só com confirmação do usuário.
 
-- [ ] **T1** — workspace Cargo, toolchain, justfile, devbox, `.gitignore`, `deny.toml` e esqueleto dos 6 crates
+- [x] **T1** — workspace Cargo, toolchain, justfile, devbox, `.gitignore`, `deny.toml` e esqueleto dos 6 crates
   - Requisitos: R1, R14
   - Arquivos: `Cargo.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `deny.toml`, `justfile`, `devbox.json`, `.gitignore`, `.env.example`, `crates/*/Cargo.toml`, `crates/*/src/{lib,main}.rs`
   - Teste: `nfe_core::tests::workspace_compila`
