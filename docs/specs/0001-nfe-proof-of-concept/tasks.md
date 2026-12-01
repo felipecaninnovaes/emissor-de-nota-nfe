@@ -82,7 +82,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `senha::nao_aparece_em_saida_nem_log` (CA16), `fluxos::status_107` (CA13)
   - Verificar: `just test -p nfe-poc`
 
-- [ ] **T14** — `emitir`: XSD antes do envio, 100, 103 → `NFeRetAutorizacao4`, rejeição, `--forcar`, reconciliação; ADR 0005
+- [x] **T14** — `emitir`: XSD antes do envio, 100, 103 → `NFeRetAutorizacao4`, rejeição, `--forcar`, reconciliação; ADR 0005
   - Requisitos: R7, R8, R9, R11, R12
   - Arquivos: `crates/nfe-poc/src/emitir.rs`, `crates/nfe-poc/tests/{xsd,fluxos,reconciliacao}.rs`, `docs/adr/0005-*`
   - Teste: `xsd::recusa_antes_de_enviar` (CA8), `fluxos::{emitir_100, emitir_103_consulta_recibo, emitir_rejeitada}` (CA9–CA11), `reconciliacao::{timeout, duplicidade_204, duplicidade_539}` (CA12)
@@ -120,3 +120,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T11: retornos sintéticos ficaram em `nfe_xml::retornos::exemplos` (código, não arquivos em `tests/fixtures`), para a CLI simulada reaproveitar; os três `proc` também passam no XSD (`proc::tests::procs_validam_no_xsd_oficial`).
 - T12: o Portal só lista os endereços de Produção; os de homologação usam os mesmos caminhos no host `homologacao.nfe.fazenda.sp.gov.br`, que existe, mas apresenta cadeia ICP-Brasil que o Windows não reconhece (ERR_CERT_AUTHORITY_INVALID em 2026-12-01). Logo as raízes extras em PEM são necessárias no roteiro. Tudo num só `lib.rs`; o trait `Sefaz` tem um método `enviar(servico, pedido)`.
 - T13: o modelo de config é `exemplos/nfe-poc.exemplo.toml` (a regra que nega leitura de `nfe-poc.toml` também pegava `exemplos/nfe-poc.toml`). `toml` 1.2 (MIT/Apache-2.0) é dependência nova, prevista no plano. CA16 é coberto por `senha::{senha_vem_do_leitor, senha_errada_nao_aparece_na_mensagem, cli_nao_aceita_senha_por_argumento_nem_por_ambiente}` e `config::tests::recusa_senha_na_configuracao`.
+- T14: a checagem de repetição também recusa série/número com `-nfe.xml` sem `procNFe` (envio anterior sem resultado), não só com `procNFe`. Teste extra `fluxos::emissao::emitir_103_em_processamento_nao_insiste`.

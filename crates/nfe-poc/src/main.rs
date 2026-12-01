@@ -5,9 +5,10 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use nfe_core::ChaveAcesso;
+use nfe_core::{ChaveAcesso, NumeroNf, Serie, gerar_cnf};
 use nfe_poc::certificado::{Terminal, abrir};
 use nfe_poc::config::Config;
+use nfe_poc::emitir::emitir;
 use nfe_poc::{Ambiente, Saida, operacoes};
 use nfe_sefaz::ClienteSefaz;
 use nfe_xml::Xmllint;
@@ -35,6 +36,18 @@ enum Comando {
     Consultar {
         #[arg(long)]
         chave: String,
+    },
+    /// Monta, assina, valida no XSD e envia uma NF-e (homologação).
+    Emitir {
+        /// Série (0–999).
+        #[arg(long)]
+        serie: u32,
+        /// Número (1–999.999.999).
+        #[arg(long)]
+        numero: u64,
+        /// Emite mesmo que a pasta de saída já tenha NF-e com a mesma série e número.
+        #[arg(long)]
+        forcar: bool,
     },
 }
 
@@ -81,6 +94,11 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
             Comando::Consultar { chave } => {
                 let chave = ChaveAcesso::parse(&chave)?;
                 operacoes::consultar(&amb, &chave, &mut out).await.map(drop)
+            }
+            Comando::Emitir { serie, numero, forcar } => {
+                let numero = NumeroNf::new(numero)?;
+                let dados = config.dados_nfe(Serie::new(serie)?, numero, gerar_cnf(numero), agora)?;
+                emitir(&amb, &dados, &certificado, forcar, &mut out).await.map(drop)
             }
         }
     })

@@ -6,6 +6,7 @@
 
 pub mod certificado;
 pub mod config;
+pub mod emitir;
 pub mod mensagens;
 pub mod operacoes;
 pub mod saida;

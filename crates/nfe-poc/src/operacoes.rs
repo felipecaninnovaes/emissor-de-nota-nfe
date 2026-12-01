@@ -91,10 +91,11 @@ pub async fn status<S: Sefaz, V: ValidadorXsd>(
 ) -> anyhow::Result<RetornoStatus> {
     let pedido = nfe_xml::pedido_status(nfe_core::Uf::Sp);
     let base = format!("status-{}", amb.agora.format("%Y%m%dT%H%M%S"));
+    amb.validador
+        .validar(&pedido, Esquema::ConsStatServ)
+        .context("pedido recusado antes do envio")?;
     amb.saida.gravar(&format!("{base}-ped.xml"), &pedido)?;
-    let retorno = amb
-        .enviar(Servico::StatusServico, &pedido, Esquema::ConsStatServ)
-        .await?;
+    let retorno = amb.sefaz.enviar(Servico::StatusServico, &pedido).await?;
     amb.saida.gravar(&format!("{base}-ret.xml"), &retorno)?;
     let r = nfe_xml::ler_status(&retorno)?;
     imprimir_situacao(out, "Status do serviço", &r.situacao)?;

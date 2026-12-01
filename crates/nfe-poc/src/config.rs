@@ -4,8 +4,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use nfe_core::{Cnpj, Cpf, Uf};
-use nfe_xml::nfe::{Csrt, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, ResponsavelTecnico};
+use chrono::{DateTime, FixedOffset};
+use nfe_core::{Cnpj, CodigoNumerico, Cpf, NumeroNf, Serie, Uf};
+use nfe_xml::nfe::{
+    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, ResponsavelTecnico,
+};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -249,6 +252,31 @@ impl Config {
             p_ibs_uf_e4: pct(&c.p_ibs_uf, "p_ibs_uf")?,
             p_ibs_mun_e4: pct(&c.p_ibs_mun, "p_ibs_mun")?,
             p_cbs_e4: pct(&c.p_cbs, "p_cbs")?,
+        })
+    }
+
+    /// Dados completos da NF-e para a série e o número pedidos.
+    pub fn dados_nfe(
+        &self,
+        serie: Serie,
+        numero: NumeroNf,
+        cnf: CodigoNumerico,
+        emissao: DateTime<FixedOffset>,
+    ) -> anyhow::Result<DadosNfe> {
+        Ok(DadosNfe {
+            emitente: self.emitente(),
+            destinatario: self.destinatario(),
+            item: self.item()?,
+            ibs_cbs: self.ibs_cbs()?,
+            responsavel_tecnico: self.responsavel_tecnico(),
+            natureza_operacao: self.natureza_operacao.clone(),
+            serie,
+            numero,
+            cnf,
+            emissao,
+            forma_pagamento: self.forma_pagamento.clone(),
+            consumidor_final: self.consumidor_final,
+            versao_aplicativo: concat!("nfe-poc ", env!("CARGO_PKG_VERSION")).to_string(),
         })
     }
 
