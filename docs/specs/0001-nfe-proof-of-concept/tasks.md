@@ -70,7 +70,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_xml::retornos::tests::*`, `nfe_xml::proc::tests::preserva_bytes_da_nfe`
   - Verificar: `just test -p nfe-xml`
 
-- [ ] **T12** — `nfe-sefaz`: SOAP 1.2, cliente mTLS, trait `Sefaz`, endpoints de homologação SP conferidos no Portal, raízes extras
+- [x] **T12** — `nfe-sefaz`: SOAP 1.2, cliente mTLS, trait `Sefaz`, endpoints de homologação SP conferidos no Portal, raízes extras
   - Requisitos: R8
   - Arquivos: `crates/nfe-sefaz/src/{lib,soap,endpoints,cliente}.rs`
   - Teste: `nfe_sefaz::tests::{envelope_soap12, so_homologacao, extrai_corpo, soap_fault}`
@@ -118,3 +118,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T9: IBS/CBS com os valores do ano-teste 2026 (CST 000, `cClassTrib` 000001, CBS 0,9%, IBS UF 0,1%) em `IbsCbs::ano_teste_2026`, sobrescrevíveis na config; PIS/COFINS como `PISOutr`/`COFINSOutr` CST 49 zerados. Ainda precisam de confirmação da contabilidade (questão aberta da spec).
 - T10: os pedidos ficaram num só `pedidos.rs` (não `evento.rs`/`inutilizacao.rs`); o teste é `assinaturas::tres_assinaturas_conferem_xmlsec1` mais `pedidos_validam_no_xsd_oficial`.
 - T11: retornos sintéticos ficaram em `nfe_xml::retornos::exemplos` (código, não arquivos em `tests/fixtures`), para a CLI simulada reaproveitar; os três `proc` também passam no XSD (`proc::tests::procs_validam_no_xsd_oficial`).
+- T12: o Portal só lista os endereços de Produção; os de homologação usam os mesmos caminhos no host `homologacao.nfe.fazenda.sp.gov.br`, que existe, mas apresenta cadeia ICP-Brasil que o Windows não reconhece (ERR_CERT_AUTHORITY_INVALID em 2026-12-01). Logo as raízes extras em PEM são necessárias no roteiro. Tudo num só `lib.rs`; o trait `Sefaz` tem um método `enviar(servico, pedido)`.
