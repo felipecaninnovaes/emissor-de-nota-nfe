@@ -8,6 +8,8 @@ pub mod c14n;
 mod escrita;
 pub mod nfe;
 pub mod pedidos;
+pub mod proc;
+pub mod retornos;
 
 pub mod xsd;
 
@@ -19,5 +21,11 @@ pub use nfe::{
 pub use pedidos::{
     DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoInutilizacao, PedidoInvalido, gerar_evento_cancelamento,
     gerar_inutilizacao, lote_evento, lote_nfe, pedido_consulta_protocolo, pedido_consulta_recibo, pedido_status,
+};
+pub use proc::{ErroProc, montar_nfe_proc, montar_proc_evento, montar_proc_inutilizacao};
+pub use retornos::{
+    ErroRetorno, Protocolo, RetEvento, RetornoAutorizacao, RetornoConsultaProtocolo, RetornoConsultaRecibo,
+    RetornoEvento, RetornoInutilizacao, RetornoStatus, Situacao, ler_autorizacao, ler_consulta_protocolo,
+    ler_consulta_recibo, ler_evento, ler_inutilizacao, ler_status,
 };
 pub use xsd::{ErroXsd, Esquema, ValidadorXsd, Xmllint};

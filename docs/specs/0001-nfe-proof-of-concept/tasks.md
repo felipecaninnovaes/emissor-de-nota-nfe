@@ -64,7 +64,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `assinaturas::tres_assinaturas_conferem_xmlsec1` e validação XSD de cada pedido (CA7)
   - Verificar: `just test-xml`
 
-- [ ] **T11** — leitura dos retornos e montagem de `nfeProc`, `procEventoNFe` e `procInutNFe`
+- [x] **T11** — leitura dos retornos e montagem de `nfeProc`, `procEventoNFe` e `procInutNFe`
   - Requisitos: R9
   - Arquivos: `crates/nfe-xml/src/{retornos,proc}.rs`, `crates/nfe-xml/tests/fixtures/ret*.xml`
   - Teste: `nfe_xml::retornos::tests::*`, `nfe_xml::proc::tests::preserva_bytes_da_nfe`
@@ -117,3 +117,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T8: o pacote vigente (PL_010h) é parcial; `xsd/nfe-v4.00/` junta PL_010h + PL_010d + PL_009 (o mais novo de cada arquivo) e `xsd/evento-cancelamento-v1.00/` vem do pacote do evento 110111 (origem e SHA-256 em `xsd/README.md`). `xsd/` fica fora dos hooks e do ajuste de fim de linha.
 - T9: IBS/CBS com os valores do ano-teste 2026 (CST 000, `cClassTrib` 000001, CBS 0,9%, IBS UF 0,1%) em `IbsCbs::ano_teste_2026`, sobrescrevíveis na config; PIS/COFINS como `PISOutr`/`COFINSOutr` CST 49 zerados. Ainda precisam de confirmação da contabilidade (questão aberta da spec).
 - T10: os pedidos ficaram num só `pedidos.rs` (não `evento.rs`/`inutilizacao.rs`); o teste é `assinaturas::tres_assinaturas_conferem_xmlsec1` mais `pedidos_validam_no_xsd_oficial`.
+- T11: retornos sintéticos ficaram em `nfe_xml::retornos::exemplos` (código, não arquivos em `tests/fixtures`), para a CLI simulada reaproveitar; os três `proc` também passam no XSD (`proc::tests::procs_validam_no_xsd_oficial`).

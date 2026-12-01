@@ -61,8 +61,9 @@ impl Xml {
         }
     }
 
-    /// Insere um fragmento já gerado e assinado por este crate (ex.: a `NFe` dentro do `enviNFe`),
-    /// sem a declaração XML. Nunca recebe texto vindo de fora.
+    /// Insere, sem a declaração XML, um fragmento gerado por este crate (ex.: a `NFe` assinada dentro
+    /// do `enviNFe`) ou recortado de um retorno já analisado pelo `roxmltree` (`protNFe` no `nfeProc`).
+    /// Nunca recebe texto que não tenha passado por um desses dois caminhos.
     pub(crate) fn embutir(&mut self, xml_gerado: &str) {
         let sem_declaracao = match xml_gerado.strip_prefix("<?xml") {
             Some(resto) => resto.split_once("?>").map_or(xml_gerado, |(_, depois)| depois),

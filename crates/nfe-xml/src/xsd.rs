@@ -18,6 +18,9 @@ pub enum Esquema {
     ConsReciNFe,
     InutNFe,
     EnvEventoCancelamento,
+    ProcNFe,
+    ProcEventoCancelamento,
+    ProcInutNFe,
 }
 
 impl Esquema {
@@ -31,6 +34,9 @@ impl Esquema {
             Esquema::ConsReciNFe => "nfe-v4.00/consReciNFe_v4.00.xsd",
             Esquema::InutNFe => "nfe-v4.00/inutNFe_v4.00.xsd",
             Esquema::EnvEventoCancelamento => "evento-cancelamento-v1.00/envEventoCancNFe_v1.00.xsd",
+            Esquema::ProcNFe => "nfe-v4.00/procNFe_v4.00.xsd",
+            Esquema::ProcEventoCancelamento => "evento-cancelamento-v1.00/procEventoCancNFe_v1.00.xsd",
+            Esquema::ProcInutNFe => "nfe-v4.00/procInutNFe_v4.00.xsd",
         }
     }
 }
@@ -139,6 +145,9 @@ mod tests {
             Esquema::ConsReciNFe,
             Esquema::InutNFe,
             Esquema::EnvEventoCancelamento,
+            Esquema::ProcNFe,
+            Esquema::ProcEventoCancelamento,
+            Esquema::ProcInutNFe,
         ] {
             assert!(
                 pasta_xsd_do_repositorio().join(e.caminho()).is_file(),
