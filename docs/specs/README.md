@@ -4,4 +4,5 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 
 | Nº | Título | Status |
 |---|---|---|
-| [0001](0001-nfe-proof-of-concept/spec.md) | Prova de conceito da NF-e em homologação (Fase 0) | aprovada |
+| [0001](0001-nfe-proof-of-concept/spec.md) | Prova de conceito da NF-e em homologação (Fase 0) | implementada |
+| [0002](0002-desktop-app-foundation/spec.md) | Esqueleto do app desktop: cofre, empresas, certificados e status da SEFAZ | aprovada |
