@@ -22,7 +22,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: CA1 — CI verde no PR
   - Verificar: `just check`
 
-- [ ] **T4** — `nfe-core`: `Cnpj` (cópia + alfanumérico), `Uf`, `Serie`, `NumeroNf`, `Justificativa`
+- [x] **T4** — `nfe-core`: `Cnpj` (cópia + alfanumérico), `Uf`, `Serie`, `NumeroNf`, `Justificativa`
   - Requisitos: R4
   - Arquivos: `crates/nfe-core/src/{lib,cnpj,tipos}.rs`
   - Teste: `nfe_core::cnpj::tests::*`, `nfe_core::tipos::tests::recusa_*`
@@ -110,3 +110,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T4: `Cnpj`/`Cpf` copiados como `documento.rs` (testes em `nfe_core::documento::testes`), não `cnpj.rs`; `Cpf` veio junto para o destinatário.
