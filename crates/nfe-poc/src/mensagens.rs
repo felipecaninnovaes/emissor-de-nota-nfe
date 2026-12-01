@@ -15,6 +15,9 @@ pub fn orientacao(c_stat: u16) -> Option<&'static str> {
         110 | 301..=303 => {
             "uso denegado: o número foi consumido e a NF-e não pode circular; guarde o procNFe e use o próximo número."
         }
+        696 => {
+            "destinatário não contribuinte (ind_ie_dest = 9) exige consumidor_final = true na configuração;              nada foi autorizado."
+        }
         656 => "consumo indevido: a SEFAZ bloqueou por excesso de consultas; espere cerca de 1 hora antes de repetir.",
         _ => return None,
     })
@@ -31,5 +34,6 @@ mod tests {
         assert_eq!(orientacao(100), None);
         assert!(!orientacao(217).unwrap().contains("continua livre"));
         assert!(orientacao(302).unwrap().contains("consumido"));
+        assert!(orientacao(696).unwrap().contains("consumidor_final = true"));
     }
 }

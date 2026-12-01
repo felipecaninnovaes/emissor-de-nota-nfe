@@ -283,6 +283,13 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
             esperado: "1, 2 ou 9",
         });
     }
+    // Regra 696 do MOC: venda a não contribuinte (indIEDest 9) é sempre a consumidor final.
+    if d.destinatario.ind_ie_dest == 9 && !d.consumidor_final {
+        return Err(NfeInvalida::Formato {
+            campo: "indFinal",
+            esperado: "consumidor final (consumidor_final = true) quando o destinatário é não contribuinte                        (ind_ie_dest = 9); a SEFAZ rejeita com cStat 696",
+        });
+    }
     if let Some(ie) = &d.destinatario.ie {
         digitos(
             "IE do destinatário",
@@ -622,7 +629,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
         cnf: CodigoNumerico::new(12_345_678).expect("cNF"),
         emissao: DateTime::parse_from_rfc3339("2026-12-01T10:00:00-03:00").expect("data"),
         forma_pagamento: "01".into(),
-        consumidor_final: false,
+        consumidor_final: true,
         versao_aplicativo: "nfe-poc 0.1.0".into(),
     }
 }
@@ -637,6 +644,20 @@ mod tests {
 
     fn certificado() -> CertificadoA1 {
         CertificadoA1::carregar(PFX, "1234").unwrap()
+    }
+
+    #[test]
+    fn nao_contribuinte_exige_consumidor_final() {
+        let mut d = dados_de_exemplo();
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<indFinal>1</indFinal>"));
+        d.consumidor_final = false;
+        assert!(matches!(
+            gerar_nfe(&d),
+            Err(NfeInvalida::Formato { campo: "indFinal", .. })
+        ));
+        d.destinatario.ind_ie_dest = 1;
+        d.destinatario.ie = Some("111111111119".into());
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<indFinal>0</indFinal>"));
     }
 
     #[test]

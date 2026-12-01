@@ -4,7 +4,7 @@
 
 natureza_operacao = "Venda de mercadoria"
 forma_pagamento = "01"          # tPag: 01 dinheiro, 17 PIX
-consumidor_final = false
+consumidor_final = true         # indFinal: obrigatório true com ind_ie_dest = 9 (cStat 696)
 saida = "saida"                 # pasta dos XML enviados e retornados (ignorada pelo git)
 xmllint = "xmllint"             # programa xmllint (PATH ou caminho completo)
 

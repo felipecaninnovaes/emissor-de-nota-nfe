@@ -1,6 +1,7 @@
 //! Abertura do certificado A1 (R10, R14): a senha vem só do terminal, sem eco, e não é
 //! guardada além do necessário (`Zeroizing`). Nunca vem de argumento nem de variável de ambiente.
 
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -19,7 +20,13 @@ pub struct Terminal;
 
 impl LeitorSenha for Terminal {
     fn ler(&self, pergunta: &str) -> std::io::Result<Zeroizing<String>> {
-        rpassword::prompt_password(pergunta).map(Zeroizing::new)
+        // A pergunta sai pelo stderr da biblioteca padrão, que no console do Windows escreve em
+        // UTF-16: o `prompt_password` do rpassword manda os bytes UTF-8 crus para o console, e os
+        // acentos viram lixo na página de código do terminal.
+        let mut erro = std::io::stderr();
+        write!(erro, "{pergunta}")?;
+        erro.flush()?;
+        rpassword::read_password().map(Zeroizing::new)
     }
 }
 

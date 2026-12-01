@@ -41,7 +41,7 @@ tmp/
 /target/
 # Saída da nfe-poc (XML enviados e retornados, PDFs) e configuração local com dados da empresa
 /saida/
-/nfe-poc.toml
+nfe-poc.toml
 *.danfe.pdf
 # XML de clientes nunca entram; só schemas oficiais, exemplos sem dados reais e fixtures de teste
 *.xml
