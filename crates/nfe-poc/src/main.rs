@@ -64,6 +64,11 @@ enum Comando {
         #[arg(long, default_value_t = 1)]
         sequencia: u8,
     },
+    /// Gera o DANFE em PDF a partir do <chave>-procNFe.xml da pasta de saída (sem senha nem rede).
+    Danfe {
+        #[arg(long)]
+        chave: String,
+    },
     /// Inutiliza uma faixa de números da série.
     Inutilizar {
         #[arg(long)]
@@ -91,6 +96,16 @@ fn main() -> ExitCode {
 
 fn executar(cli: Cli) -> anyhow::Result<()> {
     let config = Config::ler(&cli.config)?;
+    if let Comando::Danfe { chave } = &cli.comando {
+        let fontes = nfe_pdf::Fontes::do_sistema()?;
+        nfe_poc::danfe::danfe(
+            &Saida::new(&config.saida),
+            &ChaveAcesso::parse(chave)?,
+            &fontes,
+            &mut std::io::stdout(),
+        )?;
+        return Ok(());
+    }
     let agora = chrono::Local::now().fixed_offset();
     let certificado = abrir(
         &config.certificado.pfx,
@@ -156,6 +171,7 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
                 };
                 inutilizar(&amb, &i, &certificado, &mut out).await.map(drop)
             }
+            Comando::Danfe { .. } => unreachable!("tratado antes de abrir o certificado"),
         }
     })
 }

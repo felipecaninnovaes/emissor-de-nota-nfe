@@ -6,6 +6,7 @@
 
 pub mod certificado;
 pub mod config;
+pub mod danfe;
 pub mod emitir;
 pub mod eventos;
 pub mod mensagens;

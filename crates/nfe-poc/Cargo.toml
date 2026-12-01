@@ -11,6 +11,7 @@ chrono = "0.4.45"
 clap = { version = "4.6.7", features = ["derive"] }
 nfe-cert = { version = "0.1.0", path = "../nfe-cert" }
 nfe-core = { version = "0.1.0", path = "../nfe-core" }
+nfe-pdf = { version = "0.1.0", path = "../nfe-pdf" }
 nfe-sefaz = { version = "0.1.0", path = "../nfe-sefaz" }
 nfe-xml = { version = "0.1.0", path = "../nfe-xml" }
 rpassword = "7.5.4"

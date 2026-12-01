@@ -304,3 +304,37 @@ mod eventos {
         nfe_xml::verificar(&saida.ler("inut-1-124-125.xml").unwrap()).unwrap();
     }
 }
+
+mod danfe {
+    use super::*;
+    use nfe_poc::emitir::emitir;
+    use nfe_xml::nfe::dados_de_exemplo;
+
+    #[tokio::test]
+    async fn danfe_a_partir_do_proc_emitido() {
+        let prot = prot_nfe(CHAVE, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+        let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&prot))]);
+        let saida = saida_temporaria("danfe");
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        emitir(&amb, &dados_de_exemplo(), &certificado(), false, &mut Vec::new())
+            .await
+            .unwrap();
+        let fontes = match nfe_pdf::Fontes::do_sistema() {
+            Ok(f) => f,
+            // Fora do Windows as fontes podem faltar; no Windows têm de existir.
+            Err(e) if !cfg!(windows) => {
+                eprintln!("teste pulado: {e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let caminho =
+            nfe_poc::danfe::danfe(&saida, &ChaveAcesso::parse(CHAVE).unwrap(), &fontes, &mut Vec::new()).unwrap();
+        assert!(std::fs::read(caminho).unwrap().starts_with(b"%PDF-"));
+    }
+}

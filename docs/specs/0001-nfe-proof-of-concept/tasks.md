@@ -94,7 +94,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `fluxos::{cancelar_135, cancelar_573, inutilizar_102}` (CA13)
   - Verificar: `just test -p nfe-poc`
 
-- [ ] **T16** — `nfe-pdf`: fontes, CODE-128C e DANFE simples; subcomando `danfe`
+- [x] **T16** — `nfe-pdf`: fontes, CODE-128C e DANFE simples; subcomando `danfe`
   - Requisitos: R13
   - Arquivos: `crates/nfe-pdf/src/{lib,fontes,code128,danfe}.rs`, `crates/nfe-poc/src/danfe.rs`
   - Teste: `nfe_pdf::code128::tests::decodifica_chave`, `nfe_pdf::danfe::tests::gera_pdf` (CA14)
@@ -122,3 +122,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T13: o modelo de config é `exemplos/nfe-poc.exemplo.toml` (a regra que nega leitura de `nfe-poc.toml` também pegava `exemplos/nfe-poc.toml`). `toml` 1.2 (MIT/Apache-2.0) é dependência nova, prevista no plano. CA16 é coberto por `senha::{senha_vem_do_leitor, senha_errada_nao_aparece_na_mensagem, cli_nao_aceita_senha_por_argumento_nem_por_ambiente}` e `config::tests::recusa_senha_na_configuracao`.
 - T14: a checagem de repetição também recusa série/número com `-nfe.xml` sem `procNFe` (envio anterior sem resultado), não só com `procNFe`. Teste extra `fluxos::emissao::emitir_103_em_processamento_nao_insiste`.
 - T15: código em `src/eventos.rs` (não `cancelar.rs`/`inutilizar.rs`); sem `--protocolo`, o `cancelar` lê o `nProt` do `procNFe` gravado (`nfe_xml::ler_proc_nfe`).
+- T16: DANFE testado por leitura dos campos, decodificação do CODE-128C e geração de `%PDF-`; o layout não foi conferido visualmente pelo agente (sem renderizador de PDF no ambiente). `danfe` não pede senha nem usa rede.
