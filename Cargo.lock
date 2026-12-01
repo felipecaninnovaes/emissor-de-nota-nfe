@@ -1291,7 +1291,7 @@ name = "nfe-cert"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "der 0.7.10",
+ "der 0.8.3",
  "hex",
  "nfe-core",
  "p12-keystore",
