@@ -92,6 +92,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -629,6 +635,17 @@ version = "0.1.0"
 [[package]]
 name = "nfe-xml"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "nfe-cert",
+ "nfe-core",
+ "roxmltree",
+ "rsa",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "thiserror",
+]
 
 [[package]]
 name = "nom"
@@ -728,7 +745,7 @@ dependencies = [
  "rand 0.10.4",
  "rc2",
  "sha1 0.11.0",
- "sha2",
+ "sha2 0.11.3",
  "thiserror",
  "x509-parser",
 ]
@@ -805,7 +822,7 @@ dependencies = [
  "der 0.8.3",
  "pbkdf2",
  "scrypt",
- "sha2",
+ "sha2 0.11.3",
  "spki 0.8.1",
 ]
 
@@ -935,6 +952,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rsa"
 version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -949,6 +975,7 @@ dependencies = [
  "pkcs8 0.10.2",
  "rand_core 0.6.4",
  "sha1 0.10.7",
+ "sha2 0.10.9",
  "signature",
  "spki 0.7.3",
  "subtle",
@@ -989,7 +1016,7 @@ dependencies = [
  "cfg-if",
  "pbkdf2",
  "salsa20",
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1042,6 +1069,17 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
 ]
 
 [[package]]

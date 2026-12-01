@@ -34,7 +34,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: testes copiados de `nfse-cert` (CA2)
   - Verificar: `just test -p nfe-cert`
 
-- [ ] **T6** — `nfe-xml`: c14n, assinatura e escrita copiados com testes
+- [x] **T6** — `nfe-xml`: c14n, assinatura e escrita copiados com testes
   - Requisitos: R3
   - Arquivos: `crates/nfe-xml/src/{lib,c14n,assinatura,escrita}.rs`
   - Teste: `nfe_xml::assinatura::tests::*` e `confere_com_xmlsec1` (ignorado) (CA2)
@@ -112,3 +112,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T4: `Cnpj`/`Cpf` copiados como `documento.rs` (testes em `nfe_core::documento::testes`), não `cnpj.rs`; `Cpf` veio junto para o destinatário.
 - T5: `teste-ecnpj.pem` não foi copiado (nenhum teste o usa); `just test-xml` pula `pfx_reais_abrem_ate_o_mac`, que precisa de PFX reais.
+- T6: `escrita.rs` trocou `Xml::raiz` (namespace fixo da NFS-e, com `format!`) por `com_declaracao`/`abrir_com`/`embutir`; o escape é o mesmo. `xmlsec1` não existe no Windows local: `confere_com_xmlsec1` roda só no job `xml`.
