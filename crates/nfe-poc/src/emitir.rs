@@ -37,6 +37,13 @@ pub enum ResultadoEmissao {
     Incerta,
 }
 
+impl ResultadoEmissao {
+    /// Só a autorização conclui a emissão; o resto sai da CLI com código diferente de zero.
+    pub fn concluida(&self) -> bool {
+        matches!(self, ResultadoEmissao::Autorizada { .. })
+    }
+}
+
 /// NF-e já gravada na pasta para o mesmo CNPJ, série e número.
 fn ja_emitida(amb_saida: &crate::Saida, chave: &ChaveAcesso) -> Option<String> {
     let alvo = (&chave.as_str()[6..20], chave.serie(), chave.numero());
@@ -52,6 +59,9 @@ fn ja_emitida(amb_saida: &crate::Saida, chave: &ChaveAcesso) -> Option<String> {
     })
 }
 
+const DENEGADA: &str = "  Uso denegado: o número foi consumido por esta NF-e, que não pode circular nem ser cancelada. \
+                        Não emita de novo com este número nem o inutilize; use o próximo.";
+
 fn duplicidade(c_stat: u16) -> bool {
     matches!(c_stat, 204 | 539)
 }
@@ -59,6 +69,7 @@ fn duplicidade(c_stat: u16) -> bool {
 /// Chave informada pela SEFAZ no `xMotivo` da 539 (`... [chNFe:<44 posições>]`).
 fn chave_no_motivo(x_motivo: &str) -> Option<ChaveAcesso> {
     let (_, resto) = x_motivo.split_once("chNFe:")?;
+    let resto = resto.trim_start();
     let fim = resto.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(resto.len());
     ChaveAcesso::parse(&resto[..fim]).ok()
 }
@@ -142,11 +153,7 @@ async fn tratar_protocolo<S: Sefaz, V: ValidadorXsd>(
     }
     if p.denegado() {
         gravar_proc_se_possivel(amb, chave, p, out)?;
-        writeln!(
-            out,
-            "  Uso denegado: o número foi consumido por esta NF-e, que não pode circular nem ser cancelada. \
-             Não emita de novo com este número nem o inutilize; use o próximo."
-        )?;
+        writeln!(out, "{DENEGADA}")?;
         return Ok(ResultadoEmissao::Denegada {
             c_stat: p.situacao.c_stat,
             n_prot: p.n_prot.clone(),
@@ -262,6 +269,13 @@ async fn reconciliar<S: Sefaz, V: ValidadorXsd>(
     match consultar(amb, chave, out).await {
         Ok(r) => match r.protocolo {
             Some(p) if p.autorizado() => Ok(ResultadoEmissao::Autorizada { n_prot: p.n_prot }),
+            Some(p) if p.denegado() => {
+                writeln!(out, "{DENEGADA}")?;
+                Ok(ResultadoEmissao::Denegada {
+                    c_stat: p.situacao.c_stat,
+                    n_prot: p.n_prot,
+                })
+            }
             _ => {
                 writeln!(
                     out,
@@ -291,5 +305,11 @@ mod tests {
         assert_eq!(chave_no_motivo(&motivo).unwrap().as_str(), chave);
         assert!(chave_no_motivo("Rejeicao: Duplicidade de NF-e com diferenca na Chave de Acesso").is_none());
         assert!(chave_no_motivo("[chNFe:123]").is_none());
+        assert_eq!(
+            chave_no_motivo(&format!("Duplicidade [chNFe: {chave}][nRec:351000000000001]"))
+                .unwrap()
+                .as_str(),
+            chave
+        );
     }
 }

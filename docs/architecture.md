@@ -20,7 +20,9 @@ Fase 0 ([spec 0001](specs/0001-nfe-proof-of-concept/spec.md)): uma pessoa da emp
 
 Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** do envio), `<chave>-autorizacao-ret.xml`, `<chave>-procNFe.xml`, `<chave>-110111-NN-{evento,ret,procEvento}.xml`, `inut-<série>-<início>-<fim>{-ped,-ret,}.xml`. Repetir o mesmo cancelamento ou inutilização grava `-2`, `-3`... antes de `-evento`/`-ped`/`-ret`, sem apagar a tentativa anterior. Os `proc` juntam os bytes assinados enviados com o grupo recortado do retorno, sem re-serializar, e nunca são sobrescritos.
 
-`danfe` lê só o `procNFe` gravado (e recusa nota denegada): não usa certificado nem rede. Código de barras CODE-128 subconjunto C para chave numérica e B para chave com CNPJ alfanumérico.
+`danfe` lê só o `procNFe` gravado (e recusa nota denegada): não usa certificado nem rede. Código de barras CODE-128: chave numérica inteira no subconjunto C; com CNPJ alfanumérico, dígitos em C e letras em B, para manter o módulo acima de 0,19 mm.
+
+Código de saída da CLI: 0 quando a operação se conclui, 2 quando a SEFAZ recusa, denega ou a situação fica incerta, 1 em erro fora da SEFAZ. Caminhos relativos do `nfe-poc.toml` (`saida`, `xsd`, `.pfx`, raízes) valem a partir da pasta do arquivo.
 
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |

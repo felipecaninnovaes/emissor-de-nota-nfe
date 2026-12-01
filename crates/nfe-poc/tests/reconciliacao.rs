@@ -202,3 +202,38 @@ async fn denegada_consome_o_numero_e_grava_o_proc() {
     assert!(out.contains("número foi consumido"), "{out}");
     assert!(!out.contains("--forcar"), "{out}");
 }
+
+#[tokio::test]
+async fn timeout_e_nota_denegada_informa_numero_consumido() {
+    let prot = prot_nfe(
+        CHAVE,
+        "301",
+        "Uso Denegado: Irregularidade fiscal do emitente",
+        Some("135260000000011"),
+    );
+    let (sefaz, saida, r, out) = rodar(
+        "timeout-denegada",
+        vec![
+            Err(ErroSefaz::Incerto("operation timed out".into())),
+            Ok(ret_cons_sit(
+                CHAVE,
+                "301",
+                "Uso Denegado: Irregularidade fiscal do emitente",
+                &prot,
+            )),
+        ],
+    )
+    .await;
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::ConsultaProtocolo]);
+    assert_eq!(
+        r,
+        ResultadoEmissao::Denegada {
+            c_stat: 301,
+            n_prot: Some("135260000000011".into())
+        }
+    );
+    assert!(!r.concluida());
+    assert!(saida.existe(&format!("{CHAVE}-procNFe.xml")));
+    assert!(out.contains("número foi consumido"), "{out}");
+    assert!(!out.contains("não aparece autorizada"), "{out}");
+}

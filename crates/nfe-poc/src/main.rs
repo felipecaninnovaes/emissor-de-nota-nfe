@@ -19,7 +19,9 @@ use nfe_xml::xsd::pasta_xsd_do_repositorio;
 #[command(
     name = "nfe-poc",
     version,
-    about = "Prova de conceito da NF-e em homologação da SEFAZ-SP (sem valor fiscal)"
+    about = "Prova de conceito da NF-e em homologação da SEFAZ-SP (sem valor fiscal)",
+    after_help = "Código de saída: 0 quando a operação se conclui (107, 100, 135, 102...); 2 quando a SEFAZ recusa, \
+                  denega ou a situação fica incerta; 1 em erro antes ou fora da SEFAZ."
 )]
 struct Cli {
     /// Arquivo de configuração (modelo em exemplos/nfe-poc.exemplo.toml).
@@ -83,10 +85,14 @@ enum Comando {
     },
 }
 
+/// A SEFAZ respondeu, mas a operação não se concluiu (rejeição, denegação, situação incerta).
+const NAO_CONCLUIDA: u8 = 2;
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match executar(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(NAO_CONCLUIDA),
         Err(e) => {
             eprintln!("erro: {e:#}");
             ExitCode::FAILURE
@@ -94,7 +100,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn executar(cli: Cli) -> anyhow::Result<()> {
+/// `Ok(true)` quando a operação se concluiu; `Ok(false)` quando a SEFAZ não a concluiu.
+fn executar(cli: Cli) -> anyhow::Result<bool> {
     let config = Config::ler(&cli.config)?;
     if let Comando::Danfe { chave } = &cli.comando {
         let fontes = nfe_pdf::Fontes::do_sistema()?;
@@ -104,7 +111,7 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
             &fontes,
             &mut std::io::stdout(),
         )?;
-        return Ok(());
+        return Ok(true);
     }
     let agora = chrono::Local::now().fixed_offset();
     let certificado = abrir(
@@ -120,7 +127,8 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
         .map(|p| std::fs::read(p).with_context(|| format!("não foi possível ler {}", p.display())))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let sefaz = ClienteSefaz::novo(&certificado, &raizes)?;
-    let validador = Xmllint::new(&config.xmllint, pasta_xsd_do_repositorio());
+    let pasta_xsd = config.xsd.clone().unwrap_or_else(pasta_xsd_do_repositorio);
+    let validador = Xmllint::new(&config.xmllint, pasta_xsd);
     let saida = Saida::new(&config.saida);
     let amb = Ambiente {
         sefaz: &sefaz,
@@ -132,15 +140,16 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     rt.block_on(async {
         match cli.comando {
-            Comando::Status => operacoes::status(&amb, &mut out).await.map(drop),
+            Comando::Status => Ok(operacoes::status(&amb, &mut out).await?.situacao.c_stat == 107),
             Comando::Consultar { chave } => {
                 let chave = ChaveAcesso::parse(&chave)?;
-                operacoes::consultar(&amb, &chave, &mut out).await.map(drop)
+                // A consulta só informa: qualquer situação lida é sucesso.
+                operacoes::consultar(&amb, &chave, &mut out).await.map(|_| true)
             }
             Comando::Emitir { serie, numero, forcar } => {
                 let numero = NumeroNf::new(numero)?;
                 let dados = config.dados_nfe(Serie::new(serie)?, numero, gerar_cnf(numero), agora)?;
-                emitir(&amb, &dados, &certificado, forcar, &mut out).await.map(drop)
+                Ok(emitir(&amb, &dados, &certificado, forcar, &mut out).await?.concluida())
             }
             Comando::Cancelar {
                 chave,
@@ -155,7 +164,8 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
                     justificativa: Justificativa::new(&justificativa)?,
                     sequencia,
                 };
-                cancelar(&amb, &c, &certificado, &mut out).await.map(drop)
+                let s = cancelar(&amb, &c, &certificado, &mut out).await?;
+                Ok(s.is_some_and(|s| matches!(s.c_stat, 135 | 136 | 155)))
             }
             Comando::Inutilizar {
                 serie,
@@ -169,7 +179,8 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
                     faixa: FaixaInutilizacao::new(NumeroNf::new(inicio)?, NumeroNf::new(fim)?)?,
                     justificativa: Justificativa::new(&justificativa)?,
                 };
-                inutilizar(&amb, &i, &certificado, &mut out).await.map(drop)
+                let s = inutilizar(&amb, &i, &certificado, &mut out).await?;
+                Ok(s.is_some_and(|s| s.c_stat == 102))
             }
             Comando::Danfe { .. } => unreachable!("tratado antes de abrir o certificado"),
         }

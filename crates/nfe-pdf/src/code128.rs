@@ -5,9 +5,11 @@
 //! stop tem 7 elementos (13 módulos). Símbolos: start, um valor por dado, checksum (start + Σ valor ×
 //! posição, módulo 103) e stop.
 //!
-//! Chave só com dígitos (a de hoje) vai no subconjunto C (start 105, um valor 00–99 por par de
-//! dígitos), o mais compacto. Chave com CNPJ alfanumérico (NT 2025.001) tem letras maiúsculas e vai
-//! inteira no subconjunto B (start 104, valor = código ASCII − 32).
+//! Chave só com dígitos (a de hoje) vai inteira no subconjunto C (start 105, um valor 00–99 por par
+//! de dígitos), o mais compacto. Chave com CNPJ alfanumérico (NT 2025.001) mistura os conjuntos:
+//! sequências de 4 ou mais dígitos em C, o resto em B (valor = código ASCII − 32), trocando com
+//! `Code B` (100) e `Code C` (99). Só em B a chave inteira teria módulos estreitos demais para a
+//! caixa do DANFE.
 
 /// Larguras (barra, espaço, barra, espaço, barra, espaço) dos valores 0 a 105.
 const PADROES: [&str; 106] = [
@@ -40,31 +42,70 @@ fn larguras(padrao: &str) -> impl Iterator<Item = u8> + '_ {
     padrao.bytes().map(|b| b - b'0')
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conjunto {
+    B,
+    C,
+}
+
+const CODE_C: usize = 99;
+const CODE_B: usize = 100;
+
+/// Valores dos símbolos (start incluído, sem checksum nem stop).
+fn simbolos(texto: &str) -> Vec<usize> {
+    let bytes = texto.as_bytes();
+    let tudo_c = bytes.len().is_multiple_of(2) && bytes.iter().all(u8::is_ascii_digit);
+    let mut valores = Vec::with_capacity(bytes.len() + 4);
+    let mut atual: Option<Conjunto> = None;
+    let mut usar = |valores: &mut Vec<usize>, alvo: Conjunto| {
+        match (atual, alvo) {
+            (None, Conjunto::B) => valores.push(START_B),
+            (None, Conjunto::C) => valores.push(START_C),
+            (Some(Conjunto::B), Conjunto::C) => valores.push(CODE_C),
+            (Some(Conjunto::C), Conjunto::B) => valores.push(CODE_B),
+            _ => {}
+        }
+        atual = Some(alvo);
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        let mut seq = bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if tudo_c || seq >= 4 {
+            if seq % 2 == 1 {
+                usar(&mut valores, Conjunto::B);
+                valores.push(usize::from(bytes[i] - 32));
+                i += 1;
+                seq -= 1;
+            }
+            usar(&mut valores, Conjunto::C);
+            for par in bytes[i..i + seq].chunks(2) {
+                valores.push(usize::from(par[0] - b'0') * 10 + usize::from(par[1] - b'0'));
+            }
+            i += seq;
+        } else {
+            usar(&mut valores, Conjunto::B);
+            valores.push(usize::from(bytes[i] - 32));
+            i += 1;
+        }
+    }
+    valores
+}
+
 /// Larguras em módulos, alternando barra e espaço, começando por barra (sem zonas de silêncio).
-/// Subconjunto C para quantidade par de dígitos; subconjunto B para o resto (ASCII 32–126).
+/// Aceita ASCII visível (32–126); dígitos vão em pares no subconjunto C sempre que compensa.
 pub fn codificar(texto: &str) -> Result<Vec<u8>, ErroCodigoBarras> {
     if texto.is_empty() || !texto.bytes().all(|b| (32..=126).contains(&b)) {
         return Err(ErroCodigoBarras::Entrada(texto.to_string()));
     }
-    let (start, valores): (usize, Vec<usize>) =
-        if texto.len().is_multiple_of(2) && texto.bytes().all(|b| b.is_ascii_digit()) {
-            let pares = texto
-                .as_bytes()
-                .chunks(2)
-                .map(|p| usize::from(p[0] - b'0') * 10 + usize::from(p[1] - b'0'))
-                .collect();
-            (START_C, pares)
-        } else {
-            (START_B, texto.bytes().map(|b| usize::from(b - 32)).collect())
-        };
+    let valores = simbolos(texto);
     let checksum = valores
         .iter()
         .enumerate()
-        .fold(start, |soma, (i, v)| soma + v * (i + 1))
+        .skip(1)
+        .fold(valores[0], |soma, (i, v)| soma + v * i)
         % 103;
-    let mut saida = Vec::with_capacity((valores.len() + 2) * 6 + 7);
-    saida.extend(larguras(PADROES[start]));
-    for v in valores {
+    let mut saida = Vec::with_capacity((valores.len() + 1) * 6 + 7);
+    for &v in &valores {
         saida.extend(larguras(PADROES[v]));
     }
     saida.extend(larguras(PADROES[checksum]));
@@ -97,11 +138,22 @@ pub fn decodificar(barras: &[u8]) -> Result<String, ErroCodigoBarras> {
     if checksum != calculado {
         return Err(ErroCodigoBarras::Estrutura);
     }
-    match start {
-        START_C if dados.iter().all(|&v| v <= 99) => Ok(dados.iter().map(|v| format!("{v:02}")).collect()),
-        START_B if dados.iter().all(|&v| v <= 94) => Ok(dados.iter().map(|&v| char::from(v as u8 + 32)).collect()),
-        _ => Err(ErroCodigoBarras::Estrutura),
+    let mut conjunto = match start {
+        START_B => Conjunto::B,
+        START_C => Conjunto::C,
+        _ => return Err(ErroCodigoBarras::Estrutura),
+    };
+    let mut texto = String::new();
+    for &v in dados {
+        match (conjunto, v) {
+            (Conjunto::C, 0..=99) => texto.push_str(&format!("{v:02}")),
+            (Conjunto::C, CODE_B) => conjunto = Conjunto::B,
+            (Conjunto::B, CODE_C) => conjunto = Conjunto::C,
+            (Conjunto::B, 0..=94) => texto.push(char::from(v as u8 + 32)),
+            _ => return Err(ErroCodigoBarras::Estrutura),
+        }
     }
+    Ok(texto)
 }
 
 /// Total de módulos.
@@ -153,15 +205,17 @@ mod tests {
     }
 
     #[test]
-    fn chave_com_cnpj_alfanumerico_vai_no_subconjunto_b() {
+    fn chave_com_cnpj_alfanumerico_mistura_b_e_c() {
         let chave = "35261212ABC34501DE35550010000001231123456780";
         let barras = codificar(chave).unwrap();
-        assert_eq!(barras[..6], *larguras(PADROES[START_B]).collect::<Vec<_>>());
-        // start + 44 caracteres + checksum, mais o stop.
-        assert_eq!(modulos(&barras), 46 * 11 + 13);
         assert_eq!(decodificar(&barras).unwrap(), chave);
-        // Quantidade ímpar de dígitos também vai no B.
-        assert_eq!(decodificar(&codificar("123").unwrap()).unwrap(), "123");
+        // Começa em C (8 dígitos) e cabe nos 7,5 cm do DANFE com módulo de pelo menos 0,19 mm.
+        assert_eq!(barras[..6], *larguras(PADROES[START_C]).collect::<Vec<_>>());
+        assert!(7.5 / modulos(&barras) as f32 >= 0.019, "{} módulos", modulos(&barras));
+        // Quantidade ímpar de dígitos e texto só com letras também voltam iguais.
+        for t in ["123", "ABC", "A1234B", "12345"] {
+            assert_eq!(decodificar(&codificar(t).unwrap()).unwrap(), t);
+        }
     }
 
     #[test]

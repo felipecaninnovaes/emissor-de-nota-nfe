@@ -21,6 +21,9 @@ pub struct Config {
     /// Programa `xmllint` (do PATH, por padrão).
     #[serde(default = "xmllint_padrao")]
     pub xmllint: PathBuf,
+    /// Pasta dos XSD oficiais; sem ela, a pasta `xsd/` do repositório onde a CLI foi compilada.
+    #[serde(default)]
+    pub xsd: Option<PathBuf>,
     pub natureza_operacao: String,
     /// `tPag` (ex.: "01" dinheiro, "17" PIX).
     #[serde(default = "pagamento_padrao")]
@@ -177,10 +180,30 @@ impl ConfigEndereco {
 }
 
 impl Config {
+    /// Lê o arquivo. Caminhos relativos (`saida`, `xsd`, `.pfx`, raízes extras) valem a partir da
+    /// pasta do arquivo, não da pasta de onde a CLI roda: assim a checagem de número repetido olha
+    /// sempre a mesma pasta de saída.
     pub fn ler(caminho: &Path) -> anyhow::Result<Self> {
         let texto = std::fs::read_to_string(caminho)
             .with_context(|| format!("não foi possível ler a configuração {}", caminho.display()))?;
-        Self::de_texto(&texto).with_context(|| format!("configuração inválida em {}", caminho.display()))
+        let mut c =
+            Self::de_texto(&texto).with_context(|| format!("configuração inválida em {}", caminho.display()))?;
+        c.resolver_caminhos(caminho.parent().unwrap_or(Path::new("")));
+        Ok(c)
+    }
+
+    fn resolver_caminhos(&mut self, base: &Path) {
+        let resolver = |p: &mut PathBuf| {
+            if p.is_relative() {
+                *p = base.join(&*p);
+            }
+        };
+        resolver(&mut self.saida);
+        resolver(&mut self.certificado.pfx);
+        self.certificado.raizes_extras.iter_mut().for_each(resolver);
+        if let Some(x) = self.xsd.as_mut() {
+            resolver(x);
+        }
     }
 
     pub fn de_texto(texto: &str) -> anyhow::Result<Self> {
@@ -310,6 +333,22 @@ mod tests {
         assert_eq!(c.emitente.endereco.uf, Uf::Sp);
         assert_eq!(c.item().unwrap().valor_unitario_centavos, 5_000);
         assert_eq!(c.ibs_cbs().unwrap().p_cbs_e4, 9_000);
+    }
+
+    #[test]
+    fn caminhos_relativos_valem_a_partir_da_pasta_do_arquivo() {
+        let pasta = std::env::temp_dir().join(format!("nfe-poc-config-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let arquivo = pasta.join("config.toml");
+        let texto = EXEMPLO.replacen("xmllint = ", "xsd = \"meus-xsd\"\nxmllint = ", 1);
+        std::fs::write(&arquivo, texto).unwrap();
+        let c = Config::ler(&arquivo).unwrap();
+        assert_eq!(c.saida, pasta.join("saida"));
+        assert_eq!(c.xsd.unwrap(), pasta.join("meus-xsd"));
+        // Caminho absoluto fica como está.
+        assert_eq!(c.certificado.pfx, PathBuf::from("C:/caminho/para/e-cnpj-a1.pfx"));
+        assert_eq!(c.xmllint, PathBuf::from("xmllint"));
+        std::fs::remove_dir_all(&pasta).unwrap();
     }
 
     #[test]

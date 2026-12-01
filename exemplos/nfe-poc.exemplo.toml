@@ -7,6 +7,8 @@ forma_pagamento = "01"          # tPag: 01 dinheiro, 17 PIX
 consumidor_final = true         # indFinal: obrigatório true com ind_ie_dest = 9 (cStat 696)
 saida = "saida"                 # pasta dos XML enviados e retornados (ignorada pelo git)
 xmllint = "xmllint"             # programa xmllint (PATH ou caminho completo)
+# xsd = "xsd"                   # pasta dos XSD; sem ela, a xsd/ do repositório onde a CLI foi compilada
+# Caminhos relativos (saida, xsd, pfx, raizes_extras) valem a partir da pasta deste arquivo.
 
 [certificado]
 pfx = "C:/caminho/para/e-cnpj-a1.pfx"
