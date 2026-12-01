@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Semanal: alertas novos de vulnerabilidade aparecem sem mudança no código.
+  schedule:
+    - cron: "0 9 * * 1"
 
 permissions:
   contents: read
@@ -12,31 +15,49 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  # Plataforma principal. O devbox não roda no Windows: toolchain e just vêm de actions fixadas.
   check:
+    name: check (Windows — fmt, clippy, testes)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
+        with:
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+        with:
+          tool: just
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: just check
+
+  xml:
+    name: xml (XSD oficial com xmllint, assinaturas com xmlsec1, hooks e segredos)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # histórico completo para o gitleaks
-
-      - uses: jetify-com/devbox-install-action@v0.15.0
+      - uses: jetify-com/devbox-install-action@8c6a66ed6273138b1915457069de78cb52fe3bd7 # v0.15.0
         with:
           enable-cache: true
-
-      - name: pre-commit (formatação genérica, yaml/json, chaves privadas, gitleaks)
-        run: devbox run -- pre-commit run --all-files --show-diff-on-failure
+          devbox-version: 0.20.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: pre-commit (formatação genérica, yaml/json/toml, chaves privadas, gitleaks)
+        run: devbox run -- just hooks-run
         env:
           SKIP: no-commit-to-branch
+      - run: devbox run -- just scan-secrets
+      - run: devbox run -- just test-xml
 
-      - name: secret scan (histórico)
-        run: devbox run -- just scan-secrets
-
-      - name: setup
-        run: devbox run -- just setup
-
-      - name: check (fmt-check + lint + test)
-        run: devbox run -- just check
-
-      - name: build
-        run: devbox run -- just build
+  licencas:
+    name: licencas (cargo-deny — licenças e vulnerabilidades)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
+        with:
+          command: check advisories licenses

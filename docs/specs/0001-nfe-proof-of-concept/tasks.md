@@ -16,7 +16,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `rg "TODO\(bootstrap\)"` sem ocorrências fora de `.claude/`
   - Verificar: `just check`
 
-- [ ] **T3** — CI: `check` no Windows, `xml` (devbox: `just test-xml`, pre-commit, gitleaks) e `licencas`
+- [x] **T3** — CI: `check` no Windows, `xml` (devbox: `just test-xml`, pre-commit, gitleaks) e `licencas`
   - Requisitos: R1
   - Arquivos: `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.claude/rules/ci.md`
   - Teste: CA1 — CI verde no PR
