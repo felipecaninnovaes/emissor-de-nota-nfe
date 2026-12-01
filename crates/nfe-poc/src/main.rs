@@ -5,10 +5,11 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use nfe_core::{ChaveAcesso, NumeroNf, Serie, gerar_cnf};
+use nfe_core::{ChaveAcesso, FaixaInutilizacao, Justificativa, NumeroNf, Serie, gerar_cnf};
 use nfe_poc::certificado::{Terminal, abrir};
 use nfe_poc::config::Config;
 use nfe_poc::emitir::emitir;
+use nfe_poc::eventos::{Cancelamento, Inutilizacao, cancelar, inutilizar};
 use nfe_poc::{Ambiente, Saida, operacoes};
 use nfe_sefaz::ClienteSefaz;
 use nfe_xml::Xmllint;
@@ -48,6 +49,32 @@ enum Comando {
         /// Emite mesmo que a pasta de saída já tenha NF-e com a mesma série e número.
         #[arg(long)]
         forcar: bool,
+    },
+    /// Cancela uma NF-e autorizada (evento 110111).
+    Cancelar {
+        #[arg(long)]
+        chave: String,
+        /// Protocolo de autorização; sem ele, é lido do <chave>-procNFe.xml da pasta de saída.
+        #[arg(long)]
+        protocolo: Option<String>,
+        /// De 15 a 255 caracteres.
+        #[arg(long)]
+        justificativa: String,
+        /// nSeqEvento (1 no primeiro pedido).
+        #[arg(long, default_value_t = 1)]
+        sequencia: u8,
+    },
+    /// Inutiliza uma faixa de números da série.
+    Inutilizar {
+        #[arg(long)]
+        serie: u32,
+        #[arg(long)]
+        inicio: u64,
+        #[arg(long)]
+        fim: u64,
+        /// De 15 a 255 caracteres.
+        #[arg(long)]
+        justificativa: String,
     },
 }
 
@@ -99,6 +126,35 @@ fn executar(cli: Cli) -> anyhow::Result<()> {
                 let numero = NumeroNf::new(numero)?;
                 let dados = config.dados_nfe(Serie::new(serie)?, numero, gerar_cnf(numero), agora)?;
                 emitir(&amb, &dados, &certificado, forcar, &mut out).await.map(drop)
+            }
+            Comando::Cancelar {
+                chave,
+                protocolo,
+                justificativa,
+                sequencia,
+            } => {
+                let c = Cancelamento {
+                    chave: ChaveAcesso::parse(&chave)?,
+                    cnpj: config.emitente.cnpj.clone(),
+                    protocolo,
+                    justificativa: Justificativa::new(&justificativa)?,
+                    sequencia,
+                };
+                cancelar(&amb, &c, &certificado, &mut out).await.map(drop)
+            }
+            Comando::Inutilizar {
+                serie,
+                inicio,
+                fim,
+                justificativa,
+            } => {
+                let i = Inutilizacao {
+                    cnpj: config.emitente.cnpj.clone(),
+                    serie: Serie::new(serie)?,
+                    faixa: FaixaInutilizacao::new(NumeroNf::new(inicio)?, NumeroNf::new(fim)?)?,
+                    justificativa: Justificativa::new(&justificativa)?,
+                };
+                inutilizar(&amb, &i, &certificado, &mut out).await.map(drop)
             }
         }
     })

@@ -230,6 +230,14 @@ pub fn ler_inutilizacao(xml: &str) -> Result<RetornoInutilizacao, ErroRetorno> {
     })
 }
 
+/// Protocolo de um `nfeProc` gravado (para cancelar ou gerar o DANFE).
+pub fn ler_proc_nfe(xml: &str) -> Result<Protocolo, ErroRetorno> {
+    let doc = Document::parse(xml)?;
+    let proc = primeiro(&doc, "nfeProc")?;
+    let prot = filho(proc, "protNFe").ok_or(ErroRetorno::SemElemento("protNFe"))?;
+    protocolo(xml, prot)
+}
+
 /// Retornos sintéticos (sem dados reais) para os testes deste crate e da CLI com SEFAZ simulada.
 #[doc(hidden)]
 pub mod exemplos {
@@ -377,6 +385,15 @@ mod tests {
         .unwrap();
         assert!(i.homologada());
         assert!(i.xml.starts_with("<retInutNFe "));
+    }
+
+    #[test]
+    fn le_protocolo_do_proc() {
+        let prot = prot_nfe(CHAVE, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+        let proc =
+            format!(r#"<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe/>{prot}</nfeProc>"#);
+        assert_eq!(ler_proc_nfe(&proc).unwrap().n_prot.as_deref(), Some("135260000000001"));
+        assert!(ler_proc_nfe("<nfeProc/>").is_err());
     }
 
     #[test]

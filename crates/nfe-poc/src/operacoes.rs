@@ -31,6 +31,29 @@ impl<S: Sefaz, V: ValidadorXsd> Ambiente<'_, S, V> {
     }
 }
 
+impl<S: Sefaz, V: ValidadorXsd> Ambiente<'_, S, V> {
+    /// Valida, grava o documento enviado e envia. Erro incerto vira `None` (o chamador orienta a
+    /// consultar, sem repetir); sem conexão é erro (nada saiu).
+    pub(crate) async fn enviar_gravando(
+        &self,
+        servico: Servico,
+        pedido: &str,
+        esquema: Esquema,
+        nome_enviado: &str,
+        enviado: &str,
+    ) -> anyhow::Result<Option<String>> {
+        self.validador
+            .validar(pedido, esquema)
+            .context("pedido recusado antes do envio")?;
+        self.saida.gravar(nome_enviado, enviado)?;
+        match self.sefaz.enviar(servico, pedido).await {
+            Ok(r) => Ok(Some(r)),
+            Err(e) if e.incerto() => Ok(None),
+            Err(e) => anyhow::bail!("o pedido não chegou à SEFAZ ({e}); pode tentar de novo"),
+        }
+    }
+}
+
 /// Nomes dos arquivos gravados (R11).
 pub mod arquivos {
     pub fn nfe(chave: &str) -> String {

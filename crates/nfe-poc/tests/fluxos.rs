@@ -177,3 +177,130 @@ mod emissao {
         em_soap(corpo)
     }
 }
+
+mod eventos {
+    use super::*;
+    use nfe_core::{Cnpj, FaixaInutilizacao, Justificativa, NumeroNf, Serie};
+    use nfe_poc::eventos::{Cancelamento, Inutilizacao, cancelar, inutilizar};
+
+    fn cancelamento(protocolo: Option<&str>) -> Cancelamento {
+        Cancelamento {
+            chave: ChaveAcesso::parse(CHAVE).unwrap(),
+            cnpj: Cnpj::parse("11222333000181").unwrap(),
+            protocolo: protocolo.map(str::to_string),
+            justificativa: Justificativa::new("Nota emitida em teste de homologacao").unwrap(),
+            sequencia: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelar_135() {
+        let sefaz = SefazSimulada::com(vec![Ok(ret_evento(
+            CHAVE,
+            "135",
+            "Evento registrado e vinculado a NF-e",
+            Some("135260000000002"),
+        ))]);
+        let saida = saida_temporaria("cancelar135");
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        let mut out = Vec::new();
+        let s = cancelar(&amb, &cancelamento(Some("135260000000001")), &certificado(), &mut out)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.c_stat, 135);
+        assert_eq!(sefaz.servicos(), [Servico::RecepcaoEvento]);
+        let enviado = &sefaz.chamadas.borrow()[0].1;
+        assert!(enviado.contains("<envEvento ") && enviado.contains("<nProt>135260000000001</nProt>"));
+        assert!(saida.existe(&format!("{CHAVE}-110111-01-evento.xml")));
+        assert!(saida.existe(&format!("{CHAVE}-110111-01-ret.xml")));
+        let proc = saida.ler(&format!("{CHAVE}-110111-01-procEvento.xml")).unwrap();
+        nfe_xml::verificar(&proc).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("Protocolo: 135260000000002"));
+    }
+
+    #[tokio::test]
+    async fn cancelar_573_nao_e_falha_da_cli() {
+        let sefaz = SefazSimulada::com(vec![Ok(ret_evento(
+            CHAVE,
+            "573",
+            "Rejeicao: Duplicidade de evento",
+            None,
+        ))]);
+        let saida = saida_temporaria("cancelar573");
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        let mut out = Vec::new();
+        let s = cancelar(&amb, &cancelamento(Some("135260000000001")), &certificado(), &mut out)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.c_stat, 573);
+        assert!(!saida.existe(&format!("{CHAVE}-110111-01-procEvento.xml")));
+        assert!(String::from_utf8(out).unwrap().contains("cStat 573"));
+    }
+
+    #[tokio::test]
+    async fn cancelar_le_o_protocolo_do_proc_nfe() {
+        let prot = prot_nfe(CHAVE, "100", "Autorizado o uso da NF-e", Some("135260000000009"));
+        let saida = saida_temporaria("cancelar-proc");
+        saida
+            .gravar(
+                &format!("{CHAVE}-procNFe.xml"),
+                &format!(r#"<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe/>{prot}</nfeProc>"#),
+            )
+            .unwrap();
+        let sefaz = SefazSimulada::com(vec![Ok(ret_evento(CHAVE, "135", "ok", Some("135260000000002")))]);
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        cancelar(&amb, &cancelamento(None), &certificado(), &mut Vec::new())
+            .await
+            .unwrap();
+        assert!(sefaz.chamadas.borrow()[0].1.contains("<nProt>135260000000009</nProt>"));
+    }
+
+    #[tokio::test]
+    async fn inutilizar_102() {
+        let sefaz = SefazSimulada::com(vec![Ok(ret_inut(
+            "102",
+            "Inutilizacao de numero homologado",
+            Some("135260000000003"),
+        ))]);
+        let saida = saida_temporaria("inutilizar");
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        let n = |v| NumeroNf::new(v).unwrap();
+        let i = Inutilizacao {
+            cnpj: Cnpj::parse("11222333000181").unwrap(),
+            serie: Serie::new(1).unwrap(),
+            faixa: FaixaInutilizacao::new(n(124), n(125)).unwrap(),
+            justificativa: Justificativa::new("Numeracao pulada em teste de homologacao").unwrap(),
+        };
+        let s = inutilizar(&amb, &i, &certificado(), &mut Vec::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.c_stat, 102);
+        assert_eq!(sefaz.servicos(), [Servico::Inutilizacao]);
+        assert!(saida.existe("inut-1-124-125-ped.xml"));
+        assert!(saida.existe("inut-1-124-125-ret.xml"));
+        nfe_xml::verificar(&saida.ler("inut-1-124-125.xml").unwrap()).unwrap();
+    }
+}

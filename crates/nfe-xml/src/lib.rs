@@ -26,6 +26,6 @@ pub use proc::{ErroProc, montar_nfe_proc, montar_proc_evento, montar_proc_inutil
 pub use retornos::{
     ErroRetorno, Protocolo, RetEvento, RetornoAutorizacao, RetornoConsultaProtocolo, RetornoConsultaRecibo,
     RetornoEvento, RetornoInutilizacao, RetornoStatus, Situacao, ler_autorizacao, ler_consulta_protocolo,
-    ler_consulta_recibo, ler_evento, ler_inutilizacao, ler_status,
+    ler_consulta_recibo, ler_evento, ler_inutilizacao, ler_proc_nfe, ler_status,
 };
 pub use xsd::{ErroXsd, Esquema, ValidadorXsd, Xmllint};
