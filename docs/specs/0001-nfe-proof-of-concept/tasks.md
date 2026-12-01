@@ -52,7 +52,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_xml::xsd::tests::{xmllint_aceita_xml_valido, xmllint_recusa_obrigatorio_ausente}` (ignorados)
   - Verificar: `just test-xml`
 
-- [ ] **T9** — montagem da NF-e mínima (IBS/CBS, homologação, `infRespTec`, CSRT opcional) e assinatura
+- [x] **T9** — montagem da NF-e mínima (IBS/CBS, homologação, `infRespTec`, CSRT opcional) e assinatura
   - Requisitos: R5, R6
   - Arquivos: `crates/nfe-xml/src/nfe.rs`
   - Teste: `nfe_xml::nfe::tests::{xnome_homologacao, contem_ibscbs, valida_no_xsd_oficial}` (CA5, CA6)
@@ -115,3 +115,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T6: `escrita.rs` trocou `Xml::raiz` (namespace fixo da NFS-e, com `format!`) por `com_declaracao`/`abrir_com`/`embutir`; o escape é o mesmo. `xmlsec1` não existe no Windows local: `confere_com_xmlsec1` roda só no job `xml`.
 - T7: `gerar_cnf` usa `getrandom` 0.2 (MIT/Apache-2.0), que já estava na árvore via `rsa`; nenhum crate novo no `Cargo.lock`.
 - T8: o pacote vigente (PL_010h) é parcial; `xsd/nfe-v4.00/` junta PL_010h + PL_010d + PL_009 (o mais novo de cada arquivo) e `xsd/evento-cancelamento-v1.00/` vem do pacote do evento 110111 (origem e SHA-256 em `xsd/README.md`). `xsd/` fica fora dos hooks e do ajuste de fim de linha.
+- T9: IBS/CBS com os valores do ano-teste 2026 (CST 000, `cClassTrib` 000001, CBS 0,9%, IBS UF 0,1%) em `IbsCbs::ano_teste_2026`, sobrescrevíveis na config; PIS/COFINS como `PISOutr`/`COFINSOutr` CST 49 zerados. Ainda precisam de confirmação da contabilidade (questão aberta da spec).

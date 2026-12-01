@@ -5,11 +5,14 @@
 
 pub mod assinatura;
 pub mod c14n;
-// Usado pela montagem da NF-e e dos pedidos (T9 e T10 da spec 0001).
-#[allow(dead_code)]
 mod escrita;
+pub mod nfe;
 
 pub mod xsd;
 
 pub use assinatura::{Assinante, ErroAssinatura, assinar, verificar};
+pub use nfe::{
+    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, NfeGerada, NfeInvalida,
+    ResponsavelTecnico, gerar_nfe,
+};
 pub use xsd::{ErroXsd, Esquema, ValidadorXsd, Xmllint};
