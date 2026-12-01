@@ -40,7 +40,7 @@ Preencha depois de executar. Anote os cStat de rejeição que aparecerem: eles v
 
 | # | Data/hora | cStat | xMotivo | Protocolo | Observações |
 |---|---|---|---|---|---|
-| 1 | | | | | ainda não executado |
+| 1 | 2026-12-01 | 107 | Serviço em Operação | — | tMed 1 s |
 | 2 | 2026-12-01 | 696 | Operação com não contribuinte deve indicar operação com consumidor final | — | 1ª tentativa: o exemplo de config tinha `consumidor_final = false` com `ind_ie_dest = 9`; corrigido no código (recusa antes do envio) e no exemplo |
 | 2 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | lote 104; série 1, número 1; `procNFe` gravado |
 | 3 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | mesmo protocolo |
