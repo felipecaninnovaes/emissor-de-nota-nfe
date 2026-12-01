@@ -6,6 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-getrandom = "0.2.17"
+getrandom = "0.4.3"
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
