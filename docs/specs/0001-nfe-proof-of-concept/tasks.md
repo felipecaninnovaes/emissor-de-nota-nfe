@@ -40,7 +40,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_xml::assinatura::tests::*` e `confere_com_xmlsec1` (ignorado) (CA2)
   - Verificar: `just test -p nfe-xml` e `just test-xml`
 
-- [ ] **T7** — chave de acesso (DV módulo 11) e `gerar_cnf`
+- [x] **T7** — chave de acesso (DV módulo 11) e `gerar_cnf`
   - Requisitos: R4
   - Arquivos: `crates/nfe-core/src/chave.rs`
   - Teste: `nfe_core::chave::tests::{dv_confere_exemplo_manual, cnf_oito_digitos_diferente_de_nnf}` (CA3, CA4)
@@ -113,3 +113,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T4: `Cnpj`/`Cpf` copiados como `documento.rs` (testes em `nfe_core::documento::testes`), não `cnpj.rs`; `Cpf` veio junto para o destinatário.
 - T5: `teste-ecnpj.pem` não foi copiado (nenhum teste o usa); `just test-xml` pula `pfx_reais_abrem_ate_o_mac`, que precisa de PFX reais.
 - T6: `escrita.rs` trocou `Xml::raiz` (namespace fixo da NFS-e, com `format!`) por `com_declaracao`/`abrir_com`/`embutir`; o escape é o mesmo. `xmlsec1` não existe no Windows local: `confere_com_xmlsec1` roda só no job `xml`.
+- T7: `gerar_cnf` usa `getrandom` 0.2 (MIT/Apache-2.0), que já estava na árvore via `rsa`; nenhum crate novo no `Cargo.lock`.
