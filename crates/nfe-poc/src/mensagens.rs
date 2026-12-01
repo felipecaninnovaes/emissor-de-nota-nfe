@@ -18,6 +18,9 @@ pub fn orientacao(c_stat: u16) -> Option<&'static str> {
         696 => {
             "destinatário não contribuinte (ind_ie_dest = 9) exige consumidor_final = true na configuração;              nada foi autorizado."
         }
+        998 => {
+            "serviço desativado. Na inutilização, é esperado em SP, AC e BA: o Ajuste SINIEF 40/2026 dispensou o              pedido nessas UFs, e a numeração pulada não precisa mais ser inutilizada."
+        }
         656 => "consumo indevido: a SEFAZ bloqueou por excesso de consultas; espere cerca de 1 hora antes de repetir.",
         _ => return None,
     })
@@ -34,6 +37,7 @@ mod tests {
         assert_eq!(orientacao(100), None);
         assert!(!orientacao(217).unwrap().contains("continua livre"));
         assert!(orientacao(302).unwrap().contains("consumido"));
+        assert!(orientacao(998).unwrap().contains("SINIEF 40/2026"));
         assert!(orientacao(696).unwrap().contains("consumidor_final = true"));
     }
 }

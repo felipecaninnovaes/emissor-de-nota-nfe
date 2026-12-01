@@ -25,7 +25,7 @@ O executável fica em `target\release\nfe-poc.exe`. Cada comando pede a senha do
 | 3 | `nfe-poc consultar --chave <chave>` | cStat **100** e o mesmo protocolo |
 | 4 | `nfe-poc danfe --chave <chave>` | `saida/<chave>.danfe.pdf`; confira a chave em grupos de 4, o código de barras (leia com um leitor ou app) e a marca "SEM VALOR FISCAL" |
 | 5 | `nfe-poc cancelar --chave <chave> --justificativa "Teste de cancelamento em homologacao"` | cStat **135**; `saida/<chave>-110111-01-procEvento.xml` gravado |
-| 6 | `nfe-poc inutilizar --serie 1 --inicio N+1 --fim N+2 --justificativa "Teste de inutilizacao em homologacao"` | cStat **102**; `saida/inut-1-<N+1>-<N+2>.xml` gravado |
+| 6 | `nfe-poc inutilizar --serie 1 --inicio <N+1> --fim <N+2> --justificativa "Teste de inutilizacao em homologacao"` (troque `<N+1>` e `<N+2>` pelos números, ex.: 2 e 3) | Em SP, cStat **998** (serviço desativado): o Ajuste SINIEF 40/2026 dispensou a inutilização em AC, BA e SP. Fora dessas UFs seria 102 com `saida/inut-1-<N+1>-<N+2>.xml` gravado |
 
 Regras durante o roteiro:
 - Não repita comandos em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora.
@@ -40,9 +40,10 @@ Preencha depois de executar. Anote os cStat de rejeição que aparecerem: eles v
 
 | # | Data/hora | cStat | xMotivo | Protocolo | Observações |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | — | — | — | |
-| 5 | | | | | |
-| 6 | | | | | |
+| 1 | | | | | ainda não executado |
+| 2 | 2026-12-01 | 696 | Operação com não contribuinte deve indicar operação com consumidor final | — | 1ª tentativa: o exemplo de config tinha `consumidor_final = false` com `ind_ie_dest = 9`; corrigido no código (recusa antes do envio) e no exemplo |
+| 2 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | lote 104; série 1, número 1; `procNFe` gravado |
+| 3 | 2026-12-01 | 100 | Autorizado o uso da NF-e | 135260011113142 | mesmo protocolo |
+| 4 | 2026-12-01 | — | — | — | PDF gerado; conferência visual pela pessoa responsável |
+| 5 | 2026-12-01 | 135 | Evento registrado e vinculado a NF-e | 135260011113264 | lote de evento 128; `procEvento` gravado |
+| 6 | 2026-12-01 | 998 | Rejeição: Serviço Desativado | — | faixa 2–4; inutilização desativada em SP (Ajuste SINIEF 40/2026) |
