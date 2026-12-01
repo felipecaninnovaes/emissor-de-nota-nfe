@@ -1361,7 +1361,7 @@ dependencies = [
  "roxmltree",
  "rsa",
  "sha1 0.10.7",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "thiserror",
 ]
 
@@ -1518,7 +1518,7 @@ dependencies = [
  "rand 0.10.4",
  "rc2",
  "sha1 0.11.0",
- "sha2 0.11.3",
+ "sha2 0.11.1",
  "thiserror",
  "x509-parser",
 ]
@@ -1613,7 +1613,7 @@ dependencies = [
  "der 0.8.3",
  "pbkdf2",
  "scrypt",
- "sha2 0.11.3",
+ "sha2 0.11.1",
  "spki 0.8.1",
 ]
 
@@ -1985,7 +1985,7 @@ dependencies = [
  "cfg-if",
  "pbkdf2",
  "salsa20",
- "sha2 0.11.3",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -2085,9 +2085,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.3"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
