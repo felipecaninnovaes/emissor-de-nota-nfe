@@ -46,7 +46,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_core::chave::tests::{dv_confere_exemplo_manual, cnf_oito_digitos_diferente_de_nnf}` (CA3, CA4)
   - Verificar: `just test -p nfe-core`
 
-- [ ] **T8** — pacote XSD vigente com RTC (baixado com confirmação) e validador `xmllint`
+- [x] **T8** — pacote XSD vigente com RTC (baixado com confirmação) e validador `xmllint`
   - Requisitos: R7
   - Arquivos: `xsd/<pacote>/*`, `xsd/<pacote>/README.md`, `crates/nfe-xml/src/xsd.rs`
   - Teste: `nfe_xml::xsd::tests::{xmllint_aceita_xml_valido, xmllint_recusa_obrigatorio_ausente}` (ignorados)
@@ -114,3 +114,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 - T5: `teste-ecnpj.pem` não foi copiado (nenhum teste o usa); `just test-xml` pula `pfx_reais_abrem_ate_o_mac`, que precisa de PFX reais.
 - T6: `escrita.rs` trocou `Xml::raiz` (namespace fixo da NFS-e, com `format!`) por `com_declaracao`/`abrir_com`/`embutir`; o escape é o mesmo. `xmlsec1` não existe no Windows local: `confere_com_xmlsec1` roda só no job `xml`.
 - T7: `gerar_cnf` usa `getrandom` 0.2 (MIT/Apache-2.0), que já estava na árvore via `rsa`; nenhum crate novo no `Cargo.lock`.
+- T8: o pacote vigente (PL_010h) é parcial; `xsd/nfe-v4.00/` junta PL_010h + PL_010d + PL_009 (o mais novo de cada arquivo) e `xsd/evento-cancelamento-v1.00/` vem do pacote do evento 110111 (origem e SHA-256 em `xsd/README.md`). `xsd/` fica fora dos hooks e do ajuste de fim de linha.

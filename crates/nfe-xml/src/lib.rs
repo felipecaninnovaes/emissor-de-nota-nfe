@@ -9,4 +9,7 @@ pub mod c14n;
 #[allow(dead_code)]
 mod escrita;
 
+pub mod xsd;
+
 pub use assinatura::{Assinante, ErroAssinatura, assinar, verificar};
+pub use xsd::{ErroXsd, Esquema, ValidadorXsd, Xmllint};
