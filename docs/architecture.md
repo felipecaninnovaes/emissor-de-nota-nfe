@@ -16,11 +16,11 @@ Fase 0 ([spec 0001](specs/0001-nfe-proof-of-concept/spec.md)): uma pessoa da emp
 | `nfe-poc` | CLI: lê a config, pede a senha, orquestra, grava `saida/` | todos |
 
 ## Fluxos principais
-`emitir`: config + série/número → chave → NF-e → assinatura → validação XSD (`xmllint`) → `enviNFe` síncrono → `protNFe` 100 → `nfeProc` gravado com os bytes da NF-e enviada. Recibo (103) → `NFeRetAutorizacao4`. Duplicidade (204/539) ou falha depois do envio → consulta pela chave antes de qualquer reenvio (nunca automático).
+`emitir`: config + série/número → chave → NF-e → assinatura → validação XSD (`xmllint`) → `enviNFe` síncrono → `protNFe` 100 → `nfeProc` gravado com os bytes da NF-e enviada. Recibo (103) → `NFeRetAutorizacao4`. Duplicidade 204, retorno ilegível ou falha depois do envio → consulta pela chave antes de qualquer reenvio (nunca automático); 539 → consulta a chave que a SEFAZ informa no `xMotivo`. Denegação (110/301–303) → `nfeProc` gravado, número consumido.
 
-Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** do envio), `<chave>-autorizacao-ret.xml`, `<chave>-procNFe.xml`, `<chave>-110111-NN-{evento,ret,procEvento}.xml`, `inut-<série>-<início>-<fim>{-ped,-ret,}.xml`. Os `proc` juntam os bytes assinados enviados com o grupo recortado do retorno, sem re-serializar, e nunca são sobrescritos.
+Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** do envio), `<chave>-autorizacao-ret.xml`, `<chave>-procNFe.xml`, `<chave>-110111-NN-{evento,ret,procEvento}.xml`, `inut-<série>-<início>-<fim>{-ped,-ret,}.xml`. Repetir o mesmo cancelamento ou inutilização grava `-2`, `-3`... antes de `-evento`/`-ped`/`-ret`, sem apagar a tentativa anterior. Os `proc` juntam os bytes assinados enviados com o grupo recortado do retorno, sem re-serializar, e nunca são sobrescritos.
 
-`danfe` lê só o `procNFe` gravado: não usa certificado nem rede.
+`danfe` lê só o `procNFe` gravado (e recusa nota denegada): não usa certificado nem rede. Código de barras CODE-128 subconjunto C para chave numérica e B para chave com CNPJ alfanumérico.
 
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |

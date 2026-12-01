@@ -1,7 +1,8 @@
 //! `emitir` (R7–R9, R11, R12; ADR 0005).
 //!
 //! Idempotência: a chave de acesso identifica a nota. Depois que o lote sai, qualquer dúvida
-//! (timeout, conexão caída, duplicidade 204/539) leva a **uma** consulta pela chave; a CLI nunca
+//! (timeout, conexão caída, retorno ilegível, duplicidade 204/539) leva a **uma** consulta pela
+//! chave (na 539, a chave já autorizada que a SEFAZ informa no `xMotivo`); a CLI nunca
 //! reenvia sozinha. Antes de enviar, a CLI recusa repetir série e número que já têm NF-e gravada na
 //! pasta de saída, a menos que se peça `--forcar`.
 
@@ -10,7 +11,7 @@ use std::io::Write;
 use anyhow::{Context, bail};
 use nfe_core::ChaveAcesso;
 use nfe_sefaz::{Sefaz, Servico};
-use nfe_xml::{Assinante, DadosNfe, Esquema, Protocolo, ValidadorXsd};
+use nfe_xml::{Assinante, DadosNfe, Esquema, Protocolo, Situacao, ValidadorXsd};
 
 use crate::operacoes::{Ambiente, arquivos, consultar, gravar_proc_se_possivel, imprimir_protocolo, imprimir_situacao};
 
@@ -22,6 +23,11 @@ pub enum ResultadoEmissao {
     },
     Rejeitada {
         c_stat: u16,
+    },
+    /// Uso denegado: o número foi consumido; o `procNFe` fica guardado e a nota não circula.
+    Denegada {
+        c_stat: u16,
+        n_prot: Option<String>,
     },
     /// Recibo recebido, lote ainda em processamento: consultar depois.
     EmProcessamento {
@@ -48,6 +54,13 @@ fn ja_emitida(amb_saida: &crate::Saida, chave: &ChaveAcesso) -> Option<String> {
 
 fn duplicidade(c_stat: u16) -> bool {
     matches!(c_stat, 204 | 539)
+}
+
+/// Chave informada pela SEFAZ no `xMotivo` da 539 (`... [chNFe:<44 posições>]`).
+fn chave_no_motivo(x_motivo: &str) -> Option<ChaveAcesso> {
+    let (_, resto) = x_motivo.split_once("chNFe:")?;
+    let fim = resto.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(resto.len());
+    ChaveAcesso::parse(&resto[..fim]).ok()
 }
 
 pub async fn emitir<S: Sefaz, V: ValidadorXsd>(
@@ -91,7 +104,13 @@ pub async fn emitir<S: Sefaz, V: ValidadorXsd>(
         Err(e) => bail!("a NF-e não chegou à SEFAZ ({e}); pode tentar de novo"),
     };
     amb.saida.gravar(&arquivos::ret_autorizacao(chave.as_str()), &retorno)?;
-    let r = nfe_xml::ler_autorizacao(&retorno)?;
+    let r = match nfe_xml::ler_autorizacao(&retorno) {
+        Ok(r) => r,
+        Err(e) => {
+            writeln!(out, "Retorno da SEFAZ ilegível depois do envio ({e}).")?;
+            return reconciliar(amb, &chave, out).await;
+        }
+    };
     imprimir_situacao(out, "Lote", &r.situacao)?;
 
     if let Some(p) = &r.protocolo {
@@ -101,7 +120,7 @@ pub async fn emitir<S: Sefaz, V: ValidadorXsd>(
         return consultar_recibo(amb, &chave, recibo, out).await;
     }
     if duplicidade(r.situacao.c_stat) {
-        return reconciliar(amb, &chave, out).await;
+        return tratar_duplicidade(amb, &chave, &r.situacao, out).await;
     }
     Ok(ResultadoEmissao::Rejeitada {
         c_stat: r.situacao.c_stat,
@@ -121,8 +140,20 @@ async fn tratar_protocolo<S: Sefaz, V: ValidadorXsd>(
             n_prot: p.n_prot.clone(),
         });
     }
+    if p.denegado() {
+        gravar_proc_se_possivel(amb, chave, p, out)?;
+        writeln!(
+            out,
+            "  Uso denegado: o número foi consumido por esta NF-e, que não pode circular nem ser cancelada. \
+             Não emita de novo com este número nem o inutilize; use o próximo."
+        )?;
+        return Ok(ResultadoEmissao::Denegada {
+            c_stat: p.situacao.c_stat,
+            n_prot: p.n_prot.clone(),
+        });
+    }
     if duplicidade(p.situacao.c_stat) {
-        return reconciliar(amb, chave, out).await;
+        return tratar_duplicidade(amb, chave, &p.situacao, out).await;
     }
     writeln!(
         out,
@@ -155,7 +186,18 @@ async fn consultar_recibo<S: Sefaz, V: ValidadorXsd>(
         }
     };
     amb.saida.gravar(&arquivos::ret_recibo(chave.as_str()), &retorno)?;
-    let r = nfe_xml::ler_consulta_recibo(&retorno)?;
+    let r = match nfe_xml::ler_consulta_recibo(&retorno) {
+        Ok(r) => r,
+        Err(e) => {
+            writeln!(
+                out,
+                "Retorno da consulta do recibo ilegível ({e}). NÃO reenvie: rode `nfe-poc consultar --chave {chave}`."
+            )?;
+            return Ok(ResultadoEmissao::EmProcessamento {
+                recibo: recibo.to_string(),
+            });
+        }
+    };
     imprimir_situacao(out, "Lote", &r.situacao)?;
     match r.protocolos.iter().find(|p| p.chave == chave.as_str()) {
         Some(p) => tratar_protocolo(amb, chave, p, out).await,
@@ -169,6 +211,42 @@ async fn consultar_recibo<S: Sefaz, V: ValidadorXsd>(
             })
         }
     }
+}
+
+/// 204 (esta chave já existe na SEFAZ) → consulta esta chave. 539 (o número já foi usado por outra
+/// chave) → consulta a chave informada no `xMotivo`, ou esta, se a SEFAZ não a informou; esta
+/// chave foi rejeitada em definitivo e o número não está livre.
+async fn tratar_duplicidade<S: Sefaz, V: ValidadorXsd>(
+    amb: &Ambiente<'_, S, V>,
+    chave: &ChaveAcesso,
+    situacao: &Situacao,
+    out: &mut dyn Write,
+) -> anyhow::Result<ResultadoEmissao> {
+    if situacao.c_stat != 539 {
+        return reconciliar(amb, chave, out).await;
+    }
+    let outra = chave_no_motivo(&situacao.x_motivo);
+    let alvo = outra.as_ref().unwrap_or(chave);
+    writeln!(
+        out,
+        "Consultando a NF-e pela chave {alvo} antes de qualquer novo envio (nada será reenviado)."
+    )?;
+    if let Err(e) = consultar(amb, alvo, out).await {
+        writeln!(out, "Não foi possível consultar ({e:#}).")?;
+    }
+    match &outra {
+        Some(o) => writeln!(
+            out,
+            "Este número (na mesma série) já foi usado pela NF-e {o}; esta chave ({chave}) não foi autorizada. \
+             Não emita de novo com este número: use o próximo número livre."
+        )?,
+        None => writeln!(
+            out,
+            "Este número (na mesma série) já foi usado por outra chave de acesso, que a SEFAZ não informou; esta \
+             chave ({chave}) não foi autorizada. Não emita de novo com este número: use o próximo número livre."
+        )?,
+    }
+    Ok(ResultadoEmissao::Rejeitada { c_stat: 539 })
 }
 
 /// R12: uma consulta pela chave; nunca reenvia.
@@ -199,5 +277,19 @@ async fn reconciliar<S: Sefaz, V: ValidadorXsd>(
             )?;
             Ok(ResultadoEmissao::Incerta)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_a_chave_do_motivo_da_539() {
+        let chave = "35261211222333000181550010000001231123456780";
+        let motivo = format!("Rejeicao: Duplicidade de NF-e com diferenca na Chave de Acesso [chNFe:{chave}]");
+        assert_eq!(chave_no_motivo(&motivo).unwrap().as_str(), chave);
+        assert!(chave_no_motivo("Rejeicao: Duplicidade de NF-e com diferenca na Chave de Acesso").is_none());
+        assert!(chave_no_motivo("[chNFe:123]").is_none());
     }
 }

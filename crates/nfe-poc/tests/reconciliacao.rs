@@ -85,7 +85,7 @@ async fn duplicidade_539() {
         "Rejeicao: Duplicidade de NF-e com diferenca na Chave de Acesso",
         None,
     );
-    let (sefaz, _, r, _) = rodar(
+    let (sefaz, _, r, out) = rodar(
         "dup539",
         vec![
             Ok(ret_envi_protocolo(&prot)),
@@ -99,7 +99,9 @@ async fn duplicidade_539() {
     )
     .await;
     assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::ConsultaProtocolo]);
-    assert_eq!(r, ResultadoEmissao::Incerta);
+    assert_eq!(r, ResultadoEmissao::Rejeitada { c_stat: 539 });
+    assert!(out.contains("já foi usado por outra chave"), "{out}");
+    assert!(!out.contains("continua livre"), "{out}");
 }
 
 #[tokio::test]
@@ -117,4 +119,86 @@ async fn sem_conexao_nao_consulta_nem_reenvia() {
         .unwrap_err();
     assert!(format!("{erro:#}").contains("não chegou à SEFAZ"));
     assert_eq!(sefaz.servicos(), [Servico::Autorizacao]);
+}
+
+/// Outra chave válida com a mesma série e número (cNF diferente), como a da nota já autorizada.
+fn outra_chave() -> String {
+    let base = format!("{}87654321", &CHAVE[..35]);
+    (0..=9)
+        .map(|dv| format!("{base}{dv}"))
+        .find(|c| nfe_core::ChaveAcesso::parse(c).is_ok())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn retorno_ilegivel_depois_do_envio_reconcilia_pela_chave() {
+    let (sefaz, saida, r, out) = rodar(
+        "ilegivel",
+        vec![Ok("<html>Erro interno</html>".into()), Ok(autorizada())],
+    )
+    .await;
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::ConsultaProtocolo]);
+    assert!(matches!(r, ResultadoEmissao::Autorizada { .. }), "{out}");
+    assert!(out.contains("ilegível"), "{out}");
+    assert!(saida.existe(&format!("{CHAVE}-procNFe.xml")));
+}
+
+#[tokio::test]
+async fn retorno_ilegivel_do_recibo_nao_reenvia() {
+    let (sefaz, _, r, out) = rodar(
+        "recibo-ilegivel",
+        vec![Ok(ret_envi_recibo("351000000000001")), Ok("nada".into())],
+    )
+    .await;
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::RetAutorizacao]);
+    assert!(matches!(r, ResultadoEmissao::EmProcessamento { .. }), "{out}");
+    assert!(out.contains("NÃO reenvie"), "{out}");
+}
+
+#[tokio::test]
+async fn duplicidade_539_consulta_a_chave_ja_autorizada() {
+    let outra = outra_chave();
+    let prot = prot_nfe(
+        CHAVE,
+        "539",
+        &format!("Rejeicao: Duplicidade de NF-e com diferenca na Chave de Acesso [chNFe:{outra}]"),
+        None,
+    );
+    let prot_outra = prot_nfe(&outra, "100", "Autorizado o uso da NF-e", Some("135260000000009"));
+    let (sefaz, _, r, out) = rodar(
+        "dup539-outra",
+        vec![
+            Ok(ret_envi_protocolo(&prot)),
+            Ok(ret_cons_sit(&outra, "100", "Autorizado o uso da NF-e", &prot_outra)),
+        ],
+    )
+    .await;
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::ConsultaProtocolo]);
+    assert!(sefaz.chamadas.borrow()[1].1.contains(&outra));
+    assert_eq!(r, ResultadoEmissao::Rejeitada { c_stat: 539 });
+    assert!(out.contains(&format!("já foi usado pela NF-e {outra}")), "{out}");
+    assert!(!out.contains("continua livre"), "{out}");
+    assert!(!out.contains("--forcar"), "{out}");
+}
+
+#[tokio::test]
+async fn denegada_consome_o_numero_e_grava_o_proc() {
+    let prot = prot_nfe(
+        CHAVE,
+        "302",
+        "Uso Denegado: Irregularidade fiscal do destinatario",
+        Some("135260000000010"),
+    );
+    let (sefaz, saida, r, out) = rodar("denegada", vec![Ok(ret_envi_protocolo(&prot))]).await;
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao]);
+    assert_eq!(
+        r,
+        ResultadoEmissao::Denegada {
+            c_stat: 302,
+            n_prot: Some("135260000000010".into())
+        }
+    );
+    assert!(saida.existe(&format!("{CHAVE}-procNFe.xml")));
+    assert!(out.contains("número foi consumido"), "{out}");
+    assert!(!out.contains("--forcar"), "{out}");
 }

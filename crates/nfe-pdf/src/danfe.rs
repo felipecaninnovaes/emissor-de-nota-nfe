@@ -26,6 +26,8 @@ pub enum ErroPdf {
     Xml(#[from] roxmltree::Error),
     #[error("o procNFe não tem {0}")]
     Campo(&'static str),
+    #[error("a NF-e não está autorizada (cStat {0}); não há DANFE para nota denegada ou rejeitada")]
+    NaoAutorizada(String),
     #[error(transparent)]
     Fonte(#[from] ErroFonte),
     #[error(transparent)]
@@ -112,6 +114,10 @@ pub fn ler(proc_xml: &str) -> Result<DadosDanfe, ErroPdf> {
         .ok_or(ErroPdf::Campo("infNFe/@Id"))?
         .to_string();
     let prot = achar(raiz, &["protNFe", "infProt"]).ok_or(ErroPdf::Campo("protNFe"))?;
+    let c_stat = texto(prot, &["cStat"]);
+    if !matches!(c_stat.as_str(), "100" | "150") {
+        return Err(ErroPdf::NaoAutorizada(c_stat));
+    }
     let dest = achar(inf, &["dest"]);
     let documento_dest = dest
         .map(|d| {
@@ -361,7 +367,7 @@ mod tests {
         r#"<det nItem="1"><prod><cProd>001</cProd><xProd>Produto de teste</xProd><NCM>61091000</NCM><CFOP>5102</CFOP>"#,
         r#"<uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd></prod></det>"#,
         r#"<total><ICMSTot><vProd>100.00</vProd><vNF>100.00</vNF></ICMSTot><IBSCBSTot><gIBS><vIBS>0.10</vIBS></gIBS><gCBS><vCBS>0.90</vCBS></gCBS></IBSCBSTot></total>"#,
-        r#"</infNFe></NFe><protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto></infProt></protNFe></nfeProc>"#
+        r#"</infNFe></NFe><protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe></nfeProc>"#
     );
 
     #[test]
@@ -386,10 +392,16 @@ mod tests {
     #[test]
     fn recusa_proc_sem_protocolo() {
         let sem = PROC.replace(
-            r#"<protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto></infProt></protNFe>"#,
+            r#"<protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe>"#,
             "",
         );
         assert!(matches!(ler(&sem), Err(ErroPdf::Campo("protNFe"))));
+    }
+
+    #[test]
+    fn recusa_nota_denegada() {
+        let denegada = PROC.replace("<cStat>100</cStat>", "<cStat>302</cStat>");
+        assert!(matches!(ler(&denegada), Err(ErroPdf::NaoAutorizada(c)) if c == "302"));
     }
 
     #[test]

@@ -30,7 +30,9 @@ O executável fica em `target\release\nfe-poc.exe`. Cada comando pede a senha do
 Regras durante o roteiro:
 - Não repita comandos em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora.
 - Se o `emitir` disser que a situação é incerta, **não emita de novo**: rode o passo 3.
-- Rejeição (cStat 2xx/3xx/4xx/5xx/7xx/8xx) não consome o número: corrija a configuração e rode o `emitir` de novo com `--forcar`.
+- Rejeição (cStat 2xx/3xx/4xx/5xx/7xx/8xx) não consome o número: corrija a configuração e rode o `emitir` de novo com `--forcar`. Duas exceções, em que o número **não** volta a ser usado:
+  - **539** (duplicidade com outra chave): o número já tem uma NF-e; a CLI consulta a chave informada pela SEFAZ e manda usar o próximo número.
+  - **Denegação** (110, 301, 302, 303): o número foi consumido; o `procNFe` da denegada fica gravado e não há DANFE nem cancelamento.
 
 ## Registro da execução
 

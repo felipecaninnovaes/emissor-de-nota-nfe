@@ -11,7 +11,7 @@ use crate::retornos::{Protocolo, RetEvento, RetornoInutilizacao};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ErroProc {
-    #[error("o protocolo não é de autorização (cStat {0})")]
+    #[error("o protocolo não é de autorização nem de denegação (cStat {0})")]
     NaoAutorizado(u16),
     #[error("o protocolo é da chave {protocolo}, mas a NF-e é {nfe}")]
     ChaveDiferente { protocolo: String, nfe: String },
@@ -31,9 +31,9 @@ fn chave_da_nfe(nfe: &str) -> Result<String, ErroProc> {
         .ok_or(ErroProc::SemId)
 }
 
-/// `nfeProc` = NF-e assinada + `protNFe` de autorização da mesma chave.
+/// `nfeProc` = NF-e assinada + `protNFe` de autorização (ou de denegação) da mesma chave.
 pub fn montar_nfe_proc(nfe_assinada: &str, protocolo: &Protocolo) -> Result<String, ErroProc> {
-    if !protocolo.autorizado() {
+    if !protocolo.autorizado() && !protocolo.denegado() {
         return Err(ErroProc::NaoAutorizado(protocolo.situacao.c_stat));
     }
     let chave = chave_da_nfe(nfe_assinada)?;
@@ -114,6 +114,16 @@ mod tests {
         assert!(proc.contains(&protocolo.xml));
         assert!(proc.ends_with("</protNFe></nfeProc>"));
         verificar(&proc).unwrap();
+    }
+
+    #[test]
+    fn aceita_protocolo_de_denegacao() {
+        let (nfe, protocolo) = nfe_e_protocolo("302");
+        assert!(
+            montar_nfe_proc(&nfe, &protocolo)
+                .unwrap()
+                .contains("<cStat>302</cStat>")
+        );
     }
 
     #[test]

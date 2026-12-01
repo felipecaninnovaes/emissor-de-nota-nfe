@@ -1,9 +1,13 @@
-//! Código de barras CODE-128 subconjunto C (pares de dígitos), usado no DANFE para a chave de
-//! acesso (spec 0001, R13). Sem dependência: a tabela de padrões é a da ISO/IEC 15417.
+//! Código de barras CODE-128 usado no DANFE para a chave de acesso (spec 0001, R13). Sem
+//! dependência: a tabela de padrões é a da ISO/IEC 15417.
 //!
 //! Cada símbolo tem 3 barras e 3 espaços alternados, com larguras de 1 a 4 módulos somando 11; o
-//! stop tem 7 elementos (13 módulos). Símbolos: start C (105), um valor 00–99 por par de dígitos,
-//! checksum (start + Σ valor × posição, módulo 103) e stop.
+//! stop tem 7 elementos (13 módulos). Símbolos: start, um valor por dado, checksum (start + Σ valor ×
+//! posição, módulo 103) e stop.
+//!
+//! Chave só com dígitos (a de hoje) vai no subconjunto C (start 105, um valor 00–99 por par de
+//! dígitos), o mais compacto. Chave com CNPJ alfanumérico (NT 2025.001) tem letras maiúsculas e vai
+//! inteira no subconjunto B (start 104, valor = código ASCII − 32).
 
 /// Larguras (barra, espaço, barra, espaço, barra, espaço) dos valores 0 a 105.
 const PADROES: [&str; 106] = [
@@ -19,11 +23,12 @@ const PADROES: [&str; 106] = [
     "113141", "114131", "311141", "411131", "211412", "211214", "211232",
 ];
 const STOP: &str = "2331112";
+const START_B: usize = 104;
 const START_C: usize = 105;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErroCodigoBarras {
-    #[error("o subconjunto C só codifica uma quantidade par de dígitos (recebido {0:?})")]
+    #[error("o código de barras só codifica ASCII visível (recebido {0:?})")]
     Entrada(String),
     #[error("padrão de barras inválido na posição {0}")]
     Padrao(usize),
@@ -36,22 +41,29 @@ fn larguras(padrao: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 /// Larguras em módulos, alternando barra e espaço, começando por barra (sem zonas de silêncio).
-pub fn codificar(digitos: &str) -> Result<Vec<u8>, ErroCodigoBarras> {
-    if digitos.is_empty() || !digitos.len().is_multiple_of(2) || !digitos.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(ErroCodigoBarras::Entrada(digitos.to_string()));
+/// Subconjunto C para quantidade par de dígitos; subconjunto B para o resto (ASCII 32–126).
+pub fn codificar(texto: &str) -> Result<Vec<u8>, ErroCodigoBarras> {
+    if texto.is_empty() || !texto.bytes().all(|b| (32..=126).contains(&b)) {
+        return Err(ErroCodigoBarras::Entrada(texto.to_string()));
     }
-    let valores: Vec<usize> = digitos
-        .as_bytes()
-        .chunks(2)
-        .map(|p| usize::from(p[0] - b'0') * 10 + usize::from(p[1] - b'0'))
-        .collect();
+    let (start, valores): (usize, Vec<usize>) =
+        if texto.len().is_multiple_of(2) && texto.bytes().all(|b| b.is_ascii_digit()) {
+            let pares = texto
+                .as_bytes()
+                .chunks(2)
+                .map(|p| usize::from(p[0] - b'0') * 10 + usize::from(p[1] - b'0'))
+                .collect();
+            (START_C, pares)
+        } else {
+            (START_B, texto.bytes().map(|b| usize::from(b - 32)).collect())
+        };
     let checksum = valores
         .iter()
         .enumerate()
-        .fold(START_C, |soma, (i, v)| soma + v * (i + 1))
+        .fold(start, |soma, (i, v)| soma + v * (i + 1))
         % 103;
     let mut saida = Vec::with_capacity((valores.len() + 2) * 6 + 7);
-    saida.extend(larguras(PADROES[START_C]));
+    saida.extend(larguras(PADROES[start]));
     for v in valores {
         saida.extend(larguras(PADROES[v]));
     }
@@ -82,10 +94,14 @@ pub fn decodificar(barras: &[u8]) -> Result<String, ErroCodigoBarras> {
     let (&start, resto) = valores.split_first().ok_or(ErroCodigoBarras::Estrutura)?;
     let (&checksum, dados) = resto.split_last().ok_or(ErroCodigoBarras::Estrutura)?;
     let calculado = dados.iter().enumerate().fold(start, |s, (i, v)| s + v * (i + 1)) % 103;
-    if start != START_C || checksum != calculado || dados.iter().any(|&v| v > 99) {
+    if checksum != calculado {
         return Err(ErroCodigoBarras::Estrutura);
     }
-    Ok(dados.iter().map(|v| format!("{v:02}")).collect())
+    match start {
+        START_C if dados.iter().all(|&v| v <= 99) => Ok(dados.iter().map(|v| format!("{v:02}")).collect()),
+        START_B if dados.iter().all(|&v| v <= 94) => Ok(dados.iter().map(|&v| char::from(v as u8 + 32)).collect()),
+        _ => Err(ErroCodigoBarras::Estrutura),
+    }
 }
 
 /// Total de módulos.
@@ -137,9 +153,27 @@ mod tests {
     }
 
     #[test]
-    fn recusa_entrada_impar_ou_nao_numerica() {
-        assert!(codificar("123").is_err());
-        assert!(codificar("12AB").is_err());
+    fn chave_com_cnpj_alfanumerico_vai_no_subconjunto_b() {
+        let chave = "35261212ABC34501DE35550010000001231123456780";
+        let barras = codificar(chave).unwrap();
+        assert_eq!(barras[..6], *larguras(PADROES[START_B]).collect::<Vec<_>>());
+        // start + 44 caracteres + checksum, mais o stop.
+        assert_eq!(modulos(&barras), 46 * 11 + 13);
+        assert_eq!(decodificar(&barras).unwrap(), chave);
+        // Quantidade ímpar de dígitos também vai no B.
+        assert_eq!(decodificar(&codificar("123").unwrap()).unwrap(), "123");
+    }
+
+    #[test]
+    fn recusa_vazio_ou_fora_do_ascii_visivel() {
         assert!(codificar("").is_err());
+        assert!(
+            codificar(
+                "12
+4"
+            )
+            .is_err()
+        );
+        assert!(codificar("çã").is_err());
     }
 }

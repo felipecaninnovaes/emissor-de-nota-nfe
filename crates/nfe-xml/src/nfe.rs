@@ -39,6 +39,8 @@ pub enum NfeInvalida {
     UfDiferente,
     #[error("valor do item resulta em zero")]
     ValorZero,
+    #[error("{0} passa do máximo do leiaute")]
+    ValorGrandeDemais(&'static str),
     #[error(transparent)]
     Chave(#[from] ChaveInvalida),
 }
@@ -190,9 +192,35 @@ fn decimal_e4(v: u64) -> String {
     format!("{}.{:04}", v / 10_000, v % 10_000)
 }
 
-/// `base * aliquota_e4 / 1_000_000`, arredondado meio para cima (centavos × % com 4 casas).
+/// Teto de `vProd` e dos totais (`TDec_1302`: 13 dígitos inteiros e 2 decimais), em centavos.
+const MAX_VALOR_CENTAVOS: u64 = 10u64.pow(15) - 1;
+/// Teto de `qCom` (`TDec_1104v`: 11 dígitos inteiros), em décimos de milésimo.
+const MAX_QUANTIDADE_E4: u64 = 10u64.pow(15) - 1;
+/// Teto de `vUnCom` com 2 casas (`TDec_1110v`: 11 dígitos inteiros), em centavos.
+const MAX_VALOR_UNITARIO_CENTAVOS: u64 = 10u64.pow(13) - 1;
+/// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
+const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
+
+/// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
+fn valor_do_item(quantidade_e4: u64, valor_unitario_centavos: u64) -> Result<u64, NfeInvalida> {
+    if quantidade_e4 > MAX_QUANTIDADE_E4 {
+        return Err(NfeInvalida::ValorGrandeDemais("qCom"));
+    }
+    if valor_unitario_centavos > MAX_VALOR_UNITARIO_CENTAVOS {
+        return Err(NfeInvalida::ValorGrandeDemais("vUnCom"));
+    }
+    let v = (u128::from(quantidade_e4) * u128::from(valor_unitario_centavos) + 5_000) / 10_000;
+    match u64::try_from(v) {
+        Ok(v) if v <= MAX_VALOR_CENTAVOS => Ok(v),
+        _ => Err(NfeInvalida::ValorGrandeDemais("vProd")),
+    }
+}
+
+/// `base * aliquota_e4 / 1_000_000`, arredondado meio para cima (centavos × % com 4 casas). Com
+/// base até [`MAX_VALOR_CENTAVOS`] e alíquota até 100%, o resultado nunca passa da base.
 fn aplicar_aliquota(base_centavos: u64, aliquota_e4: u32) -> u64 {
-    (base_centavos * u64::from(aliquota_e4) + 500_000) / 1_000_000
+    let v = (u128::from(base_centavos) * u128::from(aliquota_e4) + 500_000) / 1_000_000;
+    u64::try_from(v).unwrap_or(u64::MAX)
 }
 
 /// `hashCSRT`: Base64 do SHA-1 do CSRT concatenado com a chave de acesso.
@@ -319,7 +347,16 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         cnf: d.cnf,
     })?;
 
-    let v_prod = (d.item.quantidade_e4 * d.item.valor_unitario_centavos + 5_000) / 10_000;
+    for (campo, aliquota) in [
+        ("pIBSUF", d.ibs_cbs.p_ibs_uf_e4),
+        ("pIBSMun", d.ibs_cbs.p_ibs_mun_e4),
+        ("pCBS", d.ibs_cbs.p_cbs_e4),
+    ] {
+        if aliquota > MAX_ALIQUOTA_E4 {
+            return Err(NfeInvalida::ValorGrandeDemais(campo));
+        }
+    }
+    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_centavos)?;
     if v_prod == 0 {
         return Err(NfeInvalida::ValorZero);
     }
@@ -600,6 +637,33 @@ mod tests {
 
     fn certificado() -> CertificadoA1 {
         CertificadoA1::carregar(PFX, "1234").unwrap()
+    }
+
+    #[test]
+    fn valores_extremos_viram_erro_e_nao_estouro() {
+        let mut d = dados_de_exemplo();
+        d.item.quantidade_e4 = u64::MAX;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("qCom"))));
+        let mut d = dados_de_exemplo();
+        d.item.valor_unitario_centavos = u64::MAX;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vUnCom"))));
+        // Os dois no limite: o produto passa de 13 dígitos inteiros.
+        let mut d = dados_de_exemplo();
+        d.item.quantidade_e4 = MAX_QUANTIDADE_E4;
+        d.item.valor_unitario_centavos = MAX_VALOR_UNITARIO_CENTAVOS;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vProd"))));
+        let mut d = dados_de_exemplo();
+        d.ibs_cbs.p_cbs_e4 = u32::MAX;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBS"))));
+        // Maior valor aceito: 9.999.999.999.999,99 com alíquota de 100%.
+        assert_eq!(
+            valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100).unwrap(),
+            MAX_VALOR_CENTAVOS / 100
+        );
+        assert_eq!(
+            aplicar_aliquota(MAX_VALOR_CENTAVOS, MAX_ALIQUOTA_E4),
+            MAX_VALOR_CENTAVOS
+        );
     }
 
     #[test]

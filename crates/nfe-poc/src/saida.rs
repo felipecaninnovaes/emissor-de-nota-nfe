@@ -1,5 +1,6 @@
 //! Pasta de saída: XML enviados e retornados (R11). Arquivos de autorização (`procNFe`,
-//! `procEvento`, inutilização homologada) nunca são sobrescritos.
+//! `procEvento`, inutilização homologada) nunca são sobrescritos; pedidos repetidos de evento e de
+//! inutilização ganham um sufixo de tentativa em vez de apagar os anteriores.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -43,6 +44,11 @@ impl Saida {
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().into_string().ok())
             .collect()
+    }
+
+    /// Primeira tentativa (1, 2, ...) cujo arquivo, com o nome que `nome` dá a ela, ainda não existe.
+    pub fn proxima_tentativa(&self, nome: impl Fn(u32) -> String) -> u32 {
+        (1..).find(|&n| !self.existe(&nome(n))).unwrap_or(1)
     }
 
     /// Grava (ou substitui) um arquivo.

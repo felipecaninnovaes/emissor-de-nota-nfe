@@ -47,12 +47,15 @@ pub async fn cancelar<S: Sefaz, V: ValidadorXsd>(
     )?;
     let lote = nfe_xml::lote_evento(&evento.xml, u64::try_from(amb.agora.timestamp()).unwrap_or(1));
     let chave = c.chave.as_str();
+    let n = amb
+        .saida
+        .proxima_tentativa(|n| arquivos::evento_cancelamento(chave, c.sequencia, n));
     let retorno = amb
         .enviar_gravando(
             Servico::RecepcaoEvento,
             &lote,
             Esquema::EnvEventoCancelamento,
-            &arquivos::evento_cancelamento(chave, c.sequencia),
+            &arquivos::evento_cancelamento(chave, c.sequencia, n),
             &evento.xml,
         )
         .await?;
@@ -64,7 +67,7 @@ pub async fn cancelar<S: Sefaz, V: ValidadorXsd>(
         return Ok(None);
     };
     amb.saida
-        .gravar(&arquivos::ret_cancelamento(chave, c.sequencia), &retorno)?;
+        .gravar(&arquivos::ret_cancelamento(chave, c.sequencia, n), &retorno)?;
     let r = nfe_xml::ler_evento(&retorno)?;
     imprimir_situacao(out, "Lote de evento", &r.situacao)?;
     let Some(ret) = r.eventos.first() else {
@@ -109,12 +112,13 @@ pub async fn inutilizar<S: Sefaz, V: ValidadorXsd>(
         assinante,
     )?;
     let (s, ini, fim) = (i.serie.valor(), i.faixa.inicio.valor(), i.faixa.fim.valor());
+    let n = amb.saida.proxima_tentativa(|n| arquivos::inutilizacao(s, ini, fim, n));
     let retorno = amb
         .enviar_gravando(
             Servico::Inutilizacao,
             &doc.xml,
             Esquema::InutNFe,
-            &arquivos::inutilizacao(s, ini, fim),
+            &arquivos::inutilizacao(s, ini, fim, n),
             &doc.xml,
         )
         .await?;
@@ -126,7 +130,8 @@ pub async fn inutilizar<S: Sefaz, V: ValidadorXsd>(
         )?;
         return Ok(None);
     };
-    amb.saida.gravar(&arquivos::ret_inutilizacao(s, ini, fim), &retorno)?;
+    amb.saida
+        .gravar(&arquivos::ret_inutilizacao(s, ini, fim, n), &retorno)?;
     let r = nfe_xml::ler_inutilizacao(&retorno)?;
     imprimir_situacao(out, "Inutilização", &r.situacao)?;
     if let Some(n) = &r.n_prot {

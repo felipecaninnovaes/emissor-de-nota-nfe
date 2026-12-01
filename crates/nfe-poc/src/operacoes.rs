@@ -71,20 +71,24 @@ pub mod arquivos {
     pub fn ret_consulta(chave: &str) -> String {
         format!("{chave}-consulta-ret.xml")
     }
-    pub fn evento_cancelamento(chave: &str, seq: u8) -> String {
-        format!("{chave}-110111-{seq:02}-evento.xml")
+    /// Sufixo da tentativa (`""` na primeira, `-2`, `-3`... nas repetições do mesmo pedido).
+    fn tentativa(n: u32) -> String {
+        if n <= 1 { String::new() } else { format!("-{n}") }
     }
-    pub fn ret_cancelamento(chave: &str, seq: u8) -> String {
-        format!("{chave}-110111-{seq:02}-ret.xml")
+    pub fn evento_cancelamento(chave: &str, seq: u8, n: u32) -> String {
+        format!("{chave}-110111-{seq:02}{}-evento.xml", tentativa(n))
+    }
+    pub fn ret_cancelamento(chave: &str, seq: u8, n: u32) -> String {
+        format!("{chave}-110111-{seq:02}{}-ret.xml", tentativa(n))
     }
     pub fn proc_cancelamento(chave: &str, seq: u8) -> String {
         format!("{chave}-110111-{seq:02}-procEvento.xml")
     }
-    pub fn inutilizacao(serie: u16, inicio: u32, fim: u32) -> String {
-        format!("inut-{serie}-{inicio}-{fim}-ped.xml")
+    pub fn inutilizacao(serie: u16, inicio: u32, fim: u32, n: u32) -> String {
+        format!("inut-{serie}-{inicio}-{fim}{}-ped.xml", tentativa(n))
     }
-    pub fn ret_inutilizacao(serie: u16, inicio: u32, fim: u32) -> String {
-        format!("inut-{serie}-{inicio}-{fim}-ret.xml")
+    pub fn ret_inutilizacao(serie: u16, inicio: u32, fim: u32, n: u32) -> String {
+        format!("inut-{serie}-{inicio}-{fim}{}-ret.xml", tentativa(n))
     }
     pub fn proc_inutilizacao(serie: u16, inicio: u32, fim: u32) -> String {
         format!("inut-{serie}-{inicio}-{fim}.xml")
@@ -128,7 +132,8 @@ pub async fn status<S: Sefaz, V: ValidadorXsd>(
     Ok(r)
 }
 
-/// Grava o `procNFe` quando a consulta traz a autorização e a NF-e enviada está na pasta.
+/// Grava o `procNFe` quando o protocolo é de autorização ou de denegação e a NF-e enviada está na
+/// pasta.
 pub(crate) fn gravar_proc_se_possivel<S: Sefaz, V: ValidadorXsd>(
     amb: &Ambiente<'_, S, V>,
     chave: &ChaveAcesso,
@@ -136,7 +141,7 @@ pub(crate) fn gravar_proc_se_possivel<S: Sefaz, V: ValidadorXsd>(
     out: &mut dyn Write,
 ) -> anyhow::Result<()> {
     let nome_proc = arquivos::proc_nfe(chave.as_str());
-    if !protocolo.autorizado() || amb.saida.existe(&nome_proc) {
+    if !(protocolo.autorizado() || protocolo.denegado()) || amb.saida.existe(&nome_proc) {
         return Ok(());
     }
     let nome_nfe = arquivos::nfe(chave.as_str());

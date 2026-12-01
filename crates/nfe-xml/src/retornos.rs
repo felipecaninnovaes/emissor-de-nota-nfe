@@ -42,6 +42,12 @@ impl Protocolo {
     pub fn autorizado(&self) -> bool {
         matches!(self.situacao.c_stat, 100 | 150)
     }
+
+    /// Uso denegado (110, 301, 302 ou 303): o número foi consumido e a NF-e não pode circular, mas o
+    /// `nfeProc` precisa ser guardado.
+    pub fn denegado(&self) -> bool {
+        matches!(self.situacao.c_stat, 110 | 301 | 302 | 303)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

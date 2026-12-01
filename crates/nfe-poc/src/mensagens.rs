@@ -8,7 +8,13 @@ pub fn orientacao(c_stat: u16) -> Option<&'static str> {
         204 | 539 => {
             "a SEFAZ já recebeu uma NF-e com este número; a CLI consulta pela chave antes de qualquer novo envio."
         }
-        217 => "a NF-e não consta na SEFAZ; se o envio foi incerto, ela não foi autorizada e o número continua livre.",
+        217 => {
+            "esta chave de acesso não consta na SEFAZ, então ela não foi autorizada. Isso não prova que o número \
+             esteja livre: outra chave com a mesma série e número pode ter sido autorizada (cStat 539)."
+        }
+        110 | 301..=303 => {
+            "uso denegado: o número foi consumido e a NF-e não pode circular; guarde o procNFe e use o próximo número."
+        }
         656 => "consumo indevido: a SEFAZ bloqueou por excesso de consultas; espere cerca de 1 hora antes de repetir.",
         _ => return None,
     })
@@ -23,5 +29,7 @@ mod tests {
         assert!(orientacao(204).unwrap().contains("consulta pela chave"));
         assert!(orientacao(656).unwrap().contains("1 hora"));
         assert_eq!(orientacao(100), None);
+        assert!(!orientacao(217).unwrap().contains("continua livre"));
+        assert!(orientacao(302).unwrap().contains("consumido"));
     }
 }

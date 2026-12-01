@@ -24,15 +24,17 @@ fmt:
 fmt-check:
     cargo fmt --all --check
 
-# Formata um único arquivo .rs; outras extensões são ignoradas (chamado pelo hook PostToolUse)
+# Formata um único arquivo .rs; outras extensões são ignoradas (chamado pelo hook PostToolUse).
+# O caminho chega como variável de ambiente (`$file`), nunca interpolado no comando: um nome de
+# arquivo com aspas ou `;` não vira código.
 [windows]
-fmt-file file:
-    if ('{{file}}' -like '*.rs') { rustfmt --edition 2024 '{{file}}' }
+fmt-file $file:
+    if ($env:file -like '*.rs') { rustfmt --edition 2024 -- $env:file }
 
 # Formata um único arquivo .rs; outras extensões são ignoradas (chamado pelo hook PostToolUse)
 [unix]
-fmt-file file:
-    case '{{file}}' in *.rs) rustfmt --edition 2024 '{{file}}' ;; esac
+fmt-file $file:
+    case "$file" in *.rs) rustfmt --edition 2024 -- "$file" ;; esac
 
 # Clippy em todo o workspace, avisos viram erro
 lint:

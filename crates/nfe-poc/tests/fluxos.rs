@@ -250,6 +250,31 @@ mod eventos {
     }
 
     #[tokio::test]
+    async fn repetir_o_cancelamento_nao_sobrescreve_a_tentativa_anterior() {
+        let sefaz = SefazSimulada::com(vec![
+            Ok(ret_evento(CHAVE, "573", "Rejeicao: Duplicidade de evento", None)),
+            Ok(ret_evento(CHAVE, "135", "Evento registrado", Some("135260000000002"))),
+        ]);
+        let saida = saida_temporaria("cancelar-repetido");
+        let amb = Ambiente {
+            sefaz: &sefaz,
+            validador: &ValidadorAceita,
+            saida: &saida,
+            agora: agora(),
+        };
+        let c = cancelamento(Some("135260000000001"));
+        for _ in 0..2 {
+            cancelar(&amb, &c, &certificado(), &mut Vec::new()).await.unwrap();
+        }
+        let primeiro = saida.ler(&format!("{CHAVE}-110111-01-ret.xml")).unwrap();
+        let segundo = saida.ler(&format!("{CHAVE}-110111-01-2-ret.xml")).unwrap();
+        assert!(primeiro.contains("573") && segundo.contains("135"));
+        assert!(saida.existe(&format!("{CHAVE}-110111-01-evento.xml")));
+        assert!(saida.existe(&format!("{CHAVE}-110111-01-2-evento.xml")));
+        assert!(saida.existe(&format!("{CHAVE}-110111-01-procEvento.xml")));
+    }
+
+    #[tokio::test]
     async fn cancelar_le_o_protocolo_do_proc_nfe() {
         let prot = prot_nfe(CHAVE, "100", "Autorizado o uso da NF-e", Some("135260000000009"));
         let saida = saida_temporaria("cancelar-proc");
