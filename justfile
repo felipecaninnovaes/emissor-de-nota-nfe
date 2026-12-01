@@ -52,9 +52,9 @@ _test-workspace:
 _test-workspace:
     cargo test --workspace --locked -- --skip identidade_mtls_a_partir_do_pfx
 
-# Testes ignorados que precisam de xmllint e xmlsec1 no PATH (XSD oficial e conferência das assinaturas)
+# Testes ignorados que precisam de xmllint e xmlsec1 no PATH (XSD oficial e conferência das assinaturas; pfx_reais_abrem_ate_o_mac precisa de PFX reais e fica de fora)
 test-xml:
-    cargo test --workspace --locked -- --ignored --skip identidade_mtls_a_partir_do_pfx
+    cargo test --workspace --locked -- --ignored --skip identidade_mtls_a_partir_do_pfx --skip pfx_reais_abrem_ate_o_mac
 
 # Licenças e alertas de segurança das dependências
 deny:

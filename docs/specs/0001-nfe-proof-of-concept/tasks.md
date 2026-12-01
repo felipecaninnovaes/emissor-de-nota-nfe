@@ -28,7 +28,7 @@ Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada 
   - Teste: `nfe_core::cnpj::tests::*`, `nfe_core::tipos::tests::recusa_*`
   - Verificar: `just test -p nfe-core`
 
-- [ ] **T5** — `nfe-cert` copiado com fixtures e testes; ADR 0004
+- [x] **T5** — `nfe-cert` copiado com fixtures e testes; ADR 0004
   - Requisitos: R3, R14
   - Arquivos: `crates/nfe-cert/src/{lib,ber}.rs`, `crates/nfe-cert/tests/fixtures/*`, `docs/adr/0004-*`
   - Teste: testes copiados de `nfse-cert` (CA2)
@@ -111,3 +111,4 @@ Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T4: `Cnpj`/`Cpf` copiados como `documento.rs` (testes em `nfe_core::documento::testes`), não `cnpj.rs`; `Cpf` veio junto para o destinatário.
+- T5: `teste-ecnpj.pem` não foi copiado (nenhum teste o usa); `just test-xml` pula `pfx_reais_abrem_ate_o_mac`, que precisa de PFX reais.
