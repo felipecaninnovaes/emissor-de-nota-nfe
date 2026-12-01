@@ -12,6 +12,6 @@ nfe-cert = { version = "0.1.0", path = "../nfe-cert" }
 nfe-core = { version = "0.1.0", path = "../nfe-core" }
 roxmltree = "0.21.1"
 rsa = { version = "0.9", features = ["sha1", "sha2"] }
-sha1 = "0.10"
+sha1 = "0.11"
 sha2 = "0.10"
 thiserror = "2.0.21"

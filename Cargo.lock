@@ -1296,7 +1296,7 @@ dependencies = [
  "nfe-core",
  "p12-keystore",
  "rsa",
- "sha1 0.10.7",
+ "sha1 0.11.0",
  "thiserror",
  "x509-cert 0.2.5",
  "zeroize",
@@ -1360,7 +1360,7 @@ dependencies = [
  "nfe-core",
  "roxmltree",
  "rsa",
- "sha1 0.10.7",
+ "sha1 0.11.0",
  "sha2 0.10.9",
  "thiserror",
 ]
