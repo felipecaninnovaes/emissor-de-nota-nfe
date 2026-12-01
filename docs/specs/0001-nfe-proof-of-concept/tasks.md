@@ -1,0 +1,112 @@
+# 0001 — Tarefas
+
+Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
+
+Preparação (feita no `/plan`, fora da numeração): branch `master` renomeada para `main`, commit inicial do repositório-modelo, branch `feat/0001-nfe-poc`. Push só com confirmação do usuário.
+
+- [ ] **T1** — workspace Cargo, toolchain, justfile, devbox, `.gitignore`, `deny.toml` e esqueleto dos 6 crates
+  - Requisitos: R1, R14
+  - Arquivos: `Cargo.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `deny.toml`, `justfile`, `devbox.json`, `.gitignore`, `.env.example`, `crates/*/Cargo.toml`, `crates/*/src/{lib,main}.rs`
+  - Teste: `nfe_core::tests::workspace_compila`
+  - Verificar: `just check`
+
+- [ ] **T2** — AGPL, pt-BR e merge por rebase; zerar `TODO(bootstrap)`
+  - Requisitos: R2, R14
+  - Arquivos: `LICENSE`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/workflow.md`, `docs/architecture.md`, `.github/workflows/pr-title.yml`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/config.yml`, `.claude/settings.json`, `docs/adr/0002-*`, `docs/adr/0003-*`
+  - Teste: `rg "TODO\(bootstrap\)"` sem ocorrências fora de `.claude/`
+  - Verificar: `just check`
+
+- [ ] **T3** — CI: `check` no Windows, `xml` (devbox: `just test-xml`, pre-commit, gitleaks) e `licencas`
+  - Requisitos: R1
+  - Arquivos: `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.claude/rules/ci.md`
+  - Teste: CA1 — CI verde no PR
+  - Verificar: `just check`
+
+- [ ] **T4** — `nfe-core`: `Cnpj` (cópia + alfanumérico), `Uf`, `Serie`, `NumeroNf`, `Justificativa`
+  - Requisitos: R4
+  - Arquivos: `crates/nfe-core/src/{lib,cnpj,tipos}.rs`
+  - Teste: `nfe_core::cnpj::tests::*`, `nfe_core::tipos::tests::recusa_*`
+  - Verificar: `just test -p nfe-core`
+
+- [ ] **T5** — `nfe-cert` copiado com fixtures e testes; ADR 0004
+  - Requisitos: R3, R14
+  - Arquivos: `crates/nfe-cert/src/{lib,ber}.rs`, `crates/nfe-cert/tests/fixtures/*`, `docs/adr/0004-*`
+  - Teste: testes copiados de `nfse-cert` (CA2)
+  - Verificar: `just test -p nfe-cert`
+
+- [ ] **T6** — `nfe-xml`: c14n, assinatura e escrita copiados com testes
+  - Requisitos: R3
+  - Arquivos: `crates/nfe-xml/src/{lib,c14n,assinatura,escrita}.rs`
+  - Teste: `nfe_xml::assinatura::tests::*` e `confere_com_xmlsec1` (ignorado) (CA2)
+  - Verificar: `just test -p nfe-xml` e `just test-xml`
+
+- [ ] **T7** — chave de acesso (DV módulo 11) e `gerar_cnf`
+  - Requisitos: R4
+  - Arquivos: `crates/nfe-core/src/chave.rs`
+  - Teste: `nfe_core::chave::tests::{dv_confere_exemplo_manual, cnf_oito_digitos_diferente_de_nnf}` (CA3, CA4)
+  - Verificar: `just test -p nfe-core`
+
+- [ ] **T8** — pacote XSD vigente com RTC (baixado com confirmação) e validador `xmllint`
+  - Requisitos: R7
+  - Arquivos: `xsd/<pacote>/*`, `xsd/<pacote>/README.md`, `crates/nfe-xml/src/xsd.rs`
+  - Teste: `nfe_xml::xsd::tests::{xmllint_aceita_xml_valido, xmllint_recusa_obrigatorio_ausente}` (ignorados)
+  - Verificar: `just test-xml`
+
+- [ ] **T9** — montagem da NF-e mínima (IBS/CBS, homologação, `infRespTec`, CSRT opcional) e assinatura
+  - Requisitos: R5, R6
+  - Arquivos: `crates/nfe-xml/src/nfe.rs`
+  - Teste: `nfe_xml::nfe::tests::{xnome_homologacao, contem_ibscbs, valida_no_xsd_oficial}` (CA5, CA6)
+  - Verificar: `just test -p nfe-xml` e `just test-xml`
+
+- [ ] **T10** — pedidos `enviNFe`, `consStatServ`, `consSitNFe`, `consReciNFe`, evento 110111 e `inutNFe` assinados
+  - Requisitos: R6, R7
+  - Arquivos: `crates/nfe-xml/src/{pedidos,evento,inutilizacao}.rs`, `crates/nfe-xml/tests/assinaturas.rs`
+  - Teste: `assinaturas::tres_assinaturas_conferem_xmlsec1` e validação XSD de cada pedido (CA7)
+  - Verificar: `just test-xml`
+
+- [ ] **T11** — leitura dos retornos e montagem de `nfeProc`, `procEventoNFe` e `procInutNFe`
+  - Requisitos: R9
+  - Arquivos: `crates/nfe-xml/src/{retornos,proc}.rs`, `crates/nfe-xml/tests/fixtures/ret*.xml`
+  - Teste: `nfe_xml::retornos::tests::*`, `nfe_xml::proc::tests::preserva_bytes_da_nfe`
+  - Verificar: `just test -p nfe-xml`
+
+- [ ] **T12** — `nfe-sefaz`: SOAP 1.2, cliente mTLS, trait `Sefaz`, endpoints de homologação SP conferidos no Portal, raízes extras
+  - Requisitos: R8
+  - Arquivos: `crates/nfe-sefaz/src/{lib,soap,endpoints,cliente}.rs`
+  - Teste: `nfe_sefaz::tests::{envelope_soap12, so_homologacao, extrai_corpo, soap_fault}`
+  - Verificar: `just test -p nfe-sefaz`
+
+- [ ] **T13** — `nfe-poc` base: clap, config + `exemplos/`, senha sem eco, `status` e `consultar`, gravação em `saida/`
+  - Requisitos: R10, R11, R14
+  - Arquivos: `crates/nfe-poc/src/*`, `crates/nfe-poc/tests/{senha,fluxos}.rs`, `exemplos/nfe-poc.toml`
+  - Teste: `senha::nao_aparece_em_saida_nem_log` (CA16), `fluxos::status_107` (CA13)
+  - Verificar: `just test -p nfe-poc`
+
+- [ ] **T14** — `emitir`: XSD antes do envio, 100, 103 → `NFeRetAutorizacao4`, rejeição, `--forcar`, reconciliação; ADR 0005
+  - Requisitos: R7, R8, R9, R11, R12
+  - Arquivos: `crates/nfe-poc/src/emitir.rs`, `crates/nfe-poc/tests/{xsd,fluxos,reconciliacao}.rs`, `docs/adr/0005-*`
+  - Teste: `xsd::recusa_antes_de_enviar` (CA8), `fluxos::{emitir_100, emitir_103_consulta_recibo, emitir_rejeitada}` (CA9–CA11), `reconciliacao::{timeout, duplicidade_204, duplicidade_539}` (CA12)
+  - Verificar: `just test -p nfe-poc`
+
+- [ ] **T15** — `cancelar` (135; 573 sem falha da CLI) e `inutilizar` (102)
+  - Requisitos: R8, R11
+  - Arquivos: `crates/nfe-poc/src/{cancelar,inutilizar}.rs`, `crates/nfe-poc/tests/fluxos.rs`
+  - Teste: `fluxos::{cancelar_135, cancelar_573, inutilizar_102}` (CA13)
+  - Verificar: `just test -p nfe-poc`
+
+- [ ] **T16** — `nfe-pdf`: fontes, CODE-128C e DANFE simples; subcomando `danfe`
+  - Requisitos: R13
+  - Arquivos: `crates/nfe-pdf/src/{lib,fontes,code128,danfe}.rs`, `crates/nfe-poc/src/danfe.rs`
+  - Teste: `nfe_pdf::code128::tests::decodifica_chave`, `nfe_pdf::danfe::tests::gera_pdf` (CA14)
+  - Verificar: `just test -p nfe-pdf`
+
+- [ ] **T17** — roteiro manual, `architecture.md`, `CHANGELOG.md`; execução pelo usuário; mensagens pt-BR para os `cStat` vistos
+  - Requisitos: R15, R16
+  - Arquivos: `docs/roteiro-homologacao-sp.md`, `docs/architecture.md`, `CHANGELOG.md`, `crates/nfe-poc/src/mensagens.rs`
+  - Teste: `nfe_poc::mensagens::tests::*`; CA15 manual (107, 100, 100, 135, 102 registrados)
+  - Verificar: `just check` e roteiro preenchido
+
+Cobertura: R1 T1/T3 · R2 T2 · R3 T5/T6 · R4 T4/T7 · R5 T9 · R6 T9/T10 · R7 T8/T10/T14 · R8 T12/T14/T15 · R9 T11/T14 · R10 T13 · R11 T13–T15 · R12 T14 · R13 T16 · R14 T1/T2/T5/T13 · R15 T17 · R16 T17.
+
+## Notas de desvio
+<!-- T#: o que mudou em relação ao plano e por quê -->
