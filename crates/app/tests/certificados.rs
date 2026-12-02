@@ -108,3 +108,17 @@ async fn bloqueado_responde_cofre_bloqueado() {
         Some(COFRE_BLOQUEADO)
     );
 }
+
+/// Um A1 tem poucos KB: arquivo grande demais é recusado antes de ser lido inteiro.
+#[tokio::test]
+async fn arquivo_grande_demais_e_recusado() {
+    let (estado, empresa) = estado_com_empresa("cert-grande").await;
+    let grande = estado.dados.join("grande.pfx");
+    std::fs::write(&grande, vec![0u8; 2 * 1024 * 1024]).unwrap();
+    let escolhido = certificados::registrar_arquivo(&estado, grande);
+    let erro = certificados::importar(&estado, empresa, escolhido.id, "1234".into())
+        .await
+        .unwrap_err();
+    assert!(erro.contains("grande demais"), "{erro}");
+    cofre::bloquear(&estado).await.unwrap();
+}

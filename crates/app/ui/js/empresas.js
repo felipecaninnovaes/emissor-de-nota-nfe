@@ -160,10 +160,14 @@ async function oferecerCadastroExistente() {
   aviso.hidden = false;
   $("#editar-existente")?.addEventListener("click", () => abrirFormulario(existente));
   $("#reativar-existente")?.addEventListener("click", async () => {
-    await chamar("reativar_empresa", { id: existente.id });
-    $("#dlg-empresa").close();
-    toast("Emitente reativado.");
-    await carregarEmpresas();
+    try {
+      await chamar("reativar_empresa", { id: existente.id });
+      $("#dlg-empresa").close();
+      toast("Emitente reativado.");
+      await carregarEmpresas();
+    } catch (e) {
+      mostrarErro($("#erro-empresa"), e);
+    }
   });
 }
 

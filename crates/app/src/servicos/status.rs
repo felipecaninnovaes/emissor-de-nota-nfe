@@ -4,6 +4,7 @@
 
 use std::sync::MutexGuard;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
@@ -90,6 +91,20 @@ where
     S: Sefaz,
     F: FnOnce(&CertificadoA1) -> R<S>,
 {
+    consultar_em(estado, empresa_id, Utc::now(), cliente).await
+}
+
+/// Como [`consultar`], com a data que decide se o certificado ativo está vencido.
+pub async fn consultar_em<S, F>(
+    estado: &Estado,
+    empresa_id: i64,
+    agora: DateTime<Utc>,
+    cliente: F,
+) -> R<ResultadoStatus>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1) -> R<S>,
+{
     let sessao = estado.sessao()?;
     let banco = &sessao.banco;
     let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
@@ -107,6 +122,15 @@ where
         }
         Err(e) => return Err(texto(e)),
     };
+    // Vencido, o mTLS falharia com uma mensagem técnica; melhor dizer o que fazer.
+    let info = certificado.info();
+    if info.vencido_em(agora) {
+        return Err(format!(
+            "o certificado ativo está vencido ou fora da validade ({} a {}); importe o certificado novo do emitente",
+            info.valido_de.format("%d/%m/%Y"),
+            info.valido_ate.format("%d/%m/%Y")
+        ));
+    }
     let sefaz = cliente(&certificado)?;
     let resposta = match sefaz.enviar(Servico::StatusServico, &pedido_status(Uf::Sp)).await {
         Ok(r) => r,
@@ -120,7 +144,17 @@ where
             return Err(texto(e));
         }
     };
-    let retorno = ler_status(&resposta).map_err(|e| format!("resposta da SEFAZ ilegível: {e}"))?;
+    let retorno = match ler_status(&resposta) {
+        Ok(r) => r,
+        Err(e) => {
+            banco
+                .auditar("status_consultado", Some(empresa_id), Some("falha: resposta ilegível"))
+                .await
+                .map_err(texto)?;
+            tracing::warn!(empresa_id, "status da SEFAZ com resposta ilegível");
+            return Err(format!("resposta da SEFAZ ilegível: {e}"));
+        }
+    };
     let c_stat = retorno.situacao.c_stat;
     let detalhe = format!("cStat {c_stat}; tMed {}", retorno.t_med.as_deref().unwrap_or("-"));
     banco

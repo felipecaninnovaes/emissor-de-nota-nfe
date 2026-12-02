@@ -41,6 +41,7 @@ ignore = [
     { id = "RUSTSEC-2026-0192", reason = "só lê fontes do sistema; troca pelo skrifa pendente" },
     # Falha do SQLite com um `-wal` forjado, herdada do Emissor de NFS-e (ADR 0007): o sqlx 0.8 fixa
     # o libsqlite3-sys 0.30, e o SQLCipher corrigido ainda não saiu. O banco fica na pasta de dados do
-    # usuário, cifrado: quem consegue plantar o `-wal` ali já tem acesso local à máquina.
+    # usuário, cifrado: quem consegue plantar o `-wal` ali já tem acesso local à máquina. Revisar a
+    # cada atualização do sqlx ou do libsqlite3-sys: sai daqui quando o SQLCipher corrigido chegar.
     { id = "RUSTSEC-2026-0459", reason = "local; sqlx 0.8 fixa o libsqlite3-sys e o SQLCipher corrigido não saiu" },
 ]

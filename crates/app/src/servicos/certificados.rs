@@ -10,6 +10,10 @@ use zeroize::Zeroizing;
 
 use crate::{Estado, R, texto};
 
+/// Teto do `.pfx` lido do disco: um A1 tem poucos KB; um arquivo errado de centenas de MB não é
+/// carregado inteiro na memória.
+const TAMANHO_MAXIMO_PFX: u64 = 1024 * 1024;
+
 /// O que a interface vê do arquivo escolhido: o índice e o nome, nunca o caminho.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArquivoEscolhido {
@@ -61,9 +65,11 @@ pub async fn importar_em(
     let sessao = estado.sessao()?;
     let senha = Zeroizing::new(senha);
     let caminho = arquivo_escolhido(estado, arquivo)?;
-    let pfx = Zeroizing::new(
-        std::fs::read(&caminho).map_err(|e| format!("não foi possível ler o arquivo do certificado: {e}"))?,
-    );
+    let ler = |e: std::io::Error| format!("não foi possível ler o arquivo do certificado: {e}");
+    if std::fs::metadata(&caminho).map_err(ler)?.len() > TAMANHO_MAXIMO_PFX {
+        return Err("arquivo grande demais para ser um certificado A1 (.pfx tem poucos KB)".into());
+    }
+    let pfx = Zeroizing::new(std::fs::read(&caminho).map_err(ler)?);
     let info = sessao
         .banco
         .importar_certificado(&sessao.cofre, empresa_id, &pfx, &senha, agora)

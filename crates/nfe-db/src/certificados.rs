@@ -80,12 +80,14 @@ pub struct SituacaoCertificado {
 impl SituacaoCertificado {
     fn em(titular: String, valido_ate: DateTime<Utc>, agora: DateTime<Utc>) -> Self {
         let falta = valido_ate - agora;
+        // O aviso usa os mesmos dias inteiros que a tela mostra: "vence em 30 dias" sempre avisa.
+        let dias_para_vencer = falta.num_days();
         Self {
             titular,
             valido_ate,
-            dias_para_vencer: falta.num_days(),
+            dias_para_vencer,
             vencido: falta < Duration::zero(),
-            aviso_vencimento: falta <= Duration::days(DIAS_AVISO_VENCIMENTO),
+            aviso_vencimento: dias_para_vencer <= DIAS_AVISO_VENCIMENTO,
         }
     }
 }
@@ -498,6 +500,15 @@ mod testes {
         assert!(situacao.aviso_vencimento);
         assert_eq!(situacao.dias_para_vencer, 30);
         assert!(!situacao.vencido);
+
+        // Mesma regra para os dias mostrados e o aviso: "vence em 30 dias" sempre tem aviso.
+        let com_30_e_horas = banco
+            .situacao_certificado(id, vence - Duration::days(30) - Duration::hours(5))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(com_30_e_horas.dias_para_vencer, 30);
+        assert!(com_30_e_horas.aviso_vencimento);
 
         let com_31 = banco
             .lista_de_empresas(false, vence - Duration::days(31))

@@ -181,3 +181,30 @@ async fn bloqueado_responde_cofre_bloqueado() {
         Some(COFRE_BLOQUEADO)
     );
 }
+
+/// Resposta que não é `retConsStatServ`: mensagem para o usuário e a consulta auditada (R11).
+#[tokio::test]
+async fn resposta_ilegivel_tambem_e_auditada() {
+    let (estado, id) = estado_com_empresa("status-ilegivel", true).await;
+    let sefaz = SefazSimulada::com(vec![Ok("<html>manutencao</html>".into())]);
+    let erro = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap_err();
+    assert!(erro.contains("ilegível"), "{erro}");
+    let (acao, detalhe) = ultima_auditoria(&estado).await;
+    assert_eq!(acao, "status_consultado");
+    assert_eq!(detalhe.as_deref(), Some("falha: resposta ilegível"));
+    cofre::bloquear(&estado).await.unwrap();
+}
+
+/// Certificado ativo vencido: recusa antes de ir à SEFAZ, com a orientação de importar o novo.
+#[tokio::test]
+async fn certificado_ativo_vencido_nao_consulta() {
+    let (estado, id) = estado_com_empresa("status-vencido", true).await;
+    let vence = empresas::detalhe(&estado, id).await.unwrap().certificados[0].valido_ate;
+    let sefaz = SefazSimulada::default();
+    let erro = status::consultar_em(&estado, id, vence + chrono::Duration::days(1), |_| Ok(&sefaz))
+        .await
+        .unwrap_err();
+    assert!(erro.contains("vencido"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+    cofre::bloquear(&estado).await.unwrap();
+}
