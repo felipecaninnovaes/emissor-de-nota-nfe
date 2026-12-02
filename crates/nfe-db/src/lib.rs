@@ -1,0 +1,307 @@
+//! Banco local (SQLite cifrado com SQLCipher) do Emissor de NF-e: cofre dos certificados,
+//! empresas e auditoria.
+//!
+//! Copiado do `nfse-db` do Emissor de NFS-e (ADR 0004 e ADR 0007). Um arquivo por máquina; as
+//! migrações ficam em `migrations/` e rodam ao abrir o banco.
+
+mod abertura;
+pub mod cofre;
+
+use std::str::FromStr;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+
+pub use cofre::{CabecalhoCofre, Cofre, ErroCofre};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ErroBanco {
+    #[error("erro no banco de dados: {0}")]
+    Sql(#[from] sqlx::Error),
+    #[error("erro ao migrar o banco: {0}")]
+    Migracao(#[from] sqlx::migrate::MigrateError),
+    #[error(transparent)]
+    Cofre(#[from] ErroCofre),
+    #[error("dado gravado inválido ({0}); o banco pode ter sido alterado fora do sistema")]
+    DadoInvalido(String),
+    #[error("{0}")]
+    Regra(String),
+    /// Falha de arquivo (cabeçalho do cofre); `contexto` diz o que se fazia.
+    #[error("{contexto}: {erro}")]
+    Arquivo {
+        contexto: &'static str,
+        erro: std::io::Error,
+    },
+    #[error("{0} não encontrado(a)")]
+    NaoEncontrado(&'static str),
+}
+
+pub type Resultado<T> = Result<T, ErroBanco>;
+
+/// Momento atual no formato das datas gravadas no banco (ver [`data_gravada`]).
+pub fn agora() -> String {
+    data_gravada(chrono::Utc::now())
+}
+
+/// Formato único das datas gravadas: RFC 3339 em UTC, com segundos e `Z` (`2026-11-10T12:00:00Z`).
+pub fn data_gravada(momento: chrono::DateTime<chrono::Utc>) -> String {
+    momento.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+#[derive(Clone)]
+pub struct Banco {
+    pool: SqlitePool,
+}
+
+impl Banco {
+    /// Banco temporário em memória (testes). Sem cifra: não há arquivo.
+    pub async fn em_memoria() -> Resultado<Self> {
+        let opcoes = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
+        // Uma conexão só: cada conexão em memória seria um banco diferente.
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opcoes).await?;
+        let banco = Self::com_pool(pool);
+        banco.preparar().await?;
+        Ok(banco)
+    }
+
+    pub(crate) fn com_pool(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+
+    /// Migrações pendentes.
+    pub(crate) async fn preparar(&self) -> Resultado<()> {
+        sqlx::migrate!("./migrations").run(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Fecha as conexões (e com elas o acesso ao arquivo cifrado).
+    pub async fn fechar(&self) {
+        self.pool.close().await;
+    }
+
+    /// Preferência gravada no banco.
+    pub async fn configuracao(&self, chave: &str) -> Resultado<Option<String>> {
+        Ok(sqlx::query("SELECT valor FROM configuracao WHERE chave = ?")
+            .bind(chave)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(|r| r.get(0)))
+    }
+
+    pub async fn definir_configuracao(&self, chave: &str, valor: &str) -> Resultado<()> {
+        if chave == "cofre" {
+            return Err(ErroBanco::Regra("chave reservada".into()));
+        }
+        sqlx::query("INSERT INTO configuracao (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor")
+            .bind(chave)
+            .bind(valor)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Cofre com Argon2 leve para os testes dos crates que usam o banco em memória. Não grava
+    /// o cabeçalho: quem precisa de arquivo usa [`Banco::criar_protegido_rapido`].
+    #[cfg(any(test, feature = "teste"))]
+    pub async fn criar_cofre_rapido(&self, senha: &str) -> Resultado<Cofre> {
+        let (cofre, _) = Cofre::criar_com(senha, 1024, 1, 1)?;
+        Ok(cofre)
+    }
+
+    pub async fn auditar(&self, acao: &str, empresa_id: Option<i64>, detalhe: Option<&str>) -> Resultado<()> {
+        sqlx::query("INSERT INTO auditoria (quando, acao, empresa_id, detalhe) VALUES (?, ?, ?, ?)")
+            .bind(agora())
+            .bind(acao)
+            .bind(empresa_id)
+            .bind(detalhe)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Últimas ações registradas (mais recentes primeiro).
+    pub async fn auditoria(&self, limite: i64) -> Resultado<Vec<(String, String, Option<i64>, Option<String>)>> {
+        let linhas = sqlx::query("SELECT quando, acao, empresa_id, detalhe FROM auditoria ORDER BY id DESC LIMIT ?")
+            .bind(limite)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(linhas
+            .into_iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    fn pasta_temp(nome: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("nfe-db-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn sha256(caminho: &std::path::Path) -> Vec<u8> {
+        Sha256::digest(std::fs::read(caminho).unwrap()).to_vec()
+    }
+
+    /// CA1: pasta vazia → os dois arquivos existem e o `.db` não abre sem a chave.
+    #[tokio::test]
+    async fn cria_arquivos_cifrados() {
+        let dir = pasta_temp("cifrado");
+        let caminho = dir.join("emissor-nfe.db");
+        assert!(!Banco::cofre_existe(caminho.clone()).await.unwrap());
+        let (banco, cofre) = Banco::criar_protegido_rapido(caminho.clone(), "senha-mestra")
+            .await
+            .unwrap();
+        banco
+            .definir_configuracao("marca", "texto-secreto-no-banco")
+            .await
+            .unwrap();
+        let blob = cofre.cifrar(b"x", "c").unwrap();
+        assert_eq!(banco.auditoria(10).await.unwrap()[0].1, "cofre_criado");
+        banco.fechar().await;
+
+        assert!(caminho.exists());
+        assert!(dir.join("emissor-nfe.cofre").exists());
+        assert!(Banco::cofre_existe(caminho.clone()).await.unwrap());
+        assert!(matches!(
+            Banco::criar_protegido_rapido(caminho.clone(), "senha-mestra").await,
+            Err(ErroBanco::Regra(_))
+        ));
+        // Nada legível no arquivo, nem no WAL.
+        for arquivo in ["emissor-nfe.db", "emissor-nfe.db-wal"] {
+            if let Ok(bytes) = std::fs::read(dir.join(arquivo)) {
+                assert!(!bytes.starts_with(b"SQLite format 3"), "{arquivo} em claro");
+                assert!(
+                    !bytes.windows(22).any(|w| w == b"texto-secreto-no-banco"),
+                    "{arquivo} legível"
+                );
+            }
+        }
+        // Sem a chave, o SQLCipher recusa.
+        let sem_chave = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(&caminho).read_only(true))
+            .await
+            .unwrap();
+        assert!(
+            sqlx::query("SELECT count(*) FROM sqlite_master")
+                .fetch_one(&sem_chave)
+                .await
+                .is_err()
+        );
+        sem_chave.close().await;
+
+        let (banco, reaberto) = Banco::abrir_protegido(caminho.clone(), "senha-mestra".into())
+            .await
+            .unwrap();
+        assert_eq!(reaberto.decifrar(&blob, "c").unwrap().as_slice(), b"x");
+        assert_eq!(
+            banco.configuracao("marca").await.unwrap().as_deref(),
+            Some("texto-secreto-no-banco")
+        );
+        banco.fechar().await;
+        // No Windows o -wal/-shm pode continuar preso por alguns instantes; limpeza é só cortesia.
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CA2: senha errada → "senha mestra incorreta" e os dois arquivos intactos.
+    #[tokio::test]
+    async fn senha_errada_mantem_arquivos() {
+        let dir = pasta_temp("senha-errada");
+        let caminho = dir.join("emissor-nfe.db");
+        let (banco, _) = Banco::criar_protegido_rapido(caminho.clone(), "senha-mestra")
+            .await
+            .unwrap();
+        banco.fechar().await;
+        let cofre = dir.join("emissor-nfe.cofre");
+        let antes = (sha256(&caminho), sha256(&cofre));
+
+        let erro = Banco::abrir_protegido(caminho.clone(), "outra-senha!".into())
+            .await
+            .err()
+            .expect("não pode abrir");
+        assert!(matches!(erro, ErroBanco::Cofre(ErroCofre::SenhaIncorreta)));
+        assert_eq!(erro.to_string(), "senha mestra incorreta");
+        assert_eq!((sha256(&caminho), sha256(&cofre)), antes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CA3: senha curta ou previsível → criação recusada com mensagem, nada é criado.
+    #[tokio::test]
+    async fn senha_curta_ou_previsivel() {
+        let dir = pasta_temp("senha-fraca");
+        let caminho = dir.join("emissor-nfe.db");
+        for (senha, trecho) in [("curta-123", "muito curta"), ("1234567890", "fácil de adivinhar")] {
+            let erro = Banco::criar_protegido(caminho.clone(), senha.into())
+                .await
+                .err()
+                .expect("deve recusar");
+            assert!(erro.to_string().contains(trecho), "{senha}: {erro}");
+        }
+        assert!(!caminho.exists());
+        assert!(!dir.join("emissor-nfe.cofre").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cofre_sem_banco_recusa() {
+        let dir = pasta_temp("sem-banco");
+        let (banco, _) = Banco::criar_protegido_rapido(dir.join("emissor-nfe.db"), "senha-mestra")
+            .await
+            .unwrap();
+        banco.fechar().await;
+        // Só o .cofre numa pasta sem o banco (no Windows, o banco recém-fechado pode seguir preso).
+        let outra = dir.join("so-o-cofre");
+        std::fs::create_dir_all(&outra).unwrap();
+        std::fs::copy(dir.join("emissor-nfe.cofre"), outra.join("emissor-nfe.cofre")).unwrap();
+        let caminho = outra.join("emissor-nfe.db");
+        let erro = Banco::abrir_protegido(caminho.clone(), "senha-mestra".into())
+            .await
+            .err()
+            .expect("não pode abrir");
+        assert!(erro.to_string().contains("emissor-nfe.db"), "{erro}");
+        assert!(!caminho.exists(), "não cria banco vazio");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn banco_sem_cofre_nao_e_recriado() {
+        let dir = pasta_temp("sem-cofre");
+        let caminho = dir.join("emissor-nfe.db");
+        std::fs::write(&caminho, b"qualquer coisa").unwrap();
+        assert!(matches!(
+            Banco::criar_protegido_rapido(caminho.clone(), "senha-mestra").await,
+            Err(ErroBanco::Regra(_))
+        ));
+        assert!(matches!(
+            Banco::abrir_protegido(caminho.clone(), "senha-mestra".into()).await,
+            Err(ErroBanco::NaoEncontrado("cofre"))
+        ));
+        assert_eq!(std::fs::read(&caminho).unwrap(), b"qualquer coisa");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cabecalho_de_outro_banco_nao_abre() {
+        let dir = pasta_temp("outro");
+        let (a, _) = Banco::criar_protegido_rapido(dir.join("a.db"), "senha-mestra")
+            .await
+            .unwrap();
+        a.fechar().await;
+        let (b, _) = Banco::criar_protegido_rapido(dir.join("b.db"), "senha-mestra")
+            .await
+            .unwrap();
+        b.fechar().await;
+        std::fs::copy(dir.join("b.cofre"), dir.join("a.cofre")).unwrap();
+        assert!(matches!(
+            Banco::abrir_protegido(dir.join("a.db"), "senha-mestra".into()).await,
+            Err(ErroBanco::Regra(_))
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
