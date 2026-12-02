@@ -6,7 +6,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: —
   - Arquivos: `docs/specs/0002-*/`, `docs/adr/0007-*.md`, `docs/adr/0008-*.md`, `docs/adr/README.md`
   - Verificar: `just check`
-- [ ] **T2** — Crate `nfe-db`: abertura, cofre, auditoria e migração 0001
+- [x] **T2** — Crate `nfe-db`: abertura, cofre, auditoria e migração 0001
   - Requisitos: R1, R3, R11, R12
   - Arquivos: `crates/nfe-db/{Cargo.toml,build.rs,src/{lib,abertura,cofre}.rs,migrations/0001_inicial.sql}`; `rust-version` em `Cargo.toml`
   - Teste: `nfe_db::tests::{cria_arquivos_cifrados, senha_errada_mantem_arquivos, senha_curta_ou_previsivel, cofre_sem_banco_recusa}`

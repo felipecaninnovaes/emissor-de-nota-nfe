@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-only"
-rust-version = "1.88"
+rust-version = "1.89"
 
 # Sem debug info completo: o target/ de desenvolvimento cresce rápido demais.
 # Os backtraces continuam com arquivo e linha do nosso código.

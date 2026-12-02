@@ -4,6 +4,11 @@
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
+# O SQLCipher do `nfe-db` compila o OpenSSL junto, e o perl do MSYS (o do Git Bash, que vem antes
+# no PATH quando o just é chamado de lá) não consegue. No Windows, prefere o Strawberry Perl, que
+# também é o dos runners do GitHub. Quem já define OPENSSL_SRC_PERL continua mandando.
+export OPENSSL_SRC_PERL := env("OPENSSL_SRC_PERL", if os() == "windows" { if path_exists("C:/Strawberry/perl/bin/perl.exe") == "true" { "C:/Strawberry/perl/bin/perl.exe" } else { "perl" } } else { "perl" })
+
 # Lista as receitas
 default:
     @just --list --unsorted
