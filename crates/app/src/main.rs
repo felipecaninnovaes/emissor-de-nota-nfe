@@ -1,0 +1,97 @@
+//! App desktop do Emissor de NF-e (Tauri 2). A interface fica em `ui/` (HTML/CSS/JS sem etapa de
+//! build) e chama os comandos de `comandos.rs`, que só repassam para os serviços da biblioteca.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod comandos;
+
+use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+use emissor_nfe::{Estado, instancia, pasta_dados, registro};
+
+/// Na primeira abertura (sem tamanho guardado pelo plugin window-state) a janela ocupa 90% da
+/// área útil do monitor, centralizada; depois volta sempre com o tamanho e a posição da última vez.
+fn dimensionar_primeira_abertura(app: &tauri::App) -> tauri::Result<()> {
+    let guardado = app
+        .path()
+        .app_config_dir()?
+        .join(tauri_plugin_window_state::DEFAULT_FILENAME);
+    if guardado.exists() {
+        return Ok(());
+    }
+    let Some(janela) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    if let Some(monitor) = janela.current_monitor()? {
+        let area = monitor.work_area().size;
+        janela.set_size(tauri::PhysicalSize::new(area.width * 9 / 10, area.height * 9 / 10))?;
+        janela.center()?;
+    }
+    Ok(())
+}
+
+/// No KDE com Wayland, o GTK3 desenha a própria barra de título e destoa do Breeze. Pelo XWayland,
+/// quem desenha a barra é o KWin. Só vale quando há XWayland (`DISPLAY`) e ninguém escolheu um
+/// `GDK_BACKEND`.
+#[cfg(target_os = "linux")]
+fn preferir_x11_no_kde() {
+    use std::env::var_os;
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|p| p == "KDE"));
+    if kde && var_os("WAYLAND_DISPLAY").is_some() && var_os("DISPLAY").is_some() && var_os("GDK_BACKEND").is_none() {
+        // SAFETY: chamado no início do `main`, antes de qualquer outra thread existir.
+        unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+    }
+}
+
+fn main() {
+    use tauri_plugin_window_state::StateFlags;
+
+    #[cfg(target_os = "linux")]
+    preferir_x11_no_kde();
+
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dados = pasta_dados::resolver(app.path().app_data_dir()?)?;
+            std::fs::create_dir_all(&dados)?;
+            // Antes de tocar no banco ou no log: outra instância aberta segura a trava.
+            let Some(trava) = instancia::adquirir(&dados)? else {
+                if let Some(janela) = app.get_webview_window("main") {
+                    let _ = janela.hide();
+                }
+                app.dialog()
+                    .message("O Emissor NF-e já está aberto neste computador.")
+                    .title("Emissor NF-e")
+                    .kind(MessageDialogKind::Info)
+                    .show(|_| std::process::exit(0));
+                return Ok(());
+            };
+            app.manage(trava);
+            dimensionar_primeira_abertura(app)?;
+            registro::iniciar(&dados);
+            app.manage(Estado::novo(dados));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            comandos::versao_app,
+            comandos::situacao_cofre,
+            comandos::criar_cofre,
+            comandos::abrir_cofre,
+            comandos::bloquear_cofre,
+            comandos::listar_empresas,
+            comandos::detalhe_empresa,
+            comandos::salvar_empresa,
+            comandos::desativar_empresa,
+            comandos::reativar_empresa,
+            comandos::consultar_cnpj,
+            comandos::consultar_cep,
+        ])
+        .run(tauri::generate_context!())
+        .expect("falha ao iniciar o aplicativo");
+}

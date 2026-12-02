@@ -23,16 +23,16 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R7, R8, R11, R12
   - Teste: `nfe-db/tests/certificados.rs` (CA7, CA8, CA9, CA10, senha vazia, não PKCS#12, pfx legado)
   - Verificar: `just test -p nfe-db certificados`
-- [ ] **T6** — Esqueleto do app: Tauri, `Estado`, pasta de dados, log, instância única, tela de senha, devbox/CI
+- [x] **T6** — Esqueleto do app: Tauri, `Estado`, pasta de dados, log, instância única, tela de senha, devbox/CI
   - Requisitos: R2, R3, R13
   - Arquivos: `crates/app/{Cargo.toml,build.rs,tauri.conf.json,capabilities/,icons/,ui/,src/{lib,main,instancia,pasta_dados,registro}.rs}`, `devbox.json`, `deny.toml`
   - Teste: `emissor_nfe::instancia::tests::segunda_instancia_recusada`, `pasta_dados::tests`
   - Verificar: `just check` (e o CI `xml` no PR)
-- [ ] **T7** — Serviço e comandos do cofre: criar, abrir, bloquear e situação, com "cofre bloqueado"
+- [x] **T7** — Serviço e comandos do cofre: criar, abrir, bloquear e situação, com "cofre bloqueado"
   - Requisitos: R3, R4, R11
   - Teste: `app/tests/cofre.rs` (CA4, criar/abrir/senha errada pelo serviço)
   - Verificar: `just test -p emissor-nfe cofre`
-- [ ] **T8** — Empresas no app: serviço, comandos, `empresas.js`, consulta de CNPJ e CEP
+- [x] **T8** — Empresas no app: serviço, comandos, `empresas.js`, consulta de CNPJ e CEP
   - Requisitos: R5, R6
   - Teste: `app/tests/empresas.rs`; `cnpj::tests`, `cep::tests` copiados
   - Verificar: `just test -p emissor-nfe empresas`
@@ -65,3 +65,4 @@ Todos os requisitos de R1 a R14 aparecem em pelo menos uma tarefa.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: o `just` passa a apontar `OPENSSL_SRC_PERL` para o Strawberry Perl no Windows; o perl do Git Bash não compila o OpenSSL do SQLCipher.
 - T5: os testes de certificado ficaram em `nfe-db/src/certificados.rs`, e não em `tests/`, porque o CA7 e o CA9 leem e gravam linhas direto no pool. O CA9 usa um segundo certificado inserido por SQL, já que só existe um `.pfx` de teste.
+- T6–T8: saíram num commit só, porque a casca do app, o cofre e a tela de emitentes dependem uns dos outros para compilar e abrir. O Argon2 passa a ser otimizado no perfil dev (`[profile.dev.package.argon2]`), para os testes usarem os parâmetros reais do cofre. O `deny.toml` ignora o RUSTSEC-2026-0459 com a justificativa do NFS-e.

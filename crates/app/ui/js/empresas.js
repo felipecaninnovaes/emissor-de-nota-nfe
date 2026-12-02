@@ -1,0 +1,213 @@
+// Emitentes: lista, cadastro, consultas de CNPJ/CEP, desativar e reativar (spec 0002, R5, R6, R8).
+
+import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
+import { quandoEntrar } from "./trava.js";
+
+/** Lista exibida: cada item é a empresa com `certificado` (situação do ativo) ou null. */
+let empresas = [];
+/** Empresa em edição; null para um novo emitente. */
+let editando = null;
+
+quandoEntrar(carregarEmpresas);
+$("#mostrar-desativadas").addEventListener("change", carregarEmpresas);
+
+export async function carregarEmpresas() {
+  empresas = await invoke("listar_empresas", { incluirDesativadas: $("#mostrar-desativadas").checked });
+  renderizar();
+}
+
+function formatarCnpj(c) {
+  return c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c;
+}
+
+/** Validade em uma linha; carimbo quando vence em até 30 dias (R8). */
+export function celulaCertificado(c) {
+  if (!c) return `<span class="selo rejeitada">Sem certificado</span>`;
+  const d = c.dias_para_vencer;
+  const carimbo = c.vencido
+    ? `<span class="selo rejeitada">Vencido</span>`
+    : c.aviso_vencimento
+      ? `<span class="selo incerta">vence em ${d} ${d === 1 ? "dia" : "dias"}</span>`
+      : "";
+  return `<span class="dado">${esc(data(c.valido_ate))}</span> ${carimbo}`;
+}
+
+function renderizar() {
+  const corpo = $("#lista-empresas");
+  if (!empresas.length) {
+    corpo.innerHTML = `<tr><td colspan="4" class="vazio">Nenhum emitente cadastrado.
+      <button type="button" class="botao pequeno" data-acao="novo">Novo emitente</button></td></tr>`;
+    return;
+  }
+  corpo.innerHTML = empresas
+    .map((e, i) => {
+      const acoes = e.ativa
+        ? `<button type="button" class="botao pequeno" data-acao="detalhe" data-i="${i}">Abrir</button>
+           <button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>`
+        : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`;
+      return `<tr>
+        <td class="dado">${esc(formatarCnpj(e.cnpj))}</td>
+        <td>${esc(e.razao_social)}${e.ativa ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
+        <td title="${esc(e.certificado ? `Titular: ${e.certificado.titular}` : "Importe o certificado A1")}">${celulaCertificado(e.certificado)}</td>
+        <td>${acoes}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+$("#lista-empresas").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-acao]");
+  if (!b) return;
+  const e = empresas[Number(b.dataset.i)];
+  try {
+    if (b.dataset.acao === "novo") abrirFormulario(null);
+    else if (b.dataset.acao === "editar") abrirFormulario(e);
+    else if (b.dataset.acao === "detalhe") document.dispatchEvent(new CustomEvent("abrir-empresa", { detail: e.id }));
+    else if (b.dataset.acao === "reativar") {
+      await chamar("reativar_empresa", { id: e.id });
+      toast("Emitente reativado.");
+      await carregarEmpresas();
+    }
+  } catch (erro) {
+    toast(String(erro), true);
+  }
+});
+
+$("#nova-empresa").addEventListener("click", () => abrirFormulario(null));
+
+const form = $("#form-empresa");
+const campo = (nome) => form.elements.namedItem(nome);
+
+export function abrirFormulario(e) {
+  editando = e;
+  form.reset();
+  $("#erro-empresa").hidden = true;
+  $("#aviso-empresa").hidden = true;
+  $("#titulo-empresa").textContent = e ? "Editar emitente" : "Novo emitente";
+  campo("cnpj").readOnly = !!e;
+  $("#consultar-cnpj").hidden = !!e;
+  if (e) {
+    const valores = {
+      cnpj: formatarCnpj(e.cnpj),
+      razaoSocial: e.razao_social,
+      nomeFantasia: e.nome_fantasia ?? "",
+      ie: e.ie,
+      crt: String(e.crt),
+      cep: e.endereco.cep,
+      logradouro: e.endereco.logradouro,
+      numero: e.endereco.numero,
+      complemento: e.endereco.complemento ?? "",
+      bairro: e.endereco.bairro,
+      municipio: e.endereco.municipio,
+      codigoMunicipio: e.endereco.codigo_municipio,
+      uf: e.endereco.uf,
+      telefone: e.telefone ?? "",
+      email: e.email ?? "",
+    };
+    for (const [k, v] of Object.entries(valores)) campo(k).value = v;
+  }
+  $("#dlg-empresa").showModal();
+}
+
+function lerFormulario() {
+  const texto = (n) => campo(n).value.trim();
+  const opcional = (n) => texto(n) || null;
+  return {
+    cnpj: texto("cnpj"),
+    razaoSocial: texto("razaoSocial"),
+    nomeFantasia: opcional("nomeFantasia"),
+    logradouro: texto("logradouro"),
+    numero: texto("numero"),
+    complemento: opcional("complemento"),
+    bairro: texto("bairro"),
+    codigoMunicipio: texto("codigoMunicipio"),
+    municipio: texto("municipio"),
+    uf: campo("uf").value,
+    cep: texto("cep"),
+    telefone: opcional("telefone"),
+    email: opcional("email"),
+    ie: texto("ie"),
+    crt: Number(campo("crt").value),
+  };
+}
+
+form.addEventListener("submit", async (ev) => {
+  if (ev.submitter?.value !== "salvar") return;
+  ev.preventDefault();
+  const erro = $("#erro-empresa");
+  erro.hidden = true;
+  try {
+    await chamar("salvar_empresa", { id: editando?.id ?? null, formulario: lerFormulario() });
+    $("#dlg-empresa").close();
+    toast(editando ? "Emitente atualizado." : "Emitente cadastrado.");
+    await carregarEmpresas();
+  } catch (e) {
+    mostrarErro(erro, e);
+    if (String(e).includes("já está cadastrada")) oferecerCadastroExistente();
+  }
+});
+
+/** CNPJ repetido: oferece abrir o cadastro que já existe (ativo ou desativado). */
+async function oferecerCadastroExistente() {
+  const cnpj = campo("cnpj").value.replace(/[.\-/\s]/g, "").toUpperCase();
+  const todas = await invoke("listar_empresas", { incluirDesativadas: true }).catch(() => []);
+  const existente = todas.find((e) => e.cnpj === cnpj);
+  if (!existente) return;
+  const aviso = $("#aviso-empresa");
+  aviso.innerHTML = existente.ativa
+    ? `<span>Este CNPJ já está cadastrado.</span> <button type="button" class="botao pequeno" id="editar-existente">Editar o cadastro existente</button>`
+    : `<span>Este CNPJ está cadastrado, mas desativado.</span> <button type="button" class="botao pequeno" id="reativar-existente">Reativar</button>`;
+  aviso.hidden = false;
+  $("#editar-existente")?.addEventListener("click", () => abrirFormulario(existente));
+  $("#reativar-existente")?.addEventListener("click", async () => {
+    await chamar("reativar_empresa", { id: existente.id });
+    $("#dlg-empresa").close();
+    toast("Emitente reativado.");
+    await carregarEmpresas();
+  });
+}
+
+const preencher = (nome, valor) => {
+  if (valor) campo(nome).value = valor;
+};
+
+$("#consultar-cnpj").addEventListener("click", async () => {
+  const erro = $("#erro-empresa");
+  erro.hidden = true;
+  try {
+    const d = await chamar("consultar_cnpj", { cnpj: campo("cnpj").value });
+    preencher("razaoSocial", d.razao_social);
+    preencher("nomeFantasia", d.nome_fantasia);
+    preencher("logradouro", d.logradouro);
+    preencher("numero", d.numero);
+    preencher("complemento", d.complemento);
+    preencher("bairro", d.bairro);
+    preencher("cep", d.cep);
+    preencher("municipio", d.municipio_nome);
+    preencher("codigoMunicipio", d.municipio);
+    preencher("telefone", d.telefone);
+    preencher("email", d.email);
+    if (d.situacao && d.situacao.toUpperCase() !== "ATIVA") {
+      toast(`Situação na Receita: ${d.situacao}`, true);
+    } else {
+      toast("Dados da Receita preenchidos; confira antes de salvar.");
+    }
+  } catch (e) {
+    mostrarErro(erro, `Não foi possível consultar o CNPJ (${e}). Preencha os dados à mão.`);
+  }
+});
+
+$("#consultar-cep").addEventListener("click", async () => {
+  const erro = $("#erro-empresa");
+  erro.hidden = true;
+  try {
+    const d = await chamar("consultar_cep", { cep: campo("cep").value });
+    preencher("logradouro", d.logradouro);
+    preencher("bairro", d.bairro);
+    preencher("municipio", d.municipio_nome);
+    preencher("codigoMunicipio", d.municipio);
+    campo("numero").focus();
+  } catch (e) {
+    mostrarErro(erro, `Não foi possível buscar o CEP (${e}). Preencha o endereço à mão.`);
+  }
+});

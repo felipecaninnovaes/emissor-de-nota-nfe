@@ -1,0 +1,88 @@
+//! Comandos chamados pela interface. Só repassam para os serviços da biblioteca
+//! (`emissor_nfe::servicos`), onde está a lógica testada sem janela.
+
+use tauri::{AppHandle, Manager, State};
+
+use emissor_nfe::cep::DadosCep;
+use emissor_nfe::cnpj::DadosCnpj;
+use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
+use emissor_nfe::servicos::{consultas, empresas};
+use emissor_nfe::{Estado, R, texto};
+use nfe_db::certificados::EmpresaNaLista;
+use nfe_db::empresas::{Empresa, FormularioEmpresa};
+
+/// Roda o trabalho numa thread bloqueante. As migrações do sqlx usam `&mut conexão`, e o rustc não
+/// consegue provar `Send` para isso dentro de um comando do Tauri; ali o futuro nunca cruza
+/// threads, então não precisa ser `Send`. Copiado do app do Emissor de NFS-e.
+async fn em_thread_bloqueante<F, Fut, T>(trabalho: F) -> Result<T, tauri::Error>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = T>,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || tauri::async_runtime::block_on(trabalho())).await
+}
+
+#[tauri::command]
+pub fn versao_app() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[tauri::command]
+pub async fn situacao_cofre(estado: State<'_, Estado>) -> R<SituacaoCofre> {
+    cofre::situacao(&estado).await
+}
+
+#[tauri::command]
+pub async fn criar_cofre(app: AppHandle, senha: String) -> R<()> {
+    em_thread_bloqueante(move || async move { cofre::criar(&app.state::<Estado>(), senha).await })
+        .await
+        .map_err(texto)?
+}
+
+#[tauri::command]
+pub async fn abrir_cofre(app: AppHandle, senha: String) -> R<()> {
+    em_thread_bloqueante(move || async move { cofre::abrir(&app.state::<Estado>(), senha).await })
+        .await
+        .map_err(texto)?
+}
+
+#[tauri::command]
+pub async fn bloquear_cofre(estado: State<'_, Estado>) -> R<()> {
+    cofre::bloquear(&estado).await
+}
+
+#[tauri::command]
+pub async fn listar_empresas(estado: State<'_, Estado>, incluir_desativadas: bool) -> R<Vec<EmpresaNaLista>> {
+    empresas::listar(&estado, incluir_desativadas).await
+}
+
+#[tauri::command]
+pub async fn detalhe_empresa(estado: State<'_, Estado>, id: i64) -> R<empresas::DetalheEmpresa> {
+    empresas::detalhe(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn salvar_empresa(estado: State<'_, Estado>, id: Option<i64>, formulario: FormularioEmpresa) -> R<Empresa> {
+    empresas::salvar(&estado, id, formulario).await
+}
+
+#[tauri::command]
+pub async fn desativar_empresa(estado: State<'_, Estado>, id: i64) -> R<()> {
+    empresas::desativar(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn reativar_empresa(estado: State<'_, Estado>, id: i64) -> R<()> {
+    empresas::reativar(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn consultar_cnpj(estado: State<'_, Estado>, cnpj: String) -> R<DadosCnpj> {
+    consultas::consultar_cnpj(&estado, &cnpj).await
+}
+
+#[tauri::command]
+pub async fn consultar_cep(estado: State<'_, Estado>, cep: String) -> R<DadosCep> {
+    consultas::consultar_cep(&estado, &cep).await
+}
