@@ -19,7 +19,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R5, R11
   - Teste: `nfe-db/tests/empresas.rs` (CA5, CA6, CNPJ duplicado, CNPJ em minúsculas/máscara)
   - Verificar: `just test -p nfe-db empresas`
-- [ ] **T5** — Certificados no `nfe-db`: migração 0003, validação, importar, ativar, histórico e aviso de vencimento
+- [x] **T5** — Certificados no `nfe-db`: migração 0003, validação, importar, ativar, histórico e aviso de vencimento
   - Requisitos: R7, R8, R11, R12
   - Teste: `nfe-db/tests/certificados.rs` (CA7, CA8, CA9, CA10, senha vazia, não PKCS#12, pfx legado)
   - Verificar: `just test -p nfe-db certificados`
@@ -63,3 +63,5 @@ Todos os requisitos de R1 a R14 aparecem em pelo menos uma tarefa.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: o `just` passa a apontar `OPENSSL_SRC_PERL` para o Strawberry Perl no Windows; o perl do Git Bash não compila o OpenSSL do SQLCipher.
+- T5: os testes de certificado ficaram em `nfe-db/src/certificados.rs`, e não em `tests/`, porque o CA7 e o CA9 leem e gravam linhas direto no pool. O CA9 usa um segundo certificado inserido por SQL, já que só existe um `.pfx` de teste.
