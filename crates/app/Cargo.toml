@@ -37,6 +37,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 zeroize = "1.9.1"
 
 [dev-dependencies]
+# Confere o SHA-256 das raízes embutidas (mesma versão do nfe-db).
+sha2 = "0.11.0"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros"] }
 
 [build-dependencies]

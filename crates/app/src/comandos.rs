@@ -10,7 +10,7 @@ use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImp
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{consultas, empresas};
-use emissor_nfe::{Estado, R, texto};
+use emissor_nfe::{Estado, R, raizes, texto};
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
 use nfe_sefaz::ClienteSefaz;
@@ -125,11 +125,12 @@ pub async fn ativar_certificado(estado: State<'_, Estado>, empresa_id: i64, cert
     certificados::ativar(&estado, empresa_id, certificado_id).await
 }
 
-/// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP.
+/// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP. O servidor é validado
+/// pelo repositório do sistema e pelas raízes ICP-Brasil embutidas (ADR 0008).
 #[tauri::command]
 pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<ResultadoStatus> {
     status::consultar(&estado, empresa_id, |certificado| {
-        ClienteSefaz::novo(certificado, &[]).map_err(texto)
+        ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
     })
     .await
 }

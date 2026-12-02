@@ -29,7 +29,7 @@ just app
 
 Regras durante o roteiro:
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora, e o app mostra essa orientação.
-- Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem. A cadeia da SEFAZ-SP entra no app pelas raízes ICP-Brasil embutidas (tarefa T10 da spec 0002, [ADR 0008](adr/0008-embedded-icp-brasil-roots.md)).
+- Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem e a AC que emitiu o certificado do servidor. O app já soma ao Windows as ACs raiz ICP-Brasil v5, v10 e v11 ([ADR 0008](adr/0008-embedded-icp-brasil-roots.md)); se faltar uma intermediária, ela entra em `crates/app/raizes/` por PR.
 
 ## Registro da execução
 
