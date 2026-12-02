@@ -6,6 +6,7 @@
 
 mod abertura;
 pub mod cofre;
+pub mod empresas;
 
 use std::str::FromStr;
 
@@ -22,6 +23,11 @@ pub enum ErroBanco {
     Migracao(#[from] sqlx::migrate::MigrateError),
     #[error(transparent)]
     Cofre(#[from] ErroCofre),
+    #[error(transparent)]
+    Cadastro(#[from] nfe_core::ErroCadastro),
+    /// CNPJ que já tem cadastro: a interface oferece editar (ou reativar) o existente.
+    #[error("a empresa {cnpj} já está cadastrada{}; abra o cadastro existente", if *ativa { "" } else { " (desativada)" })]
+    EmpresaJaCadastrada { id: i64, cnpj: String, ativa: bool },
     #[error("dado gravado inválido ({0}); o banco pode ter sido alterado fora do sistema")]
     DadoInvalido(String),
     #[error("{0}")]
@@ -79,6 +85,17 @@ impl Banco {
         self.pool.close().await;
     }
 
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    /// Transação que já começa com a trava de escrita (`BEGIN IMMEDIATE`). Com `DEFERRED`, a que lê
+    /// e depois grava falha com `SQLITE_BUSY` se outra conexão gravar no meio, sem esperar o
+    /// `busy_timeout`.
+    pub(crate) async fn transacao(&self) -> Resultado<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+
     /// Preferência gravada no banco.
     pub async fn configuracao(&self, chave: &str) -> Resultado<Option<String>> {
         Ok(sqlx::query("SELECT valor FROM configuracao WHERE chave = ?")
@@ -130,6 +147,23 @@ impl Banco {
             .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
             .collect())
     }
+}
+
+/// Registra na auditoria dentro da transação, para a ação e o registro irem juntos.
+pub(crate) async fn auditar_em(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    acao: &str,
+    empresa_id: i64,
+    detalhe: &str,
+) -> Resultado<()> {
+    sqlx::query("INSERT INTO auditoria (quando, acao, empresa_id, detalhe) VALUES (?, ?, ?, ?)")
+        .bind(agora())
+        .bind(acao)
+        .bind(empresa_id)
+        .bind(detalhe)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -283,6 +317,40 @@ mod testes {
             Err(ErroBanco::NaoEncontrado("cofre"))
         ));
         assert_eq!(std::fs::read(&caminho).unwrap(), b"qualquer coisa");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn transacao_imediata_espera_a_outra_gravar() {
+        let dir = pasta_temp("imediata");
+        let (banco, _) = Banco::criar_protegido_rapido(dir.join("emissor-nfe.db"), "senha-mestra")
+            .await
+            .unwrap();
+        // Duas transações que leem e depois gravam: com DEFERRED, a segunda falharia com SQLITE_BUSY.
+        let tarefas: Vec<_> = (0..4)
+            .map(|i| {
+                let banco = banco.clone();
+                tokio::spawn(async move {
+                    let mut tx = banco.transacao().await?;
+                    let n: i64 = sqlx::query("SELECT count(*) FROM configuracao")
+                        .fetch_one(&mut *tx)
+                        .await?
+                        .get(0);
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    sqlx::query("INSERT INTO configuracao (chave, valor) VALUES (?, ?)")
+                        .bind(format!("t{i}"))
+                        .bind(n.to_string())
+                        .execute(&mut *tx)
+                        .await?;
+                    tx.commit().await?;
+                    Ok::<_, ErroBanco>(())
+                })
+            })
+            .collect();
+        for t in tarefas {
+            t.await.unwrap().unwrap();
+        }
+        banco.fechar().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 

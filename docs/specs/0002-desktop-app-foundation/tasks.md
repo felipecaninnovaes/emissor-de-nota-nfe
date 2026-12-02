@@ -15,7 +15,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R5
   - Teste: `nfe_core::cadastro::tests::*` (IE-SP, IBGE, CEP, CRT, UF)
   - Verificar: `just test -p nfe-core cadastro`
-- [ ] **T4** — Empresas no `nfe-db`: migração 0002 e listar, criar, editar, desativar e reativar
+- [x] **T4** — Empresas no `nfe-db`: migração 0002 e listar, criar, editar, desativar e reativar
   - Requisitos: R5, R11
   - Teste: `nfe-db/tests/empresas.rs` (CA5, CA6, CNPJ duplicado, CNPJ em minúsculas/máscara)
   - Verificar: `just test -p nfe-db empresas`
