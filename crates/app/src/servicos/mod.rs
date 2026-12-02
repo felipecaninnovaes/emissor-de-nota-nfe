@@ -1,6 +1,7 @@
 //! Serviços chamados pelos comandos do Tauri, um módulo por assunto. São funções `async` comuns
 //! que recebem o [`crate::Estado`]; os erros já voltam como texto para o usuário.
 
+pub mod certificados;
 pub mod cofre;
 pub mod consultas;
 pub mod empresas;

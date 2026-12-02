@@ -2,9 +2,11 @@
 //! (`emissor_nfe::servicos`), onde está a lógica testada sem janela.
 
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
+use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::{consultas, empresas};
 use emissor_nfe::{Estado, R, texto};
@@ -85,4 +87,38 @@ pub async fn consultar_cnpj(estado: State<'_, Estado>, cnpj: String) -> R<DadosC
 #[tauri::command]
 pub async fn consultar_cep(estado: State<'_, Estado>, cep: String) -> R<DadosCep> {
     consultas::consultar_cep(&estado, &cep).await
+}
+
+/// Abre o seletor de arquivos do sistema para o `.pfx`. O caminho fica no lado Rust; a interface
+/// recebe só o índice e o nome. `None` se cancelar.
+#[tauri::command]
+pub async fn escolher_certificado(app: AppHandle, estado: State<'_, Estado>) -> R<Option<ArquivoEscolhido>> {
+    let (envio, recebimento) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Escolher certificado A1")
+        .add_filter("Certificado A1", &["pfx", "p12"])
+        .pick_file(move |a| {
+            let _ = envio.send(a);
+        });
+    let Some(arquivo) = recebimento.await.map_err(texto)? else {
+        return Ok(None);
+    };
+    let caminho = arquivo.into_path().map_err(texto)?;
+    Ok(Some(certificados::registrar_arquivo(&estado, caminho)))
+}
+
+#[tauri::command]
+pub async fn importar_certificado(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    arquivo: usize,
+    senha: String,
+) -> R<CertificadoImportado> {
+    certificados::importar(&estado, empresa_id, arquivo, senha).await
+}
+
+#[tauri::command]
+pub async fn ativar_certificado(estado: State<'_, Estado>, empresa_id: i64, certificado_id: i64) -> R<()> {
+    certificados::ativar(&estado, empresa_id, certificado_id).await
 }

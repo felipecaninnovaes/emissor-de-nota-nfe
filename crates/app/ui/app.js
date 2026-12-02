@@ -5,6 +5,7 @@
 import { $, invoke, mostrarErro } from "./js/util.js";
 import { iniciarTrava } from "./js/trava.js";
 import "./js/empresas.js";
+import "./js/detalhe.js";
 
 invoke("versao_app")
   .then((v) => {

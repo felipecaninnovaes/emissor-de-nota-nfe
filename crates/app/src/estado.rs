@@ -28,6 +28,9 @@ pub struct Estado {
     sessao: RwLock<Option<Sessao>>,
     /// Senhas mestras erradas desde a última abertura; vão para a auditoria quando o banco abrir.
     pub(crate) senhas_erradas: Mutex<u32>,
+    /// Arquivos escolhidos no diálogo do sistema nesta sessão. A interface só conhece o índice,
+    /// nunca o caminho (spec 0002, invariante "o caminho de arquivo nunca vem da interface").
+    pub(crate) arquivos_escolhidos: Mutex<Vec<PathBuf>>,
 }
 
 impl Estado {
@@ -36,6 +39,7 @@ impl Estado {
             dados,
             sessao: RwLock::new(None),
             senhas_erradas: Mutex::new(0),
+            arquivos_escolhidos: Mutex::new(Vec::new()),
         }
     }
 
