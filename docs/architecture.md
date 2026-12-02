@@ -35,7 +35,7 @@ Pasta de dados (`app_data_dir` do identificador `br.emissor-nfe.app`; no macOS, 
 
 Certificado: o caminho do `.pfx` vem do seletor de arquivos do sistema, no lado Rust, e fica no estado da sessão; a interface só conhece um índice. O `.pfx` e a senha vão cifrados com AES-256-GCM, com contexto `certificado:{empresa}:{thumbprint}:{pfx|senha}`; há histórico e um só ativo por empresa.
 
-Status da SEFAZ: certificado ativo decifrado em memória → `ClienteSefaz` (mTLS) → `consStatServ` → `cStat`, `xMotivo`, `tMed`. Uma consulta por emitente por vez; a auditoria guarda só o `cStat`, o `tMed` ou o tipo da falha.
+Status da SEFAZ: certificado ativo decifrado em memória → `ClienteSefaz` (mTLS; o servidor é validado pelo repositório do sistema mais as ACs raiz ICP-Brasil v5, v10 e v11 embutidas, [ADR 0008](adr/0008-embedded-icp-brasil-roots.md), origem em `crates/app/raizes/ORIGEM.md`) → `consStatServ` → `cStat`, `xMotivo`, `tMed`. Uma consulta por emitente por vez; a auditoria guarda só o `cStat`, o `tMed` ou o tipo da falha.
 
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |

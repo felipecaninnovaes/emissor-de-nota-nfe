@@ -40,7 +40,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R7, R8
   - Teste: `app/tests/certificados.rs` (importa pelo id do arquivo escolhido, nunca por caminho vindo da interface)
   - Verificar: `just test -p emissor-nfe certificados`
-- [ ] **T10** — Raízes ICP-Brasil embutidas
+- [x] **T10** — Raízes ICP-Brasil embutidas
   - Requisitos: R9
   - Antes de começar: o usuário baixa os PEM do ITI em `crates/app/raizes/`
   - Arquivos: `crates/app/raizes/{*.crt,ORIGEM.md}`, `src/raizes.rs`
@@ -68,3 +68,4 @@ Todos os requisitos de R1 a R14 aparecem em pelo menos uma tarefa.
 - T6–T8: saíram num commit só, porque a casca do app, o cofre e a tela de emitentes dependem uns dos outros para compilar e abrir. O Argon2 passa a ser otimizado no perfil dev (`[profile.dev.package.argon2]`), para os testes usarem os parâmetros reais do cofre. O `deny.toml` ignora o RUSTSEC-2026-0459 com a justificativa do NFS-e.
 - T11 antes da T10: a T10 depende dos arquivos das raízes que o usuário baixa do ITI. Até lá, o comando de status monta o cliente só com o repositório do sistema (`raizes_extras` vazio), como na Fase 0. A orientação dos `cStat` do status foi copiada de `nfe-poc/src/mensagens.rs`, porque o app não depende da CLI.
 - T13: o roteiro ficou em `docs/roteiro-app-homologacao-sp.md`, ao lado do roteiro da Fase 0, e não em `docs/roteiros/`. O justfile ganhou a receita `app` para abrir o app. O CA14 continua pendente: o usuário executa o roteiro e preenche o registro.
+- T10: o ITI publica as raízes v5, v10 e v11 como `.crt` em PEM; os arquivos ficaram com o nome e a extensão originais, e só `crates/app/raizes/*.crt` foi liberado no `.gitignore`. O `ORIGEM.md` registra a origem (repositório do ITI), a data, o SHA-256 do arquivo e o do certificado. O teste do CA12 também confere que cada arquivo está no `ORIGEM.md`.

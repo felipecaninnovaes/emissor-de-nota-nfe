@@ -7,6 +7,7 @@ pub mod cnpj;
 pub mod estado;
 pub mod instancia;
 pub mod pasta_dados;
+pub mod raizes;
 pub mod registro;
 pub mod servicos;
 
