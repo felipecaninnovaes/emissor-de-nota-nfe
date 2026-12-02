@@ -1660,6 +1660,7 @@ dependencies = [
  "chrono",
  "hex",
  "libsqlite3-sys",
+ "nfe-core",
  "serde",
  "serde_json",
  "sha2 0.11.3",
