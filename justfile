@@ -21,6 +21,10 @@ setup:
 # Verificação completa do workspace (exigida pelo hook Stop; igual ao job `check` do CI)
 check: fmt-check lint _test-workspace
 
+# Abre o app desktop em modo de desenvolvimento
+app:
+    cargo run --locked -p emissor-nfe
+
 # Formata todo o código
 fmt:
     cargo fmt --all
