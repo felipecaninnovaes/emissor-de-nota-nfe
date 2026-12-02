@@ -37,4 +37,4 @@ Preencha depois de executar.
 
 | Data | Versão (commit) | Passos | Resultado | Observações |
 |---|---|---|---|---|
-| | | 1–10 | | |
+| 2026-12-02 | `ce35d59` | 1–10 | Todos os passos com o resultado esperado, incluindo cStat 107 no status (relatado pelo usuário) | — |

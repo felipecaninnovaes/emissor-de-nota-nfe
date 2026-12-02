@@ -1,6 +1,6 @@
 # 0002 — Esqueleto do app desktop: cofre, empresas, certificados e status da SEFAZ
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-01
 - **ADRs relacionados:** [0003](../../adr/0003-licenca-idioma-e-merge.md), [0004](../../adr/0004-repositorio-separado-com-crates-copiados.md). A criar: ADR da cópia do banco, do cofre e do app do Emissor de NFS-e; ADR das ACs raiz ICP-Brasil embutidas.
@@ -111,3 +111,4 @@ Cada critério vira pelo menos um teste (CA14 é manual).
 |---|---|---|
 | 2026-12-01 | Criação | Primeira fatia da Fase 1 da [análise de requisitos](../../analise-de-requisitos.md) |
 | 2026-12-01 | Spec aprovada | Aprovação do usuário |
+| 2026-12-02 | Spec implementada | Tarefas T1–T13 concluídas e CA14 executado pelo usuário no Windows ([registro](../../roteiro-app-homologacao-sp.md#registro-da-execução)) |
