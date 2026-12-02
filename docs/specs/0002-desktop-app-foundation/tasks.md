@@ -46,7 +46,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/raizes/{*.crt,ORIGEM.md}`, `src/raizes.rs`
   - Teste: `emissor_nfe::raizes::tests::sha256_e_carga` (CA12)
   - Verificar: `just test -p emissor-nfe raizes`
-- [ ] **T11** — Status da SEFAZ: serviço, comando e botão
+- [x] **T11** — Status da SEFAZ: serviço, comando e botão
   - Requisitos: R10, R11
   - Teste: `app/tests/status.rs` (CA11, 656, sem certificado, consulta concorrente recusada)
   - Verificar: `just test -p emissor-nfe status`
@@ -66,3 +66,4 @@ Todos os requisitos de R1 a R14 aparecem em pelo menos uma tarefa.
 - T2: o `just` passa a apontar `OPENSSL_SRC_PERL` para o Strawberry Perl no Windows; o perl do Git Bash não compila o OpenSSL do SQLCipher.
 - T5: os testes de certificado ficaram em `nfe-db/src/certificados.rs`, e não em `tests/`, porque o CA7 e o CA9 leem e gravam linhas direto no pool. O CA9 usa um segundo certificado inserido por SQL, já que só existe um `.pfx` de teste.
 - T6–T8: saíram num commit só, porque a casca do app, o cofre e a tela de emitentes dependem uns dos outros para compilar e abrir. O Argon2 passa a ser otimizado no perfil dev (`[profile.dev.package.argon2]`), para os testes usarem os parâmetros reais do cofre. O `deny.toml` ignora o RUSTSEC-2026-0459 com a justificativa do NFS-e.
+- T11 antes da T10: a T10 depende dos arquivos das raízes que o usuário baixa do ITI. Até lá, o comando de status monta o cliente só com o repositório do sistema (`raizes_extras` vazio), como na Fase 0. A orientação dos `cStat` do status foi copiada de `nfe-poc/src/mensagens.rs`, porque o app não depende da CLI.

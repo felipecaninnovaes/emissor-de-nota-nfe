@@ -1339,6 +1339,8 @@ dependencies = [
  "nfe-cert",
  "nfe-core",
  "nfe-db",
+ "nfe-sefaz",
+ "nfe-xml",
  "reqwest",
  "serde",
  "serde_json",

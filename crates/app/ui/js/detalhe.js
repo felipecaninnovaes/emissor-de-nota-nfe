@@ -127,3 +127,26 @@ $("#form-certificado").addEventListener("submit", async (ev) => {
     mostrarErro(erro, e);
   }
 });
+
+// ---------------------------------------------------------------- status da SEFAZ (R10)
+
+$("#consultar-status").addEventListener("click", async () => {
+  const botao = $("#consultar-status");
+  const saida = $("#status-resultado");
+  // Uma consulta por vez: o botão fica travado até a resposta (o Rust também recusa a segunda).
+  botao.disabled = true;
+  botao.textContent = "Consultando…";
+  saida.innerHTML = "";
+  try {
+    const r = await chamar("status_sefaz", { empresaId: atual.id });
+    const classe = r.c_stat === 107 ? "ok" : "atencao";
+    saida.innerHTML = `<div class="aviso ${classe}"><span><strong>cStat ${r.c_stat}</strong> — ${esc(r.x_motivo)}${
+      r.t_med ? ` · tempo médio ${esc(r.t_med)} s` : ""
+    }${r.orientacao ? `<br>${esc(r.orientacao)}` : ""}</span></div>`;
+  } catch (e) {
+    saida.innerHTML = `<div class="aviso erro" role="alert"><span>${esc(e)}</span></div>`;
+  } finally {
+    botao.textContent = "Status da SEFAZ";
+    botao.disabled = !atual?.certificado;
+  }
+});
