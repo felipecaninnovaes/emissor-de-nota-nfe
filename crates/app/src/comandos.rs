@@ -8,10 +8,12 @@ use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
+use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{consultas, empresas};
 use emissor_nfe::{Estado, R, texto};
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
+use nfe_sefaz::ClienteSefaz;
 
 /// Roda o trabalho numa thread bloqueante. As migrações do sqlx usam `&mut conexão`, e o rustc não
 /// consegue provar `Send` para isso dentro de um comando do Tauri; ali o futuro nunca cruza
@@ -121,4 +123,13 @@ pub async fn importar_certificado(
 #[tauri::command]
 pub async fn ativar_certificado(estado: State<'_, Estado>, empresa_id: i64, certificado_id: i64) -> R<()> {
     certificados::ativar(&estado, empresa_id, certificado_id).await
+}
+
+/// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP.
+#[tauri::command]
+pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<ResultadoStatus> {
+    status::consultar(&estado, empresa_id, |certificado| {
+        ClienteSefaz::novo(certificado, &[]).map_err(texto)
+    })
+    .await
 }

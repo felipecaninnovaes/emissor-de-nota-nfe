@@ -1,5 +1,6 @@
 //! Estado do app: a pasta de dados e, com o cofre aberto, o banco e a chave.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -31,6 +32,8 @@ pub struct Estado {
     /// Arquivos escolhidos no diálogo do sistema nesta sessão. A interface só conhece o índice,
     /// nunca o caminho (spec 0002, invariante "o caminho de arquivo nunca vem da interface").
     pub(crate) arquivos_escolhidos: Mutex<Vec<PathBuf>>,
+    /// Emitentes com "Status da SEFAZ" em andamento: uma consulta por vez (spec 0002).
+    pub(crate) status_em_andamento: Mutex<HashSet<i64>>,
 }
 
 impl Estado {
@@ -40,6 +43,7 @@ impl Estado {
             sessao: RwLock::new(None),
             senhas_erradas: Mutex::new(0),
             arquivos_escolhidos: Mutex::new(Vec::new()),
+            status_em_andamento: Mutex::new(HashSet::new()),
         }
     }
 

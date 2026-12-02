@@ -94,6 +94,7 @@ fn main() {
             comandos::escolher_certificado,
             comandos::importar_certificado,
             comandos::ativar_certificado,
+            comandos::status_sefaz,
         ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar o aplicativo");
