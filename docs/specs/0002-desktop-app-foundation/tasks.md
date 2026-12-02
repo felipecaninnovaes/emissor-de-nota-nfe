@@ -50,7 +50,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R10, R11
   - Teste: `app/tests/status.rs` (CA11, 656, sem certificado, consulta concorrente recusada)
   - Verificar: `just test -p emissor-nfe status`
-- [ ] **T12** — Fluxo completo sem vazamento de segredo
+- [x] **T12** — Fluxo completo sem vazamento de segredo
   - Requisitos: R11, R12
   - Teste: `app/tests/fluxo.rs::nenhum_segredo_em_auditoria_ou_log` (CA13)
   - Verificar: `just check`
