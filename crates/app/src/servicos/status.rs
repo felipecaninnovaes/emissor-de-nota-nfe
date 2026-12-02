@@ -109,6 +109,8 @@ where
     F: FnOnce(&CertificadoA1) -> R<S>,
 {
     let sessao = estado.sessao()?;
+    // Marcada antes do primeiro `await`: "Bloquear" já vê a consulta e não fecha o banco no meio.
+    let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
     let banco = &sessao.banco;
     let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
     if !empresa.ativa {
@@ -117,7 +119,6 @@ where
     if autorizador(empresa.endereco.uf).is_none() {
         return Err(format!("a UF {} ainda não é atendida", empresa.endereco.uf));
     }
-    let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
     let certificado = match banco.certificado_ativo(&sessao.cofre, empresa_id).await {
         Ok(c) => c,
         Err(ErroBanco::NaoEncontrado(_)) => {

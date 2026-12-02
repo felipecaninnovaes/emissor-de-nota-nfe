@@ -130,3 +130,24 @@ async fn bloquear_com_falha_na_auditoria_ainda_bloqueia() {
     assert!(!estado.aberto());
     assert_eq!(estado.sessao().err().as_deref(), Some(COFRE_BLOQUEADO));
 }
+
+/// Contagem que sobrou de um cofre antigo (apagado) não entra na auditoria do cofre novo.
+#[tokio::test]
+async fn cofre_novo_ignora_contagem_antiga() {
+    let estado = estado("contagem-antiga");
+    std::fs::write(estado.caminho_senhas_erradas(), "3").unwrap();
+    cofre::criar(&estado, SENHA.into()).await.unwrap();
+    let acoes: Vec<String> = estado
+        .sessao()
+        .unwrap()
+        .banco
+        .auditoria(10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, acao, _, _)| acao)
+        .collect();
+    assert!(!acoes.iter().any(|a| a == "senha_incorreta"), "{acoes:?}");
+    assert!(!estado.caminho_senhas_erradas().exists());
+    cofre::bloquear(&estado).await.unwrap();
+}
