@@ -49,12 +49,17 @@ function renderizar() {
         )
         .join("")
     : `<tr><td colspan="4" class="vazio">Nenhum certificado importado.</td></tr>`;
-  // Sem certificado ativo, o status fica indisponível e diz por quê (R10).
-  const semCertificado = !c;
-  $("#consultar-status").disabled = semCertificado;
-  $("#status-ajuda").textContent = semCertificado
+  // Sem certificado ativo válido, o status fica indisponível e diz por quê (R10).
+  $("#consultar-status").disabled = !podeConsultar();
+  $("#status-ajuda").textContent = !c
     ? "Indisponível: importe e ative um certificado A1 para consultar a SEFAZ."
-    : "Consulta o serviço da SEFAZ-SP (homologação) com o certificado ativo.";
+    : c.vencido
+      ? "Indisponível: o certificado ativo está vencido. Importe o certificado novo."
+      : "Consulta o serviço da SEFAZ-SP (homologação) com o certificado ativo.";
+}
+
+function podeConsultar() {
+  return !!atual?.certificado && !atual.certificado.vencido;
 }
 
 $("#detalhe-historico").addEventListener("click", async (ev) => {
@@ -147,6 +152,6 @@ $("#consultar-status").addEventListener("click", async () => {
     saida.innerHTML = `<div class="aviso erro" role="alert"><span>${esc(e)}</span></div>`;
   } finally {
     botao.textContent = "Status da SEFAZ";
-    botao.disabled = !atual?.certificado;
+    botao.disabled = !podeConsultar();
   }
 });

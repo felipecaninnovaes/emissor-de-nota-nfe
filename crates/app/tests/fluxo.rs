@@ -95,7 +95,18 @@ async fn nenhum_segredo_em_auditoria_ou_log() {
         .iter()
         .map(|(quando, acao, _, detalhe)| format!("{quando} {acao} {}\n", detalhe.as_deref().unwrap_or("")))
         .collect();
-    let sem_thumbprint = texto_auditoria.replace(&thumbprint, "");
+    // O horário da auditoria (`…T08:12:34Z`) também pode conter "1234"; fica de fora da busca.
+    let sem_thumbprint: String = auditoria
+        .iter()
+        .map(|(_, acao, _, detalhe)| {
+            format!(
+                "{acao} {}
+",
+                detalhe.as_deref().unwrap_or("")
+            )
+        })
+        .collect::<String>()
+        .replace(&thumbprint, "");
     assert!(!texto_auditoria.contains(SENHA_MESTRA));
     assert!(!sem_thumbprint.contains(SENHA_PFX), "{texto_auditoria}");
     assert!(!texto_auditoria.contains("senha mestra errada!"));
@@ -112,7 +123,18 @@ async fn nenhum_segredo_em_auditoria_ou_log() {
     assert!(log.contains("status da SEFAZ consultado"), "log incompleto:\n{log}");
     assert!(log.contains("senha mestra incorreta"));
     let pfx = std::fs::read(pfx_de_teste()).unwrap();
-    let log_sem_thumbprint = log.replace(&thumbprint, "");
+    // Cada linha começa com o horário (com microssegundos), que pode conter "1234" por acaso; a
+    // busca da senha curta olha só o resto da linha, sem o thumbprint.
+    let log_sem_thumbprint: String = log
+        .lines()
+        .map(|linha| {
+            linha
+                .split_once(' ')
+                .map_or(linha, |(_, resto)| resto)
+                .replace(&thumbprint, "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     for (nome, texto) in [("auditoria", &texto_auditoria), ("log", &log)] {
         assert!(!texto.contains(SENHA_MESTRA), "senha mestra no {nome}");
         assert!(!texto.contains("senha mestra errada!"), "senha errada no {nome}");

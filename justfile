@@ -63,9 +63,9 @@ _test-workspace:
 _test-workspace:
     cargo test --workspace --locked -- --skip identidade_mtls_a_partir_do_pfx
 
-# Testes ignorados que precisam de xmllint e xmlsec1 no PATH (XSD oficial e conferência das assinaturas; pfx_reais_abrem_ate_o_mac precisa de PFX reais e fica de fora)
+# Testes ignorados que precisam de xmllint e xmlsec1 no PATH (XSD oficial e conferência das assinaturas). Ficam de fora pfx_reais_abrem_ate_o_mac (precisa de PFX reais) e as consultas reais à BrasilAPI e ao ViaCEP (consulta_real, busca_real_por_endereco), para o CI não depender delas
 test-xml:
-    cargo test --workspace --locked -- --ignored --skip identidade_mtls_a_partir_do_pfx --skip pfx_reais_abrem_ate_o_mac
+    cargo test --workspace --locked -- --ignored --skip identidade_mtls_a_partir_do_pfx --skip pfx_reais_abrem_ate_o_mac --skip consulta_real --skip busca_real_por_endereco
 
 # Licenças e alertas de segurança das dependências
 deny:
