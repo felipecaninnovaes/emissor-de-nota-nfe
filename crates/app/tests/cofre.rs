@@ -79,3 +79,54 @@ async fn senha_fraca_nao_cria_nada() {
     assert!(!estado.dados.join("emissor-nfe.db").exists());
     assert!(!cofre::situacao(&estado).await.unwrap().existe);
 }
+
+/// Senha mestra errada e o app fechado antes da senha certa: as tentativas chegam à auditoria na
+/// próxima abertura, mesmo em outra execução (R11).
+#[tokio::test]
+async fn senha_errada_sobrevive_ao_fechar_o_app() {
+    let primeira = estado("senha-errada-reinicio");
+    cofre::criar(&primeira, SENHA.into()).await.unwrap();
+    cofre::bloquear(&primeira).await.unwrap();
+    cofre::abrir(&primeira, "outra senha qualquer".into())
+        .await
+        .unwrap_err();
+    cofre::abrir(&primeira, "mais uma senha errada".into())
+        .await
+        .unwrap_err();
+    let dados = primeira.dados.clone();
+    drop(primeira);
+
+    let segunda = Estado::novo(dados);
+    cofre::abrir(&segunda, SENHA.into()).await.unwrap();
+    let auditoria = segunda.sessao().unwrap().banco.auditoria(2).await.unwrap();
+    assert_eq!(auditoria[1].1, "senha_incorreta");
+    assert_eq!(auditoria[1].3.as_deref(), Some("2 tentativa(s) antes desta abertura"));
+    cofre::bloquear(&segunda).await.unwrap();
+
+    // Contadas uma vez só: a abertura seguinte não repete o registro.
+    cofre::abrir(&segunda, SENHA.into()).await.unwrap();
+    let acoes: Vec<String> = segunda
+        .sessao()
+        .unwrap()
+        .banco
+        .auditoria(2)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, acao, _, _)| acao)
+        .collect();
+    assert_eq!(acoes, ["cofre_aberto", "cofre_bloqueado"]);
+    cofre::bloquear(&segunda).await.unwrap();
+}
+
+/// Falha ao auditar o bloqueio não deixa o cofre meio bloqueado: a sessão sai e o bloqueio vale.
+#[tokio::test]
+async fn bloquear_com_falha_na_auditoria_ainda_bloqueia() {
+    let estado = estado("bloquear-falha");
+    cofre::criar(&estado, SENHA.into()).await.unwrap();
+    // Banco já fechado: a auditoria do bloqueio falha.
+    estado.sessao().unwrap().banco.fechar().await;
+    cofre::bloquear(&estado).await.unwrap();
+    assert!(!estado.aberto());
+    assert_eq!(estado.sessao().err().as_deref(), Some(COFRE_BLOQUEADO));
+}

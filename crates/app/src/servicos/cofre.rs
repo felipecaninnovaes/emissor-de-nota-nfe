@@ -38,9 +38,7 @@ pub async fn abrir(estado: &Estado, senha: String) -> R<()> {
     match Banco::abrir_protegido(estado.caminho_banco(), senha.to_string()).await {
         Ok((banco, cofre)) => iniciar(estado, banco, cofre).await,
         Err(ErroBanco::Cofre(ErroCofre::SenhaIncorreta)) => {
-            if let Ok(mut n) = estado.senhas_erradas.lock() {
-                *n += 1;
-            }
+            contar_senha_errada(estado);
             tracing::warn!("senha mestra incorreta");
             Err(ErroCofre::SenhaIncorreta.to_string())
         }
@@ -48,12 +46,24 @@ pub async fn abrir(estado: &Estado, senha: String) -> R<()> {
     }
 }
 
+/// Tentativas erradas ainda não auditadas. Ficam num arquivo da pasta de dados, só com o número,
+/// para chegar à auditoria mesmo se o app for fechado antes da senha certa (R11).
+fn senhas_erradas(estado: &Estado) -> u32 {
+    std::fs::read_to_string(estado.caminho_senhas_erradas())
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn contar_senha_errada(estado: &Estado) {
+    let n = senhas_erradas(estado).saturating_add(1);
+    if let Err(e) = std::fs::write(estado.caminho_senhas_erradas(), n.to_string()) {
+        tracing::warn!(erro = %e, "não foi possível guardar a contagem de senhas mestras erradas");
+    }
+}
+
 async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
-    let erradas = estado
-        .senhas_erradas
-        .lock()
-        .map(|mut n| std::mem::take(&mut *n))
-        .unwrap_or(0);
+    let erradas = senhas_erradas(estado);
     if erradas > 0 {
         banco
             .auditar(
@@ -63,6 +73,11 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
             )
             .await
             .map_err(texto)?;
+        // Já na auditoria: a contagem recomeça. Se o arquivo não sair, a próxima abertura repete o
+        // registro, o que é melhor que perdê-lo.
+        if let Err(e) = std::fs::remove_file(estado.caminho_senhas_erradas()) {
+            tracing::warn!(erro = %e, "não foi possível zerar a contagem de senhas mestras erradas");
+        }
     }
     banco.auditar("cofre_aberto", None, None).await.map_err(texto)?;
     let anterior = estado.trocar_sessao(Some(Sessao {
@@ -78,13 +93,17 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
 
 /// Descarta a chave da memória e fecha o banco; os comandos de dados voltam a responder
 /// "cofre bloqueado" até a senha ser informada de novo.
+///
+/// Com um "Status da SEFAZ" em andamento, recusa: fechar o banco agora faria a consulta perder a
+/// auditoria dela. Falha ao auditar o bloqueio não impede o bloqueio (fica no log).
 pub async fn bloquear(estado: &Estado) -> R<()> {
+    if estado.status_em_andamento() {
+        return Err("aguarde a consulta de status da SEFAZ terminar para bloquear".into());
+    }
     if let Some(sessao) = estado.trocar_sessao(None) {
-        sessao
-            .banco
-            .auditar("cofre_bloqueado", None, None)
-            .await
-            .map_err(texto)?;
+        if let Err(e) = sessao.banco.auditar("cofre_bloqueado", None, None).await {
+            tracing::warn!(erro = %e, "não foi possível auditar o bloqueio do cofre");
+        }
         sessao.banco.fechar().await;
         tracing::info!("cofre bloqueado");
     }

@@ -52,6 +52,17 @@ pub fn validar_certificado(info: &InfoCertificado, cnpj: &Cnpj, agora: DateTime<
     Ok(())
 }
 
+/// Empresa desativada fica congelada: não recebe certificado novo nem troca o ativo.
+fn exigir_ativa(empresa: &Empresa) -> Resultado<()> {
+    if empresa.ativa {
+        Ok(())
+    } else {
+        Err(ErroBanco::Regra(
+            "o emitente está desativado; reative-o para importar ou ativar certificados".into(),
+        ))
+    }
+}
+
 /// Linha do histórico de certificados de uma empresa (sem nada cifrado).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ResumoCertificado {
@@ -70,7 +81,7 @@ pub struct ResumoCertificado {
 pub struct SituacaoCertificado {
     pub titular: String,
     pub valido_ate: DateTime<Utc>,
-    /// Dias inteiros até o vencimento (negativo se já venceu).
+    /// Dias até o vencimento, arredondados para cima (zero ou negativo se já venceu).
     pub dias_para_vencer: i64,
     pub vencido: bool,
     /// Vence em [`DIAS_AVISO_VENCIMENTO`] dias ou menos (ou já venceu).
@@ -80,8 +91,9 @@ pub struct SituacaoCertificado {
 impl SituacaoCertificado {
     fn em(titular: String, valido_ate: DateTime<Utc>, agora: DateTime<Utc>) -> Self {
         let falta = valido_ate - agora;
-        // O aviso usa os mesmos dias inteiros que a tela mostra: "vence em 30 dias" sempre avisa.
-        let dias_para_vencer = falta.num_days();
+        // Dias arredondados para cima: com algumas horas de validade, "vence em 1 dia", nunca "em 0
+        // dias". O aviso usa os mesmos dias que a tela mostra: "vence em 30 dias" sempre avisa.
+        let dias_para_vencer = (falta.num_seconds() + 86_399).div_euclid(86_400);
         Self {
             titular,
             valido_ate,
@@ -126,6 +138,7 @@ impl Banco {
         agora: DateTime<Utc>,
     ) -> Resultado<InfoCertificado> {
         let empresa = self.empresa(empresa_id).await?;
+        exigir_ativa(&empresa)?;
         if senha.is_empty() {
             return Err(ErroBanco::Regra("informe a senha do certificado".into()));
         }
@@ -178,6 +191,7 @@ impl Banco {
         certificado_id: i64,
         agora: DateTime<Utc>,
     ) -> Resultado<()> {
+        exigir_ativa(&self.empresa(empresa_id).await?)?;
         let mut tx = self.transacao().await?;
         let linha =
             sqlx::query("SELECT thumbprint, valido_de, valido_ate FROM certificado WHERE id = ? AND empresa_id = ?")
@@ -501,14 +515,31 @@ mod testes {
         assert_eq!(situacao.dias_para_vencer, 30);
         assert!(!situacao.vencido);
 
-        // Mesma regra para os dias mostrados e o aviso: "vence em 30 dias" sempre tem aviso.
+        // Dias arredondados para cima, a mesma regra do aviso: 30 dias e 5 horas são 31 dias e
+        // ainda não avisam; 29 dias e 19 horas são 30 e avisam.
         let com_30_e_horas = banco
             .situacao_certificado(id, vence - Duration::days(30) - Duration::hours(5))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(com_30_e_horas.dias_para_vencer, 30);
-        assert!(com_30_e_horas.aviso_vencimento);
+        assert_eq!(com_30_e_horas.dias_para_vencer, 31);
+        assert!(!com_30_e_horas.aviso_vencimento);
+        let com_29_e_horas = banco
+            .situacao_certificado(id, vence - Duration::days(29) - Duration::hours(19))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(com_29_e_horas.dias_para_vencer, 30);
+        assert!(com_29_e_horas.aviso_vencimento);
+
+        // Válido por mais algumas horas: "vence em 1 dia", nunca "em 0 dias".
+        let com_horas = banco
+            .situacao_certificado(id, vence - Duration::hours(20))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(com_horas.dias_para_vencer, 1);
+        assert!(!com_horas.vencido && com_horas.aviso_vencimento);
 
         let com_31 = banco
             .lista_de_empresas(false, vence - Duration::days(31))
@@ -522,6 +553,27 @@ mod testes {
             .unwrap()
             .unwrap();
         assert!(vencido.vencido && vencido.aviso_vencimento);
+    }
+
+    /// Empresa desativada não recebe certificado novo nem troca o ativo; reativada, volta a poder.
+    #[tokio::test]
+    async fn empresa_desativada_nao_importa_nem_ativa() {
+        let (banco, cofre, id) = banco_com_empresa("11222333000181").await;
+        let agora = dentro_da_validade();
+        banco.importar_certificado(&cofre, id, PFX, SENHA, agora).await.unwrap();
+        let cert = banco.certificados(id).await.unwrap()[0].id;
+        banco.desativar_empresa(id).await.unwrap();
+
+        let erro = banco
+            .importar_certificado(&cofre, id, PFX, SENHA, agora)
+            .await
+            .unwrap_err();
+        assert!(erro.to_string().contains("desativad"), "{erro}");
+        let erro = banco.ativar_certificado(id, cert, agora).await.unwrap_err();
+        assert!(erro.to_string().contains("desativad"), "{erro}");
+
+        banco.reativar_empresa(id).await.unwrap();
+        banco.ativar_certificado(id, cert, agora).await.unwrap();
     }
 
     #[tokio::test]

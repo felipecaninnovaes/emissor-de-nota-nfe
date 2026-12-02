@@ -29,7 +29,7 @@ Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** 
 Código de saída da CLI: 0 quando a operação se conclui, 2 quando a SEFAZ recusa, denega ou a situação fica incerta, 1 em erro fora da SEFAZ. Caminhos relativos do `nfe-poc.toml` (`saida`, `xsd`, `.pfx`, raízes) valem a partir da pasta do arquivo.
 
 ### App desktop
-Abertura: na primeira vez, a senha mestra cria `emissor-nfe.cofre` (sal e parâmetros do Argon2id, sem segredo) e `emissor-nfe.db` (SQLCipher com chave derivada da mesma senha). Nas seguintes, a senha abre o cofre e o banco; errada, nada é tocado e a tentativa vai para a auditoria quando o banco abrir. "Bloquear" descarta a chave e fecha o banco; com o cofre fechado, todo comando de dados responde "cofre bloqueado".
+Abertura: na primeira vez, a senha mestra cria `emissor-nfe.cofre` (sal e parâmetros do Argon2id, sem segredo) e `emissor-nfe.db` (SQLCipher com chave derivada da mesma senha). Nas seguintes, a senha abre o cofre e o banco; errada, o banco e o cofre não são tocados: a tentativa é contada em `emissor-nfe.senhas-erradas` (só o número, para sobreviver ao fechar o app) e vai para a auditoria quando o banco abrir. "Bloquear" descarta a chave e fecha o banco (recusado enquanto um "Status da SEFAZ" está em andamento, para a consulta não perder a auditoria); com o cofre fechado, todo comando de dados responde "cofre bloqueado". Emitente desativado não importa nem ativa certificado.
 
 Pasta de dados (`app_data_dir` do identificador `br.emissor-nfe.app`; no macOS, `br.emissor-nfe`): `emissor-nfe.db` (+ `-wal`/`-shm`), `emissor-nfe.cofre`, `emissor-nfe.trava` (lock exclusivo do sistema: só uma instância abre a pasta) e `logs/emissor-nfe.AAAA-MM-DD.log` (14 dias, nunca com senha, certificado ou XML).
 

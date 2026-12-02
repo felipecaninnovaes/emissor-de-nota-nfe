@@ -61,6 +61,7 @@ nfe-poc.toml
 *.db-shm
 *.cofre
 *.trava
+*.senhas-erradas
 logs/
 # Raízes públicas da ICP-Brasil embutidas no app (ADR 0008; origem em crates/app/raizes/ORIGEM.md)
 !/crates/app/raizes/*.crt
