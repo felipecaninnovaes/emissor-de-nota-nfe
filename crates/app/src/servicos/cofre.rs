@@ -28,6 +28,12 @@ pub async fn criar(estado: &Estado, senha: String) -> R<()> {
     let (banco, cofre) = Banco::criar_protegido(estado.caminho_banco(), senha.to_string())
         .await
         .map_err(texto)?;
+    // Contagem que sobrou de um cofre antigo (apagado) não é deste cofre: não vai para a auditoria.
+    match std::fs::remove_file(estado.caminho_senhas_erradas()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(erro = %e, "não foi possível apagar a contagem antiga de senhas mestras erradas"),
+    }
     iniciar(estado, banco, cofre).await
 }
 
