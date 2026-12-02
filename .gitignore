@@ -51,3 +51,14 @@ nfe-poc.toml
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# --- App desktop (spec 0002) ---
+# Gerado pelo tauri-build
+/crates/app/gen/
+# Banco cifrado, cabeçalho do cofre, trava de instância e logs (nunca entram, nem em teste)
+*.db
+*.db-wal
+*.db-shm
+*.cofre
+*.trava
+logs/

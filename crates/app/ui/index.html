@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emissor de NF-e</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+
+<!-- ======================= senha mestra ======================= -->
+<div id="trava">
+  <form class="cartao" id="form-trava">
+    <img src="icone.png" alt="">
+    <h1>Emissor de NF-e</h1>
+    <p class="ajuda" id="trava-ajuda">Informe a senha mestra para abrir o sistema.</p>
+    <div class="trava-campo">
+      <label for="senha">Senha mestra</label>
+      <input id="senha" type="password" autocomplete="current-password" required>
+    </div>
+    <div id="bloco-confirmacao" class="trava-campo" hidden>
+      <label for="senha2">Confirme a senha</label>
+      <input id="senha2" type="password" autocomplete="new-password">
+      <div class="aviso atencao aviso-senha"><span><strong>Guarde esta senha em lugar seguro.</strong> Ela cifra o banco inteiro
+        (cadastros e numeração) e os certificados de todas as empresas. Não há recuperação: se for esquecida, nada disso
+        abre de novo.</span></div>
+      <label class="linha-check trava-campo"><input type="checkbox" id="senha-anotada"> Anotei a senha mestra em lugar seguro</label>
+    </div>
+    <div id="erro-trava" class="aviso erro trava-campo" role="alert" hidden></div>
+    <div class="acoes"><button class="botao primario" id="botao-trava">Abrir</button></div>
+  </form>
+</div>
+
+<!-- ======================= aplicativo ======================= -->
+<div id="app" hidden>
+  <nav aria-label="Telas">
+    <div class="marca"><img src="icone.png" alt=""> <span class="marca-nome">Emissor NF-e</span></div>
+    <button data-tela="empresas" class="ativo" aria-current="page" title="Emitentes"><span class="nav-sigla" aria-hidden="true">EMITENTES</span><span class="nav-rotulo">Emitentes</span></button>
+    <button type="button" id="bloquear" title="Bloquear (pede a senha mestra de novo)"><span class="nav-sigla" aria-hidden="true">BLOQ.</span><span class="nav-rotulo">Bloquear</span></button>
+    <div class="rodape">NF-e modelo 55 · <span id="versao-app"></span></div>
+  </nav>
+
+  <main>
+    <header>
+      <span class="selo">Homologação</span>
+      <span class="espaco"></span>
+    </header>
+    <div class="faixa-teste" role="status">
+      <span><strong>MODO TESTE (Homologação da SEFAZ-SP):</strong> nesta versão nada é emitido; só cadastros e o status
+        do serviço.</span>
+    </div>
+
+    <div class="conteudo">
+      <div id="alertas"></div>
+
+      <!-- ---------- emitentes ---------- -->
+      <section data-tela="empresas">
+        <h1 tabindex="-1">Emitentes</h1>
+        <div class="cartao barra">
+          <div class="barra-acoes">
+            <button class="botao primario" id="nova-empresa">Novo emitente</button>
+            <label class="linha-check"><input type="checkbox" id="mostrar-desativadas"> Mostrar desativados</label>
+          </div>
+        </div>
+        <div class="cartao tabela">
+          <div class="rolagem">
+          <table>
+            <caption class="sr">Emitentes cadastrados</caption>
+            <thead><tr><th scope="col" class="w-documento">CNPJ</th><th scope="col">Razão social</th><th scope="col" class="w-certificado">Certificado</th><th scope="col" class="w-acoes"><span class="sr">Ações</span></th></tr></thead>
+            <tbody id="lista-empresas"></tbody>
+          </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+
+<!-- ======================= emitente ======================= -->
+<dialog id="dlg-empresa" class="largo" aria-labelledby="titulo-empresa">
+  <form method="dialog" id="form-empresa" novalidate>
+    <header class="dialogo-topo">
+      <h2 id="titulo-empresa">Novo emitente</h2>
+    </header>
+    <div class="dialogo-corpo">
+      <div class="grade">
+        <div class="c5"><label for="empresa-cnpj">CNPJ</label>
+          <div class="com-botao"><input id="empresa-cnpj" name="cnpj" required class="campo-doc" autocomplete="off">
+            <button type="button" class="botao pequeno" id="consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar</button></div></div>
+        <div class="c7"><label for="empresa-razao">Razão social</label><input id="empresa-razao" name="razaoSocial" required maxlength="60"></div>
+        <div class="c6"><label for="empresa-fantasia">Nome fantasia</label><input id="empresa-fantasia" name="nomeFantasia" maxlength="60"></div>
+        <div class="c3"><label for="empresa-ie">Inscrição estadual</label><input id="empresa-ie" name="ie" required autocomplete="off"></div>
+        <div class="c3"><label for="empresa-crt">CRT</label><select id="empresa-crt" name="crt">
+          <option value="1">1 — Simples Nacional</option>
+          <option value="2">2 — Simples, excesso de sublimite</option>
+          <option value="3">3 — Regime Normal</option>
+          <option value="4">4 — MEI</option></select></div>
+      </div>
+      <fieldset class="bloco">
+        <legend>Endereço</legend>
+        <div class="grade">
+          <div class="c3"><label for="empresa-cep">CEP</label>
+            <div class="com-botao"><input id="empresa-cep" name="cep" required inputmode="numeric" autocomplete="off">
+              <button type="button" class="botao pequeno" id="consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
+          <div class="c7"><label for="empresa-logradouro">Logradouro</label><input id="empresa-logradouro" name="logradouro" required maxlength="60"></div>
+          <div class="c2"><label for="empresa-numero">Número</label><input id="empresa-numero" name="numero" required maxlength="60"></div>
+          <div class="c4"><label for="empresa-complemento">Complemento</label><input id="empresa-complemento" name="complemento" maxlength="60"></div>
+          <div class="c4"><label for="empresa-bairro">Bairro</label><input id="empresa-bairro" name="bairro" required maxlength="60"></div>
+          <div class="c4"><label for="empresa-municipio">Município</label><input id="empresa-municipio" name="municipio" required maxlength="60"></div>
+          <div class="c4"><label for="empresa-ibge">Código IBGE do município</label><input id="empresa-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
+          <div class="c2"><label for="empresa-uf">UF</label><select id="empresa-uf" name="uf"><option value="SP">SP</option></select>
+            <p class="ajuda">Por enquanto, só SP.</p></div>
+          <div class="c6"><label>Ambiente</label><p class="dado">Homologação (testes, sem valor fiscal)</p></div>
+        </div>
+      </fieldset>
+      <fieldset class="bloco">
+        <legend>Contato</legend>
+        <div class="grade">
+          <div class="c4"><label for="empresa-telefone">Telefone</label><input id="empresa-telefone" name="telefone" inputmode="tel"></div>
+          <div class="c8"><label for="empresa-email">E-mail</label><input id="empresa-email" name="email" type="email"></div>
+        </div>
+      </fieldset>
+      <div id="aviso-empresa" class="aviso atencao" hidden></div>
+      <div id="erro-empresa" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+  </form>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+</body>
+</html>

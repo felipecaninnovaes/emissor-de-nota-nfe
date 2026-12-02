@@ -1,0 +1,20 @@
+//! Biblioteca do app desktop do Emissor de NF-e: estado da sessão e serviços chamados pelos
+//! comandos do Tauri (`src/main.rs`). Nada aqui depende da janela, para os testes rodarem sem ela
+//! (spec 0002, R13; ADR 0007).
+
+pub mod cep;
+pub mod cnpj;
+pub mod estado;
+pub mod instancia;
+pub mod pasta_dados;
+pub mod registro;
+pub mod servicos;
+
+pub use estado::{COFRE_BLOQUEADO, Estado, Sessao};
+
+/// Resultado dos serviços: o erro já é o texto que vai para o usuário.
+pub type R<T> = Result<T, String>;
+
+pub fn texto<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}

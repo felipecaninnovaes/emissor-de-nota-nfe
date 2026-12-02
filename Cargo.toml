@@ -19,3 +19,11 @@ debug = false
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# O Argon2id do cofre (64 MiB, 3 passadas) leva dezenas de segundos sem otimização: os testes e o
+# app em desenvolvimento usariam parâmetros diferentes dos de verdade só para não esperar.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

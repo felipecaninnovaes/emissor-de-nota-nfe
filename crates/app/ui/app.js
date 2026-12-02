@@ -1,0 +1,15 @@
+// Interface do Emissor de NF-e: liga as telas de index.html aos comandos Tauri (src/comandos.rs).
+// Sem bundler: módulos ES puros em js/, um por tela ou assunto (como no app do Emissor de NFS-e).
+// Argumentos de primeiro nível dos comandos vão em camelCase (convenção do Tauri).
+
+import { $, invoke, mostrarErro } from "./js/util.js";
+import { iniciarTrava } from "./js/trava.js";
+import "./js/empresas.js";
+
+invoke("versao_app")
+  .then((v) => {
+    $("#versao-app").textContent = v;
+  })
+  .catch(() => {});
+
+iniciarTrava().catch((e) => mostrarErro($("#erro-trava"), e));
