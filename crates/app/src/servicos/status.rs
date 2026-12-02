@@ -78,9 +78,12 @@ impl<'a> EmAndamento<'a> {
 
 impl Drop for EmAndamento<'_> {
     fn drop(&mut self) {
-        if let Ok(mut lista) = self.estado.status_em_andamento.lock() {
-            lista.remove(&self.empresa_id);
-        }
+        // Mesmo com o mutex envenenado: senão o emitente ficaria "em andamento" até reiniciar.
+        self.estado
+            .status_em_andamento
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.empresa_id);
     }
 }
 
@@ -168,4 +171,26 @@ where
         t_med: retorno.t_med,
         orientacao: orientacao(c_stat),
     })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    /// Um pânico com o mutex preso não deixa o emitente "em andamento" para sempre.
+    #[test]
+    fn mutex_envenenado_ainda_libera_o_emitente() {
+        let estado = Estado::novo(std::env::temp_dir());
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _lista = estado.status_em_andamento.lock().unwrap();
+                panic!("envenena o mutex");
+            })
+            .join()
+        });
+        assert!(estado.status_em_andamento.is_poisoned());
+        drop(EmAndamento::marcar(&estado, 1).unwrap());
+        assert!(!estado.status_em_andamento());
+        assert!(EmAndamento::marcar(&estado, 1).is_ok());
+    }
 }

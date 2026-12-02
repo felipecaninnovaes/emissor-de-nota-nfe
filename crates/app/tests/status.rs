@@ -208,3 +208,32 @@ async fn certificado_ativo_vencido_nao_consulta() {
     assert!(sefaz.pedidos.borrow().is_empty());
     cofre::bloquear(&estado).await.unwrap();
 }
+
+/// Bloquear com uma consulta em andamento fecharia o banco antes da auditoria dela: é recusado
+/// até a consulta terminar, e a consulta chega à auditoria (R4, R11).
+#[tokio::test]
+async fn bloquear_espera_a_consulta_em_andamento() {
+    let (estado, id) = estado_com_empresa("status-bloquear", true).await;
+    let (liberar, portao) = tokio::sync::oneshot::channel();
+    let sefaz = SefazSimulada::com(vec![Ok(ret_status("107", "Servico em Operacao"))]);
+    *sefaz.portao.borrow_mut() = Some(portao);
+
+    let consulta = status::consultar(&estado, id, |_| Ok(&sefaz));
+    let bloqueio = async {
+        while sefaz.pedidos.borrow().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let r = cofre::bloquear(&estado).await;
+        let _ = liberar.send(());
+        r
+    };
+    let (r1, r2) = tokio::join!(consulta, bloqueio);
+    assert_eq!(r1.unwrap().c_stat, 107);
+    assert!(r2.unwrap_err().contains("consulta de status"));
+    assert!(estado.aberto());
+    let (acao, detalhe) = ultima_auditoria(&estado).await;
+    assert_eq!(acao, "status_consultado");
+    assert_eq!(detalhe.as_deref(), Some("cStat 107; tMed 1"));
+    cofre::bloquear(&estado).await.unwrap();
+    assert!(!estado.aberto());
+}

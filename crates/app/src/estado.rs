@@ -14,6 +14,10 @@ pub const COFRE_BLOQUEADO: &str = "cofre bloqueado";
 /// Nome do banco na pasta de dados; o cabeçalho do cofre fica ao lado (`emissor-nfe.cofre`).
 pub const NOME_BANCO: &str = "emissor-nfe.db";
 
+/// Senhas mestras erradas ainda não auditadas, na pasta de dados. Guarda só o número; vai para a
+/// auditoria quando o banco abrir (spec 0002, R11).
+pub const NOME_SENHAS_ERRADAS: &str = "emissor-nfe.senhas-erradas";
+
 /// O que só existe com o cofre aberto. Clonar é barato: o banco é um pool e a chave fica num `Arc`,
 /// zerada quando o último clone some.
 #[derive(Clone)]
@@ -27,8 +31,6 @@ pub struct Estado {
     pub dados: PathBuf,
     /// Lock síncrono, segurado só para clonar ou trocar: nunca atravessa um `await`.
     sessao: RwLock<Option<Sessao>>,
-    /// Senhas mestras erradas desde a última abertura; vão para a auditoria quando o banco abrir.
-    pub(crate) senhas_erradas: Mutex<u32>,
     /// Arquivos escolhidos no diálogo do sistema nesta sessão. A interface só conhece o índice,
     /// nunca o caminho (spec 0002, invariante "o caminho de arquivo nunca vem da interface").
     pub(crate) arquivos_escolhidos: Mutex<Vec<PathBuf>>,
@@ -41,7 +43,6 @@ impl Estado {
         Self {
             dados,
             sessao: RwLock::new(None),
-            senhas_erradas: Mutex::new(0),
             arquivos_escolhidos: Mutex::new(Vec::new()),
             status_em_andamento: Mutex::new(HashSet::new()),
         }
@@ -49,6 +50,20 @@ impl Estado {
 
     pub fn caminho_banco(&self) -> PathBuf {
         self.dados.join(NOME_BANCO)
+    }
+
+    /// Contagem de senhas mestras erradas ainda não auditadas (só o número), ao lado do banco.
+    pub fn caminho_senhas_erradas(&self) -> PathBuf {
+        self.dados.join(NOME_SENHAS_ERRADAS)
+    }
+
+    /// Há alguma consulta de "Status da SEFAZ" em andamento?
+    pub fn status_em_andamento(&self) -> bool {
+        !self
+            .status_em_andamento
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
     }
 
     /// A sessão aberta, ou "cofre bloqueado".
