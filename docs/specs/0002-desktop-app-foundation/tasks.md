@@ -11,7 +11,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-db/{Cargo.toml,build.rs,src/{lib,abertura,cofre}.rs,migrations/0001_inicial.sql}`; `rust-version` em `Cargo.toml`
   - Teste: `nfe_db::tests::{cria_arquivos_cifrados, senha_errada_mantem_arquivos, senha_curta_ou_previsivel, cofre_sem_banco_recusa}`
   - Verificar: `just test -p nfe-db`
-- [ ] **T3** — Validação de cadastro em `nfe-core::cadastro`
+- [x] **T3** — Validação de cadastro em `nfe-core::cadastro`
   - Requisitos: R5
   - Teste: `nfe_core::cadastro::tests::*` (IE-SP, IBGE, CEP, CRT, UF)
   - Verificar: `just test -p nfe-core cadastro`
