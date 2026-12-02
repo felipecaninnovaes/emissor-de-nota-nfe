@@ -5,6 +5,7 @@
 //! migrações ficam em `migrations/` e rodam ao abrir o banco.
 
 mod abertura;
+pub mod certificados;
 pub mod cofre;
 pub mod empresas;
 
@@ -23,6 +24,8 @@ pub enum ErroBanco {
     Migracao(#[from] sqlx::migrate::MigrateError),
     #[error(transparent)]
     Cofre(#[from] ErroCofre),
+    #[error(transparent)]
+    Certificado(#[from] nfe_cert::ErroCertificado),
     #[error(transparent)]
     Cadastro(#[from] nfe_core::ErroCadastro),
     /// CNPJ que já tem cadastro: a interface oferece editar (ou reativar) o existente.
@@ -252,6 +255,16 @@ mod testes {
             .await
             .unwrap();
         banco.fechar().await;
+        // O `close` do sqlx devolve antes de a última conexão terminar o checkpoint do WAL: espera
+        // o `-wal` sumir para o hash ser o do arquivo já quieto.
+        let wal = dir.join("emissor-nfe.db-wal");
+        for _ in 0..100 {
+            if !wal.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!wal.exists(), "o WAL não foi fechado");
         let cofre = dir.join("emissor-nfe.cofre");
         let antes = (sha256(&caminho), sha256(&cofre));
 
