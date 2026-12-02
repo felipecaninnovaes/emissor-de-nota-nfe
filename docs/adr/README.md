@@ -10,3 +10,5 @@ Decisões difíceis de reverter, com contexto e alternativas. Crie com `/adr`. M
 | [0004](0004-repositorio-separado-com-crates-copiados.md) | Repositório separado com crates copiados do Emissor de NFS-e | aceito |
 | [0005](0005-idempotencia-pela-chave-de-acesso.md) | Idempotência da emissão pela chave de acesso | aceito |
 | [0006](0006-duplicidade-539-e-denegacao.md) | Duplicidade 539, retorno ilegível e denegação na emissão | aceito |
+| [0007](0007-copy-db-vault-and-app-from-nfse.md) | Banco, cofre e app desktop copiados do Emissor de NFS-e | aceito |
+| [0008](0008-embedded-icp-brasil-roots.md) | ACs raiz ICP-Brasil embutidas para validar o servidor da SEFAZ | aceito |
