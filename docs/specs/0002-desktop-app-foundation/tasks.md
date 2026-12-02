@@ -36,7 +36,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R5, R6
   - Teste: `app/tests/empresas.rs`; `cnpj::tests`, `cep::tests` copiados
   - Verificar: `just test -p emissor-nfe empresas`
-- [ ] **T9** — Certificados no app: diálogo do sistema, importar, ativar, histórico e aviso na lista e no detalhe
+- [x] **T9** — Certificados no app: diálogo do sistema, importar, ativar, histórico e aviso na lista e no detalhe
   - Requisitos: R7, R8
   - Teste: `app/tests/certificados.rs` (importa pelo id do arquivo escolhido, nunca por caminho vindo da interface)
   - Verificar: `just test -p emissor-nfe certificados`

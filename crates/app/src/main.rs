@@ -91,6 +91,9 @@ fn main() {
             comandos::reativar_empresa,
             comandos::consultar_cnpj,
             comandos::consultar_cep,
+            comandos::escolher_certificado,
+            comandos::importar_certificado,
+            comandos::ativar_certificado,
         ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar o aplicativo");

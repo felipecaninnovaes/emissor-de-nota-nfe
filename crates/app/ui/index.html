@@ -129,6 +129,63 @@
   </form>
 </dialog>
 
+<!-- ======================= detalhe do emitente ======================= -->
+<dialog id="dlg-detalhe" class="largo" aria-labelledby="titulo-detalhe">
+  <form method="dialog">
+    <header class="dialogo-topo">
+      <h2 id="titulo-detalhe">Emitente</h2>
+      <p class="ajuda" id="detalhe-cnpj"></p>
+    </header>
+    <div class="dialogo-corpo">
+      <div id="detalhe-aviso"></div>
+      <fieldset class="bloco">
+        <legend>Certificado A1</legend>
+        <p id="detalhe-certificado"></p>
+        <div class="cartao tabela">
+          <table>
+            <caption class="sr">Histórico de certificados</caption>
+            <thead><tr><th scope="col">Titular</th><th scope="col">Emissor</th><th scope="col">Validade</th><th scope="col" class="w-acoes"><span class="sr">Ações</span></th></tr></thead>
+            <tbody id="detalhe-historico"></tbody>
+          </table>
+        </div>
+        <div class="barra-acoes"><button type="button" class="botao" id="detalhe-importar">Importar certificado…</button></div>
+      </fieldset>
+      <fieldset class="bloco" id="bloco-status">
+        <legend>Status da SEFAZ (homologação SP)</legend>
+        <p class="ajuda" id="status-ajuda">Consulta o serviço da SEFAZ-SP com o certificado ativo.</p>
+        <div class="barra-acoes"><button type="button" class="botao" id="consultar-status">Status da SEFAZ</button></div>
+        <div id="status-resultado" aria-live="polite"></div>
+      </fieldset>
+    </div>
+    <div class="acoes">
+      <button type="button" class="botao perigo" id="detalhe-desativar">Desativar emitente</button>
+      <span class="espaco"></span>
+      <button type="button" class="botao" id="detalhe-editar">Editar cadastro</button>
+      <button class="botao primario" value="fechar">Fechar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ======================= importar certificado ======================= -->
+<dialog id="dlg-certificado" class="estreito" aria-labelledby="titulo-dlg-certificado">
+  <form method="dialog" id="form-certificado" novalidate>
+    <header class="dialogo-topo">
+      <h2 id="titulo-dlg-certificado">Certificado digital A1</h2>
+      <p class="ajuda" id="cert-empresa"></p>
+    </header>
+    <div class="dialogo-corpo">
+      <div class="grade">
+        <div class="c12"><label for="certificado-arquivo">Arquivo .pfx / .p12</label><div class="com-botao"><input id="certificado-arquivo" readonly placeholder="Nenhum arquivo escolhido">
+          <button type="button" class="botao" id="escolher-certificado">Escolher arquivo…</button></div></div>
+        <div class="c12"><label for="certificado-senha">Senha do certificado</label><input id="certificado-senha" type="password" autocomplete="off"></div>
+      </div>
+      <p class="ajuda">O certificado e a senha são guardados criptografados com a senha mestra. O arquivo original pode ser removido depois.</p>
+      <div id="erro-certificado" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="importar">Importar</button></div>
+  </form>
+</dialog>
+
 <div id="toasts" aria-live="polite"></div>
 </body>
 </html>

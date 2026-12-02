@@ -1,0 +1,129 @@
+// Detalhe do emitente: certificado ativo, histórico, importação (R7, R8) e Status da SEFAZ (R10).
+
+import { $, chamar, data, esc, invoke, mostrarErro, toast } from "./util.js";
+import { abrirFormulario, carregarEmpresas, celulaCertificado } from "./empresas.js";
+
+/** Detalhe aberto (resposta de `detalhe_empresa`). */
+let atual = null;
+/** Arquivo escolhido no diálogo do sistema: só o índice e o nome; o caminho fica no Rust. */
+let arquivo = null;
+
+document.addEventListener("abrir-empresa", (ev) => abrirDetalhe(ev.detail).catch((e) => toast(String(e), true)));
+
+async function abrirDetalhe(id) {
+  atual = await invoke("detalhe_empresa", { id });
+  renderizar();
+  $("#status-resultado").innerHTML = "";
+  if (!$("#dlg-detalhe").open) $("#dlg-detalhe").showModal();
+}
+
+function renderizar() {
+  const e = atual;
+  $("#titulo-detalhe").textContent = e.razao_social;
+  $("#detalhe-cnpj").textContent = `CNPJ ${e.cnpj} · IE ${e.ie} · CRT ${e.crt} · ${e.endereco.municipio}/${e.endereco.uf}`;
+  const c = e.certificado;
+  $("#detalhe-certificado").innerHTML = c
+    ? `Ativo: <strong>${esc(c.titular)}</strong>, válido até ${celulaCertificado(c)}`
+    : "Nenhum certificado ativo. Importe o certificado A1 (.pfx) da empresa.";
+  $("#detalhe-aviso").innerHTML =
+    c && c.aviso_vencimento
+      ? `<div class="aviso atencao"><span>${
+          c.vencido
+            ? "O certificado ativo venceu. Importe o certificado novo."
+            : `O certificado ativo vence em ${c.dias_para_vencer} dia(s). Providencie a renovação.`
+        }</span></div>`
+      : "";
+  $("#detalhe-historico").innerHTML = e.certificados.length
+    ? e.certificados
+        .map(
+          (h) => `<tr>
+            <td>${esc(h.titular)}</td>
+            <td>${esc(h.emissor)}</td>
+            <td class="dado">${esc(data(h.valido_de))} a ${esc(data(h.valido_ate))}</td>
+            <td>${
+              h.ativo
+                ? `<span class="selo autorizada">Ativo</span>`
+                : `<button type="button" class="botao pequeno" data-ativar="${h.id}">Ativar</button>`
+            }</td>
+          </tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="4" class="vazio">Nenhum certificado importado.</td></tr>`;
+  // Sem certificado ativo, o status fica indisponível e diz por quê (R10).
+  const semCertificado = !c;
+  $("#consultar-status").disabled = semCertificado;
+  $("#status-ajuda").textContent = semCertificado
+    ? "Indisponível: importe e ative um certificado A1 para consultar a SEFAZ."
+    : "Consulta o serviço da SEFAZ-SP (homologação) com o certificado ativo.";
+}
+
+$("#detalhe-historico").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-ativar]");
+  if (!b) return;
+  try {
+    await chamar("ativar_certificado", { empresaId: atual.id, certificadoId: Number(b.dataset.ativar) });
+    toast("Certificado ativado.");
+    await abrirDetalhe(atual.id);
+    await carregarEmpresas();
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#detalhe-editar").addEventListener("click", () => {
+  $("#dlg-detalhe").close();
+  abrirFormulario(atual);
+});
+
+$("#detalhe-desativar").addEventListener("click", async () => {
+  if (!confirm(`Desativar ${atual.razao_social}? O cadastro continua guardado e pode ser reativado.`)) return;
+  try {
+    await chamar("desativar_empresa", { id: atual.id });
+    $("#dlg-detalhe").close();
+    toast("Emitente desativado.");
+    await carregarEmpresas();
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+// ---------------------------------------------------------------- importar certificado
+
+$("#detalhe-importar").addEventListener("click", () => {
+  arquivo = null;
+  $("#form-certificado").reset();
+  $("#erro-certificado").hidden = true;
+  $("#cert-empresa").textContent = `${atual.razao_social} — CNPJ ${atual.cnpj}`;
+  $("#dlg-certificado").showModal();
+});
+
+$("#escolher-certificado").addEventListener("click", async () => {
+  try {
+    const escolhido = await invoke("escolher_certificado");
+    if (!escolhido) return;
+    arquivo = escolhido;
+    $("#certificado-arquivo").value = escolhido.nome;
+    $("#certificado-senha").focus();
+  } catch (e) {
+    mostrarErro($("#erro-certificado"), e);
+  }
+});
+
+$("#form-certificado").addEventListener("submit", async (ev) => {
+  if (ev.submitter?.value !== "importar") return;
+  ev.preventDefault();
+  const erro = $("#erro-certificado");
+  erro.hidden = true;
+  if (!arquivo) return mostrarErro(erro, "Escolha o arquivo do certificado.");
+  const senha = $("#certificado-senha").value;
+  try {
+    const c = await chamar("importar_certificado", { empresaId: atual.id, arquivo: arquivo.id, senha });
+    $("#certificado-senha").value = "";
+    $("#dlg-certificado").close();
+    toast(`Certificado de ${c.titular} importado (válido até ${data(c.valido_ate)}).`);
+    await abrirDetalhe(atual.id);
+    await carregarEmpresas();
+  } catch (e) {
+    mostrarErro(erro, e);
+  }
+});
