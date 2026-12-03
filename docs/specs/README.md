@@ -6,3 +6,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 |---|---|---|
 | [0001](0001-nfe-proof-of-concept/spec.md) | Prova de conceito da NF-e em homologação (Fase 0) | implementada |
 | [0002](0002-desktop-app-foundation/spec.md) | Esqueleto do app desktop: cofre, empresas, certificados e status da SEFAZ | implementada |
+| [0003](0003-in-app-minimal-issuance/spec.md) | Emissão mínima no app: destinatários, produtos, numeração e autorização em homologação | aprovada |
