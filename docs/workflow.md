@@ -33,12 +33,18 @@ Numa branch `feat/NNNN-slug`, para cada tarefa: teste falhando → implementaç�
 Dois subagentes em paralelo, sem acesso à conversa: `spec-reviewer` (rastreabilidade R# → código → teste, bugs com cenário) e `security-reviewer`. Achados são consolidados por severidade; estilo é descartado de propósito — um revisor instruído a achar problemas sempre acha algo, e corrigir tudo gera abstrações desnecessárias.
 
 ### 5. `/ship` — PR
-Verifica, organiza commits, push (com confirmação) e `gh pr create` com o template. **Gate:** CI verde + merge humano (rebase, sem squash).
+Verifica, organiza commits, push (com confirmação) e `gh pr create` com o template. **Gate:** CI verde + merge humano (rebase, sem squash, por fast-forward da máquina local; ver [Git](#git)).
 
 ## Git
 - `main` sempre verde e protegida; trabalho em branches curtas (`feat/`, `fix/`, `refactor/`, `docs/`, `chore/`), vida de horas a poucos dias.
 - Conventional Commits com tipo em inglês e assunto em pt-BR; merge por rebase, então cada commit da branch precisa fazer sentido sozinho ([ADR 0003](adr/0003-licenca-idioma-e-merge.md)).
 - Rebase na `main` antes do PR se houver conflito; force push só com `--force-with-lease` na própria branch.
+- **Merge por fast-forward, não pelo botão do GitHub.** O "Rebase and merge" recria os commits na `main` sem a assinatura do autor, e eles aparecem como não verificados. Para manter as assinaturas, a pessoa faz o merge da própria máquina:
+  1. `git fetch origin` e, se a `main` andou, `git rebase origin/main` na branch (o rebase local assina de novo) e `git push --force-with-lease`;
+  2. espere o CI da branch ficar verde;
+  3. `git push origin <branch>:main`. É fast-forward, então o ruleset da `main` aceita; o GitHub marca o PR como merged sozinho, com os mesmos hashes e assinaturas.
+
+  Se o push para a `main` for recusado como não fast-forward, a `main` andou: volte ao passo 1. Nunca force push na `main`.
 
 ## Onde cada regra vive
 
