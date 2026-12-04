@@ -404,3 +404,24 @@ async fn gravada_antes_do_envio_e_valida_no_xsd() {
     let (nota, ()) = tokio::join!(emissao, conferir);
     assert_eq!(nota.unwrap().situacao, Situacao::Autorizada);
 }
+
+/// CA2: com o próximo número mudado de 10 para 15 (9 recusado), a próxima emissão usa o 15.
+#[tokio::test]
+async fn emissao_usa_o_numero_alterado() {
+    let c = cenario("emissao-ca2").await;
+    let n = |proximo_numero| nfe_db::numeracao::Numeracao {
+        serie: 1,
+        proximo_numero,
+    };
+    cadastros::alterar_numeracao(&c.estado, c.empresa, n(10)).await.unwrap();
+    assert!(cadastros::alterar_numeracao(&c.estado, c.empresa, n(9)).await.is_err());
+    cadastros::alterar_numeracao(&c.estado, c.empresa, n(15)).await.unwrap();
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    assert_eq!(r.numero, 15);
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.numero, 15);
+    assert!(nota.chave[25..34].ends_with("15"), "nNF na chave: {}", nota.chave);
+    assert!(sefaz.pedidos.borrow()[0].1.contains("<nNF>15</nNF>"));
+    assert_eq!(proximo(&c).await, 16);
+}
