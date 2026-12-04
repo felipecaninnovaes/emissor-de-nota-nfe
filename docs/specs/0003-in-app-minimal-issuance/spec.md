@@ -3,7 +3,7 @@
 - **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-03
-- **ADRs relacionados:** [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0006](../../adr/0006-duplicidade-539-e-denegacao.md), [0007](../../adr/0007-copy-db-vault-and-app-from-nfse.md), [0008](../../adr/0008-embedded-icp-brasil-roots.md)
+- **ADRs relacionados:** [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0006](../../adr/0006-duplicidade-539-e-denegacao.md), [0007](../../adr/0007-copy-db-vault-and-app-from-nfse.md), [0008](../../adr/0008-embedded-icp-brasil-roots.md), [0009](../../adr/0009-notes-in-db-and-app-idempotency.md)
 
 ## Contexto e problema
 A Fase 0 ([spec 0001](../0001-nfe-proof-of-concept/spec.md)) provou a emissão em homologação pela CLI `nfe-poc`, com os dados num arquivo de configuração. A [spec 0002](../0002-desktop-app-foundation/spec.md) entregou o app desktop com cofre, emitentes, certificados e status da SEFAZ, mas ainda sem emitir. Quem usa o app não consegue emitir nota nenhuma.
@@ -95,8 +95,10 @@ Cada critério vira pelo menos um teste. Os testes de emissão usam uma `Sefaz` 
 - [x] **XSD e `xmllint` no app:** XSD embutido no binário e `xmllint` no PATH (ver Restrições).
 - [x] **Falha de conexão antes do envio:** a nota fica "rejeitada" e reenviável; na dúvida sobre a classificação do erro, fica incerta (ver Casos de borda).
 - [ ] **Rejeitada abandonada:** se o usuário nunca reenviar uma rejeitada, o número fica sem uso e SP desativou a inutilização (998). Decidir na fatia de cancelamento e inutilização.
-- [ ] **Onde fica a orquestração da emissão:** a reconciliação está em `nfe-poc/src/emitir.rs` e o app não depende da CLI. Extrair para um crate comum ou copiar para o app é decisão do `/plan`.
+- [x] **Onde fica a orquestração da emissão:** copiada para o app, em `crates/app/src/emissao/`; a CLI não muda ([plan.md](plan.md)).
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-04 | R10: na 539, se a chave do `xMotivo` não é de nenhuma tentativa da própria nota (número usado fora do app), a consulta deixa a nota "rejeitada" sem reenvio, com o número consumido; a próxima emissão usa o número seguinte. Se a chave é de uma tentativa da nota, ela fica autorizada ou denegada com o XML dessa tentativa. ADR 0009 acrescentada. | Decisão do `/plan`: manter "incerta" travaria o emitente (R10); segue a ADR 0006 ([ADR 0009](../../adr/0009-notes-in-db-and-app-idempotency.md)). |
+| 2026-12-04 | Questão em aberto "onde fica a orquestração" resolvida: copiada para o app (`crates/app/src/emissao/`); a CLI não muda. | Decisão do `/plan` ([plan.md](plan.md)). |

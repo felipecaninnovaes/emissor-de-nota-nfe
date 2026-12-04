@@ -12,3 +12,4 @@ Decisões difíceis de reverter, com contexto e alternativas. Crie com `/adr`. M
 | [0006](0006-duplicidade-539-e-denegacao.md) | Duplicidade 539, retorno ilegível e denegação na emissão | aceito |
 | [0007](0007-copy-db-vault-and-app-from-nfse.md) | Banco, cofre e app desktop copiados do Emissor de NFS-e | aceito |
 | [0008](0008-embedded-icp-brasil-roots.md) | ACs raiz ICP-Brasil embutidas para validar o servidor da SEFAZ | aceito |
+| [0009](0009-notes-in-db-and-app-idempotency.md) | Notas no banco e idempotência da emissão no app | aceito |
