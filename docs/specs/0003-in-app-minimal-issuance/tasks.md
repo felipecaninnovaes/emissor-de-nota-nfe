@@ -65,7 +65,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R14
   - Teste: `app/tests/fluxo_emissao.rs` (CA21)
   - Verificar: `just test -p emissor-nfe fluxo`
-- [ ] **T14** — Documentação
+- [x] **T14** — Documentação
   - Requisitos: R15
   - Arquivos: `docs/roteiro-app-homologacao-sp.md`, `docs/architecture.md`, `CHANGELOG.md`
   - Verificar: `just check`. O CA20 o usuário executa e registra no roteiro.

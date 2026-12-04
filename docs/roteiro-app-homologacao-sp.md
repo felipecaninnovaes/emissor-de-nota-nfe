@@ -1,11 +1,12 @@
-# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002, R14 / CA14)
+# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20)
 
-Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`) e o app ainda não emite.
+Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003).
 
 ## Antes de começar
 1. **Pasta de dados limpa:** o app guarda tudo em `%APPDATA%\br.emissor-nfe.app`. Para testar a primeira abertura, a pasta não pode ter `emissor-nfe.db` nem `emissor-nfe.cofre` (renomeie a pasta se ela existir).
 2. **Dados da empresa de teste:** CNPJ, IE de SP, CRT, endereço com CEP e código IBGE do município. A consulta de CNPJ e de CEP no app preenche boa parte.
 3. **Certificado:** o `.pfx` A1 da empresa e a senha dele.
+4. **Para a emissão (passos 11–22):** o `xmllint` no PATH (`xmllint --version` responde no PowerShell); o último número de NF-e já usado pela empresa na série 1 da homologação, inclusive pela CLI `nfe-poc` (o app não sabe dele); um destinatário de teste (CPF ou CNPJ válido, endereço em SP) e um produto (NCM de 8 dígitos).
 
 Abra o app em modo de desenvolvimento (a primeira compilação demora alguns minutos):
 ```powershell
@@ -26,8 +27,23 @@ just app
 | 8 | **Bloquear** | Volta à tela da senha mestra |
 | 9 | Informe uma senha mestra errada | "senha mestra incorreta"; os arquivos da pasta de dados continuam lá |
 | 10 | Informe a senha certa | A lista volta com o emitente e o certificado do passo 6 |
+| 11 | Escolha o emitente no topo → **Emitir** | "Emissão indisponível", com a falta do responsável técnico, de destinatário e de produto |
+| 12 | **Responsável técnico** → CNPJ, contato, e-mail e telefone (CSRT só se a empresa tiver um) → Salvar | "Responsável técnico salvo." O campo do CSRT nunca mostra o código guardado |
+| 13 | **Emitentes** → Abrir → **Série e numeração**: série 1 e, no próximo número, o último usado na homologação + 1 → Salvar numeração | "Numeração salva." Um número menor que o atual é recusado |
+| 14 | **Destinatários** → Novo destinatário → CPF ou CNPJ, nome, indIEDest (9 para pessoa física), endereço (**Buscar** no CEP) → Salvar | O destinatário aparece na lista. CPF com dígito errado ou IE com indIEDest 9 é recusado com a mensagem do campo |
+| 15 | **Produtos** → Novo produto → código, descrição, NCM, unidade, preço → Salvar | O produto aparece na lista com o preço |
+| 16 | **Emitir** → destinatário, produto, quantidade 1 (o preço vem do produto), natureza "Venda de mercadoria", forma de pagamento → **Revisar** | A revisão mostra série, número (o do passo 13), destinatário, item, total e tributos |
+| 17 | **Voltar e corrigir** | Nada é gravado: **Notas** continua vazia e o próximo número do emitente não muda |
+| 18 | **Revisar** → **Confirmar e emitir** (um clique) | O botão trava durante o envio; a nota abre "Autorizada", com chave de 44 dígitos e protocolo |
+| 19 | **Notas** | A nota aparece com série, número, destinatário, valor e "Autorizada"; o próximo número do emitente subiu 1 |
+| 20 | Abra a nota → **Exportar XML e DANFE…** → escolha uma pasta vazia | Na pasta: `<chave>-procNFe.xml` e `<chave>-danfe.pdf` |
+| 21 | Exporte de novo para a mesma pasta | Aviso "já existe na pasta… nada foi sobrescrito"; os arquivos continuam como estavam |
+| 22 | Abra o PDF | DANFE com a chave, o código de barras e o protocolo; destinatário com o nome de homologação exigido pela SEFAZ |
 
 Regras durante o roteiro:
+- Emita uma nota por vez e só repita depois de ver o resultado. Se a nota ficar em "Situação incerta" (falha de rede depois do envio, cStat 204 ou 539), não emita outra: abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho.
+- Rejeitada com 539 que vira "rejeitada sem reenvio": o número já tinha sido usado fora do app (passo 13 com um número baixo demais). A próxima emissão segue com o número seguinte.
+- Rejeitada (cStat 2xx ou 6xx): anote o `cStat` e o `xMotivo` do detalhe da nota; **Corrigir e reenviar** usa a mesma série e o mesmo número.
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora, e o app mostra essa orientação.
 - Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem e a AC que emitiu o certificado do servidor. O app já soma ao Windows as ACs raiz ICP-Brasil v5, v10 e v11 ([ADR 0008](adr/0008-embedded-icp-brasil-roots.md)); se faltar uma intermediária, ela entra em `crates/app/raizes/` por PR.
 
@@ -38,3 +54,4 @@ Preencha depois de executar.
 | Data | Versão (commit) | Passos | Resultado | Observações |
 |---|---|---|---|---|
 | 2026-12-02 | `ce35d59` | 1–10 | Todos os passos com o resultado esperado, incluindo cStat 107 no status (relatado pelo usuário) | — |
+| | | 11–22 | | |
