@@ -101,6 +101,8 @@ fn main() {
             comandos::confirmar_emissao,
             comandos::listar_notas,
             comandos::detalhe_nota,
+            comandos::reenviar_nota,
+            comandos::consultar_nota,
             comandos::responsavel_tecnico,
             comandos::salvar_responsavel_tecnico,
             comandos::numeracao,

@@ -86,6 +86,14 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
         }
     }
     banco.auditar("cofre_aberto", None, None).await.map_err(texto)?;
+    // O app fechou no meio de um envio: a nota fica incerta até o "Consultar na SEFAZ" (ADR 0009).
+    let interrompidas = banco.marcar_envios_interrompidos().await.map_err(texto)?;
+    if interrompidas > 0 {
+        tracing::warn!(
+            interrompidas,
+            "notas em envio quando o app fechou ficaram em situação incerta"
+        );
+    }
     let anterior = estado.trocar_sessao(Some(Sessao {
         banco,
         cofre: Arc::new(cofre),

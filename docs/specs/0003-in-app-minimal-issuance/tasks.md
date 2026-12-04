@@ -46,7 +46,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/src/emissao/`, `crates/app/src/estado.rs`, `crates/app/src/servicos/{notas,status}.rs`, `crates/app/tests/comum/mod.rs`
   - Teste: `app/tests/emissao.rs` (CA1, CA8–CA14, CA17, CA19); `emissao::desfecho::tests`
   - Verificar: `just test -p emissor-nfe emissao`, `just test-xml`
-- [ ] **T10** — App: reenviar, consultar na SEFAZ e reconciliação na abertura do cofre
+- [x] **T10** — App: reenviar, consultar na SEFAZ e reconciliação na abertura do cofre
   - Requisitos: R9, R10, R14
   - Arquivos: `crates/app/src/servicos/{notas,cofre}.rs`
   - Teste: `app/tests/reconciliacao.rs` (CA15, CA16 com falha, 204, 539 própria e externa; `enviando_vira_incerta_na_abertura`)

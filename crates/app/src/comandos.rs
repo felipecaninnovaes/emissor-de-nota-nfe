@@ -279,3 +279,36 @@ pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64) -> R<Vec<N
 pub async fn detalhe_nota(estado: State<'_, Estado>, nota_id: i64) -> R<DetalheNota> {
     notas::detalhe(&estado, nota_id).await
 }
+
+/// Reenvia a nota rejeitada com o formulário corrigido, com a mesma série e o mesmo número.
+#[tauri::command]
+pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formulario: FormularioEmissao) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador()?;
+        notas::reenviar(
+            &app.state::<Estado>(),
+            empresa_id,
+            nota_id,
+            formulario,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// "Consultar na SEFAZ" da nota incerta.
+#[tauri::command]
+pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador()?;
+        notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
+            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+        })
+        .await
+    })
+    .await
+    .map_err(texto)?
+}

@@ -1,0 +1,328 @@
+//! Reenvio da rejeitada, "Consultar na SEFAZ" da incerta e reconciliação na abertura do cofre
+//! (spec 0003, R8 a R10; CA15 e CA16; ADR 0009).
+
+mod comum;
+
+use comum::*;
+use emissor_nfe::emissao::montagem::FormularioEmissao;
+use emissor_nfe::servicos::{cofre, notas};
+use nfe_db::notas::{DadosTentativa, Nota, Situacao, TipoXml};
+use nfe_sefaz::{ErroSefaz, Servico};
+use nfe_xml::retornos::exemplos::*;
+
+/// Chave válida que não é de nenhuma tentativa (o número foi usado fora do app).
+const ALHEIA: &str = "35261211222333000181550010000001231876543214";
+
+fn formulario(c: &Cenario) -> FormularioEmissao {
+    FormularioEmissao {
+        destinatario_id: c.destinatario,
+        produto_id: c.produto,
+        quantidade: "2".into(),
+        preco_unitario: "50,00".into(),
+        natureza_operacao: "Venda de mercadoria".into(),
+        forma_pagamento: "17".into(),
+        consumidor_final: true,
+    }
+}
+
+fn autorizado(chave: &str) -> String {
+    prot_nfe(chave, "100", "Autorizado o uso da NF-e", Some("135260000000009"))
+}
+
+fn duplicidade_539(chave: &str) -> String {
+    ret_envi_rejeicao(
+        "539",
+        &format!("Rejeicao: Duplicidade de NF-e, com diferenca na Chave de Acesso [chNFe:{chave}]"),
+    )
+}
+
+async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
+    let n = notas::disponibilidade(&c.estado, c.empresa)
+        .await
+        .unwrap()
+        .numeracao
+        .proximo_numero;
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap()
+}
+
+async fn consultar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (Nota, SefazSimulada) {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    let nota = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    (nota, sefaz)
+}
+
+async fn reenviar(
+    c: &Cenario,
+    nota: &Nota,
+    f: FormularioEmissao,
+    resposta: Result<String, ErroSefaz>,
+) -> Result<Nota, String> {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    notas::reenviar(&c.estado, c.empresa, nota.id, f, &ValidadorAceita, |_| Ok(&sefaz)).await
+}
+
+/// CA15: a rejeitada corrigida e reenviada usa a mesma série e o mesmo número com outra chave, e o
+/// histórico mostra as duas tentativas.
+#[tokio::test]
+async fn reenvio_usa_o_mesmo_numero() {
+    let c = cenario("reconc-ca15").await;
+    let rejeitada = emitir(&c, Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))).await;
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+
+    let mut corrigido = formulario(&c);
+    corrigido.quantidade = "3".into();
+    let nota = reenviar(
+        &c,
+        &rejeitada,
+        corrigido.clone(),
+        Ok(ret_envi_protocolo(&autorizado("{CHAVE}"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.id, rejeitada.id);
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!((nota.serie, nota.numero), (rejeitada.serie, rejeitada.numero));
+    assert_ne!(nota.chave, rejeitada.chave);
+    assert_eq!(nota.valor_total_centavos, 15_000);
+
+    let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert_eq!(detalhe.tentativas.len(), 2);
+    assert_eq!(detalhe.tentativas[0].chave, rejeitada.chave);
+    assert_eq!(detalhe.tentativas[0].c_stat, Some(629));
+    assert_eq!(detalhe.tentativas[1].chave, nota.chave);
+    assert_eq!(detalhe.formulario, Some(corrigido));
+    // O reenvio não consome outro número.
+    assert_eq!(
+        notas::disponibilidade(&c.estado, c.empresa)
+            .await
+            .unwrap()
+            .numeracao
+            .proximo_numero,
+        2
+    );
+}
+
+/// Só a rejeitada reenviável aceita reenvio, e só pelo próprio emitente.
+#[tokio::test]
+async fn reenvio_recusado_fora_da_rejeitada() {
+    let c = cenario("reconc-reenvio-recusado").await;
+    let autorizada = emitir(&c, Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))).await;
+    let erro = reenviar(&c, &autorizada, formulario(&c), Ok(String::new()))
+        .await
+        .unwrap_err();
+    assert!(erro.contains("só a nota rejeitada"), "{erro}");
+
+    let vazia = SefazSimulada::default();
+    let outra_empresa = notas::reenviar(
+        &c.estado,
+        c.empresa + 1,
+        autorizada.id,
+        formulario(&c),
+        &ValidadorAceita,
+        |_| Ok(&vazia),
+    )
+    .await
+    .unwrap_err();
+    assert!(outra_empresa.contains("não é do emitente"), "{outra_empresa}");
+}
+
+/// CA16: falha depois do envio e 204 ficam incertas; a consulta pela chave devolve 100 e a nota
+/// fica autorizada, com o procNFe sobre a NF-e guardada. Nada é reenviado.
+#[tokio::test]
+async fn incerta_consultada_vira_autorizada() {
+    for (nome, resposta) in [
+        ("falha", Err(ErroSefaz::Incerto("timeout".into()))),
+        ("204", Ok(ret_envi_rejeicao("204", "Rejeicao: Duplicidade de NF-e"))),
+    ] {
+        let c = cenario(&format!("reconc-ca16-{nome}")).await;
+        let incerta = emitir(&c, resposta).await;
+        assert_eq!(incerta.situacao, Situacao::Incerta);
+        let prot = autorizado(&incerta.chave);
+        let (nota, sefaz) = consultar(
+            &c,
+            &incerta,
+            Ok(ret_cons_sit(&incerta.chave, "100", "Autorizado o uso da NF-e", &prot)),
+        )
+        .await;
+        assert_eq!(sefaz.servicos(), [Servico::ConsultaProtocolo], "{nome}: só a consulta");
+        assert!(sefaz.pedidos.borrow()[0].1.contains(&incerta.chave));
+        assert_eq!(nota.situacao, Situacao::Autorizada, "{nome}");
+        assert_eq!(nota.protocolo.as_deref(), Some("135260000000009"));
+        let banco = c.estado.sessao().unwrap().banco;
+        assert!(
+            banco
+                .xml_da_nota(nota.id, &nota.chave, TipoXml::ProcNfe)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            banco
+                .xml_da_nota(nota.id, &nota.chave, TipoXml::ConsultaRet)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        // Resolvida a incerta, a emissão volta a ficar disponível.
+        assert!(notas::disponibilidade(&c.estado, c.empresa).await.unwrap().disponivel);
+    }
+}
+
+/// CA16 (539): a chave do `xMotivo` é a de uma tentativa anterior da própria nota; a consulta por
+/// ela devolve 100 e a nota fica autorizada com a NF-e daquela tentativa.
+#[tokio::test]
+async fn duplicidade_539_de_tentativa_propria() {
+    let c = cenario("reconc-539-propria").await;
+    let primeira = emitir(&c, Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML"))).await;
+    let incerta = reenviar(&c, &primeira, formulario(&c), Ok(duplicidade_539(&primeira.chave)))
+        .await
+        .unwrap();
+    assert_eq!(incerta.situacao, Situacao::Incerta);
+    assert_ne!(incerta.chave, primeira.chave);
+
+    let prot = autorizado(&primeira.chave);
+    let (nota, sefaz) = consultar(
+        &c,
+        &incerta,
+        Ok(ret_cons_sit(&primeira.chave, "100", "Autorizado o uso da NF-e", &prot)),
+    )
+    .await;
+    assert!(
+        sefaz.pedidos.borrow()[0].1.contains(&primeira.chave),
+        "consulta pela chave do xMotivo"
+    );
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(nota.chave, primeira.chave);
+    let banco = c.estado.sessao().unwrap().banco;
+    let nfe = banco
+        .xml_da_nota(nota.id, &primeira.chave, TipoXml::Nfe)
+        .await
+        .unwrap()
+        .unwrap();
+    let proc = banco
+        .xml_da_nota(nota.id, &primeira.chave, TipoXml::ProcNfe)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(proc.contains(&nfe[nfe.find("<NFe").unwrap()..]));
+}
+
+/// 539 com chave alheia: o número foi usado fora do app. A nota fica rejeitada sem reenvio e a
+/// próxima emissão usa o número seguinte. Uma consulta sem resposta antes não perde a chave.
+#[tokio::test]
+async fn duplicidade_539_de_chave_alheia() {
+    let c = cenario("reconc-539-alheia").await;
+    let incerta = emitir(&c, Ok(duplicidade_539(ALHEIA))).await;
+    assert_eq!(incerta.situacao, Situacao::Incerta);
+
+    let (ainda, sefaz) = consultar(&c, &incerta, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    assert_eq!(ainda.situacao, Situacao::Incerta);
+    assert!(sefaz.pedidos.borrow()[0].1.contains(ALHEIA));
+
+    let prot = autorizado(ALHEIA);
+    let (nota, sefaz) = consultar(
+        &c,
+        &ainda,
+        Ok(ret_cons_sit(ALHEIA, "100", "Autorizado o uso da NF-e", &prot)),
+    )
+    .await;
+    assert!(sefaz.pedidos.borrow()[0].1.contains(ALHEIA));
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    assert!(!nota.reenviavel);
+    assert_eq!(nota.c_stat, Some(539));
+    assert!(!notas::detalhe(&c.estado, nota.id).await.unwrap().pode_reenviar);
+
+    let d = notas::disponibilidade(&c.estado, c.empresa).await.unwrap();
+    assert!(d.disponivel, "{:?}", d.motivos);
+    assert_eq!(d.numeracao.proximo_numero, 2);
+}
+
+/// 217 (não consta): depois de uma falha, nada foi autorizado e a nota pode ser reenviada; depois
+/// de uma 539, o número conta como usado.
+#[tokio::test]
+async fn nao_consta() {
+    let c = cenario("reconc-217").await;
+    let incerta = emitir(&c, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    let (nota, _) = consultar(
+        &c,
+        &incerta,
+        Ok(ret_cons_sit(
+            &incerta.chave,
+            "217",
+            "Rejeicao: NF-e nao consta na base de dados da SEFAZ",
+            "",
+        )),
+    )
+    .await;
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    assert!(nota.reenviavel);
+
+    let c = cenario("reconc-217-539").await;
+    let incerta = emitir(&c, Ok(duplicidade_539(ALHEIA))).await;
+    let (nota, _) = consultar(
+        &c,
+        &incerta,
+        Ok(ret_cons_sit(
+            ALHEIA,
+            "217",
+            "Rejeicao: NF-e nao consta na base de dados da SEFAZ",
+            "",
+        )),
+    )
+    .await;
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    assert!(!nota.reenviavel);
+}
+
+/// Só a incerta é consultada.
+#[tokio::test]
+async fn consulta_so_da_incerta() {
+    let c = cenario("reconc-consulta-recusada").await;
+    let autorizada = emitir(&c, Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))).await;
+    let sefaz = SefazSimulada::default();
+    let erro = notas::consultar(&c.estado, c.empresa, autorizada.id, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap_err();
+    assert!(erro.contains("situação incerta"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+}
+
+/// O app fechou durante o envio: na próxima abertura do cofre, a nota em `enviando` fica incerta.
+#[tokio::test]
+async fn enviando_vira_incerta_na_abertura() {
+    let c = cenario("reconc-abertura").await;
+    let banco = c.estado.sessao().unwrap().banco;
+    let (nota_id, _) = banco
+        .reservar_numero(
+            c.empresa,
+            1,
+            1,
+            &DadosTentativa {
+                chave: "35261211222333000181550010000000011000000010",
+                nfe_assinada: "<NFe/>",
+                destinatario_nome: "Maria",
+                valor_total_centavos: 100,
+                emitida_em: "2026-12-04T10:00:00-03:00",
+                formulario: "{}",
+            },
+        )
+        .await
+        .unwrap();
+    drop(banco);
+    assert_eq!(
+        notas::detalhe(&c.estado, nota_id).await.unwrap().nota.situacao,
+        Situacao::Enviando
+    );
+
+    cofre::bloquear(&c.estado).await.unwrap();
+    cofre::abrir(&c.estado, SENHA.into()).await.unwrap();
+    let detalhe = notas::detalhe(&c.estado, nota_id).await.unwrap();
+    assert_eq!(detalhe.nota.situacao, Situacao::Incerta);
+    assert!(detalhe.pode_consultar);
+    assert!(!notas::disponibilidade(&c.estado, c.empresa).await.unwrap().disponivel);
+}

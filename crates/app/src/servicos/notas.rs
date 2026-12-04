@@ -320,6 +320,146 @@ where
     enviar_e_registrar(banco, &sefaz, validador, nota_id, tentativa_id, &assinada).await
 }
 
+/// A nota de `nota_id`, conferindo que é do emitente (o id vem da tela).
+async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Nota> {
+    let nota = banco.nota(nota_id).await.map_err(texto)?;
+    if nota.empresa_id != empresa_id {
+        return Err("esta nota não é do emitente escolhido".into());
+    }
+    Ok(nota)
+}
+
+/// Reenvia a nota rejeitada (R9) com o formulário corrigido: mesma série e mesmo número, chave
+/// nova (outro cNF e, se mudou, outro conteúdo). Só a rejeitada reenviável.
+pub async fn reenviar<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    formulario: FormularioEmissao,
+    validador: &V,
+    cliente: F,
+) -> R<Nota>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1) -> R<S>,
+    V: ValidadorXsd,
+{
+    let sessao = estado.sessao()?;
+    let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
+    let banco = &sessao.banco;
+    let nota = nota_do_emitente(banco, empresa_id, nota_id).await?;
+    if nota.situacao != Situacao::Rejeitada || !nota.reenviavel {
+        return Err("só a nota rejeitada que pode ser reenviada aceita o reenvio".into());
+    }
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, Utc::now()).await?;
+    if !motivos.is_empty() {
+        return Err(motivos.join("; "));
+    }
+    let numero = NumeroNf::new(u64::from(nota.numero)).map_err(texto)?;
+    let emissao = agora_local();
+    let anteriores: Vec<String> = banco
+        .tentativas(nota_id)
+        .await
+        .map_err(texto)?
+        .into_iter()
+        .map(|t| t.chave)
+        .collect();
+    let certificado = certificado(&sessao, empresa_id).await?;
+    // Outro cNF a cada tentativa; a chave nunca repete a de uma tentativa anterior.
+    let assinada = loop {
+        let montada = montar(
+            banco,
+            empresa_id,
+            &formulario,
+            nota.serie,
+            nota.numero,
+            gerar_cnf(numero),
+            emissao,
+        )
+        .await?;
+        let assinada = assinar(montada, &certificado, validador)?;
+        if !anteriores.contains(&assinada.chave.as_str().to_owned()) {
+            break assinada;
+        }
+    };
+    let sefaz = cliente(&certificado)?;
+    let json = serde_json::to_string(&formulario).map_err(texto)?;
+    let emitida_em = emissao.to_rfc3339();
+    let tentativa_id = banco
+        .nova_tentativa(nota_id, &dados_tentativa(&assinada, &json, &emitida_em))
+        .await
+        .map_err(texto)?;
+    enviar_e_registrar(banco, &sefaz, validador, nota_id, tentativa_id, &assinada).await
+}
+
+/// "Consultar na SEFAZ" da nota incerta (R10): consulta pela chave da última tentativa ou, se o
+/// envio voltou com 539, pela chave do `xMotivo`. Nunca reenvia.
+pub async fn consultar<S, F, V>(estado: &Estado, empresa_id: i64, nota_id: i64, validador: &V, cliente: F) -> R<Nota>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1) -> R<S>,
+    V: ValidadorXsd,
+{
+    let sessao = estado.sessao()?;
+    let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
+    let banco = &sessao.banco;
+    let nota = nota_do_emitente(banco, empresa_id, nota_id).await?;
+    if nota.situacao != Situacao::Incerta {
+        return Err("só a nota em situação incerta é consultada na SEFAZ".into());
+    }
+    let registradas = banco.tentativas(nota_id).await.map_err(texto)?;
+    let ultima = registradas
+        .iter()
+        .find(|t| t.chave == nota.chave)
+        .ok_or("a nota não tem a tentativa da sua chave")?;
+    let mut tentativas = Vec::with_capacity(registradas.len());
+    for t in &registradas {
+        if let Some(nfe) = banco
+            .xml_da_nota(nota_id, &t.chave, TipoXml::Nfe)
+            .await
+            .map_err(texto)?
+        {
+            tentativas.push((t.chave.clone(), nfe));
+        }
+    }
+    // O retorno do envio fica guardado: a 539 e a chave do `xMotivo` não se perdem quando uma
+    // consulta anterior deixou a nota ainda incerta.
+    let retorno_do_envio = banco
+        .xml_da_nota(nota_id, &nota.chave, TipoXml::AutorizacaoRet)
+        .await
+        .map_err(texto)?
+        .and_then(|xml| nfe_xml::ler_autorizacao(&xml).ok())
+        .filter(|r| r.protocolo.is_none() && r.situacao.c_stat == 539);
+    let origem_539 = retorno_do_envio.is_some();
+    let alvo = match retorno_do_envio.and_then(|r| desfecho::chave_no_motivo(&r.situacao.x_motivo)) {
+        Some(chave) => chave,
+        None => ChaveAcesso::parse(&nota.chave).map_err(texto)?,
+    };
+    let pedido = nfe_xml::pedido_consulta_protocolo(&alvo);
+    validador
+        .validar(&pedido, Esquema::ConsSitNFe)
+        .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;
+    let certificado = certificado(&sessao, empresa_id).await?;
+    let sefaz = cliente(&certificado)?;
+    let retorno = sefaz.enviar(Servico::ConsultaProtocolo, &pedido).await;
+    let desfecho = desfecho::apos_consulta(alvo.as_str(), &tentativas, origem_539, &retorno);
+    let retornos: Vec<(TipoXml, &str)> = match &retorno {
+        Ok(xml) => vec![(TipoXml::ConsultaRet, xml.as_str())],
+        Err(_) => Vec::new(),
+    };
+    let nota = banco
+        .registrar_desfecho(nota_id, ultima.id, &retornos, &desfecho, "nfe_consultada")
+        .await
+        .map_err(texto)?;
+    tracing::info!(
+        nota_id,
+        situacao = nota.situacao.texto(),
+        c_stat = nota.c_stat,
+        "NF-e consultada"
+    );
+    Ok(nota)
+}
+
 pub async fn listar(estado: &Estado, empresa_id: i64) -> R<Vec<Nota>> {
     estado.sessao()?.banco.notas(empresa_id).await.map_err(texto)
 }
