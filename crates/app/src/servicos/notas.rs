@@ -393,7 +393,7 @@ where
 }
 
 /// "Consultar na SEFAZ" da nota incerta (R10): consulta pela chave da última tentativa ou, se o
-/// envio voltou com 539, pela chave do `xMotivo`. Nunca reenvia.
+/// envio voltou com 539 (no lote, no `protNFe` ou no recibo), pela chave do `xMotivo`. Nunca reenvia.
 pub async fn consultar<S, F, V>(estado: &Estado, empresa_id: i64, nota_id: i64, validador: &V, cliente: F) -> R<Nota>
 where
     S: Sefaz,
@@ -422,19 +422,17 @@ where
             tentativas.push((t.chave.clone(), nfe));
         }
     }
-    // O retorno do envio fica guardado: a 539 e a chave do `xMotivo` não se perdem quando uma
+    // Os retornos do envio ficam guardados: a 539 e a chave do `xMotivo` não se perdem quando uma
     // consulta anterior deixou a nota ainda incerta.
-    let retorno_do_envio = banco
-        .xml_da_nota(nota_id, &nota.chave, TipoXml::AutorizacaoRet)
-        .await
-        .map_err(texto)?
-        .and_then(|xml| nfe_xml::ler_autorizacao(&xml).ok())
-        .filter(|r| r.protocolo.is_none() && r.situacao.c_stat == 539);
-    let origem_539 = retorno_do_envio.is_some();
-    let alvo = match retorno_do_envio.and_then(|r| desfecho::chave_no_motivo(&r.situacao.x_motivo)) {
+    let motivo_539 = motivo_da_539(banco, nota_id, &nota.chave).await?;
+    let origem_539 = motivo_539.is_some();
+    let alvo = match motivo_539.as_deref().and_then(desfecho::chave_no_motivo) {
         Some(chave) => chave,
         None => ChaveAcesso::parse(&nota.chave).map_err(texto)?,
     };
+    // O resultado vai para a tentativa consultada, se é desta nota: o histórico mostra o 100 na
+    // tentativa autorizada, e a 539 fica na que voltou duplicada.
+    let consultada = registradas.iter().find(|t| t.chave == alvo.as_str()).unwrap_or(ultima);
     let pedido = nfe_xml::pedido_consulta_protocolo(&alvo);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
@@ -448,7 +446,7 @@ where
         Err(_) => Vec::new(),
     };
     let nota = banco
-        .registrar_desfecho(nota_id, ultima.id, &retornos, &desfecho, "nfe_consultada")
+        .registrar_desfecho(nota_id, consultada.id, &retornos, &desfecho, "nfe_consultada")
         .await
         .map_err(texto)?;
     tracing::info!(
@@ -458,6 +456,33 @@ where
         "NF-e consultada"
     );
     Ok(nota)
+}
+
+/// `xMotivo` da 539 que a tentativa de `chave` recebeu, em qualquer formato: no lote do
+/// `retEnviNFe`, no `protNFe` do `retEnviNFe` (envio síncrono) ou no `protNFe` da consulta do recibo.
+async fn motivo_da_539(banco: &Banco, nota_id: i64, chave: &str) -> R<Option<String>> {
+    let guardado = |tipo| banco.xml_da_nota(nota_id, chave, tipo);
+    if let Some(r) = guardado(TipoXml::AutorizacaoRet)
+        .await
+        .map_err(texto)?
+        .and_then(|xml| nfe_xml::ler_autorizacao(&xml).ok())
+    {
+        match &r.protocolo {
+            Some(p) if p.chave == chave && p.situacao.c_stat == 539 => return Ok(Some(p.situacao.x_motivo.clone())),
+            None if r.situacao.c_stat == 539 => return Ok(Some(r.situacao.x_motivo)),
+            _ => {}
+        }
+    }
+    Ok(guardado(TipoXml::ReciboRet)
+        .await
+        .map_err(texto)?
+        .and_then(|xml| nfe_xml::ler_consulta_recibo(&xml).ok())
+        .and_then(|r| {
+            r.protocolos
+                .into_iter()
+                .find(|p| p.chave == chave && p.situacao.c_stat == 539)
+        })
+        .map(|p| p.situacao.x_motivo))
 }
 
 pub async fn listar(estado: &Estado, empresa_id: i64) -> R<Vec<Nota>> {

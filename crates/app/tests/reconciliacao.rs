@@ -326,3 +326,102 @@ async fn enviando_vira_incerta_na_abertura() {
     assert!(detalhe.pode_consultar);
     assert!(!notas::disponibilidade(&c.estado, c.empresa).await.unwrap().disponivel);
 }
+
+/// A 539 chega de três jeitos: no lote (`retEnviNFe` sem `protNFe`), dentro do `protNFe` (o normal
+/// no envio síncrono, com cStat 104 no lote) e no `protNFe` da consulta do recibo.
+fn formatos_539(chave: &str) -> Vec<(&'static str, Vec<Result<String, ErroSefaz>>)> {
+    let motivo = format!("Rejeicao: Duplicidade de NF-e, com diferenca na Chave de Acesso [chNFe:{chave}]");
+    vec![
+        ("lote", vec![Ok(duplicidade_539(chave))]),
+        (
+            "protNFe",
+            vec![Ok(ret_envi_protocolo(&prot_nfe("{CHAVE}", "539", &motivo, None)))],
+        ),
+        (
+            "recibo",
+            vec![
+                Ok(ret_envi_recibo("351000000000001")),
+                Ok(ret_cons_reci(&prot_nfe("{CHAVE}", "539", &motivo, None))),
+            ],
+        ),
+    ]
+}
+
+async fn emitir_com(c: &Cenario, respostas: Vec<Result<String, ErroSefaz>>) -> Nota {
+    let n = notas::disponibilidade(&c.estado, c.empresa)
+        .await
+        .unwrap()
+        .numeracao
+        .proximo_numero;
+    let sefaz = SefazSimulada::com(respostas);
+    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap()
+}
+
+/// R10 em todos os formatos da 539: a chave do `xMotivo` é de uma tentativa anterior; a consulta vai
+/// por ela, a nota fica autorizada e o histórico mostra o 100 na tentativa autorizada e a 539 na
+/// que voltou duplicada.
+#[tokio::test]
+async fn duplicidade_539_propria_em_todos_os_formatos() {
+    for (formato, respostas) in formatos_539("{PRIMEIRA}") {
+        let c = cenario(&format!("reconc-539-propria-{formato}")).await;
+        let primeira = emitir(&c, Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML"))).await;
+        let respostas = respostas
+            .into_iter()
+            .map(|r| r.map(|x| x.replace("{PRIMEIRA}", &primeira.chave)))
+            .collect();
+        let sefaz = SefazSimulada::com(respostas);
+        let incerta = notas::reenviar(
+            &c.estado,
+            c.empresa,
+            primeira.id,
+            formulario(&c),
+            &ValidadorAceita,
+            |_| Ok(&sefaz),
+        )
+        .await
+        .unwrap();
+        assert_eq!(incerta.situacao, Situacao::Incerta, "{formato}");
+
+        let prot = autorizado(&primeira.chave);
+        let (nota, sefaz) = consultar(
+            &c,
+            &incerta,
+            Ok(ret_cons_sit(&primeira.chave, "100", "Autorizado o uso da NF-e", &prot)),
+        )
+        .await;
+        assert!(
+            sefaz.pedidos.borrow()[0].1.contains(&primeira.chave),
+            "{formato}: consulta pela chave do xMotivo"
+        );
+        assert_eq!(nota.situacao, Situacao::Autorizada, "{formato}");
+        assert_eq!(nota.chave, primeira.chave, "{formato}");
+
+        let t = notas::detalhe(&c.estado, nota.id).await.unwrap().tentativas;
+        assert_eq!(t[0].chave, primeira.chave);
+        assert_eq!(t[0].c_stat, Some(100), "{formato}: o 100 fica na tentativa autorizada");
+        assert_eq!(t[1].c_stat, Some(539), "{formato}: a duplicada mantém a 539");
+    }
+}
+
+/// R10 em todos os formatos da 539 com chave alheia: rejeitada sem reenvio, número consumido.
+#[tokio::test]
+async fn duplicidade_539_alheia_em_todos_os_formatos() {
+    for (formato, respostas) in formatos_539(ALHEIA) {
+        let c = cenario(&format!("reconc-539-alheia-{formato}")).await;
+        let incerta = emitir_com(&c, respostas).await;
+        assert_eq!(incerta.situacao, Situacao::Incerta, "{formato}");
+        let prot = autorizado(ALHEIA);
+        let (nota, sefaz) = consultar(
+            &c,
+            &incerta,
+            Ok(ret_cons_sit(ALHEIA, "100", "Autorizado o uso da NF-e", &prot)),
+        )
+        .await;
+        assert!(sefaz.pedidos.borrow()[0].1.contains(ALHEIA), "{formato}");
+        assert_eq!(nota.situacao, Situacao::Rejeitada, "{formato}");
+        assert!(!nota.reenviavel, "{formato}");
+        assert_eq!(nota.c_stat, Some(539), "{formato}");
+    }
+}
