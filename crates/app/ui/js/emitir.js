@@ -166,7 +166,7 @@ form.addEventListener("submit", async (ev) => {
 });
 
 const caixa = (legenda, valor, colunas = 3, classe = "") =>
-  `<div class="caixa ${classe}" style="grid-column: span ${colunas}"><span class="legenda">${esc(legenda)}</span><span class="valor">${valor}</span></div>`;
+  `<div class="caixa c${colunas} ${classe}"><span class="legenda">${esc(legenda)}</span><span class="valor">${valor}</span></div>`;
 
 function mostrarRevisao(r) {
   const serie = reenvio ? reenvio.serie : r.serie;

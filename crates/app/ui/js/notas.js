@@ -93,7 +93,7 @@ function renderizar() {
   $("#nota-dados").innerHTML = `<div class="quadro">${linhas
     .map(
       ([l, v]) =>
-        `<div class="caixa" style="grid-column: span 12"><span class="legenda">${esc(l)}</span><span class="valor">${v}</span></div>`,
+        `<div class="caixa c12"><span class="legenda">${esc(l)}</span><span class="valor">${v}</span></div>`,
     )
     .join("")}</div>`;
   $("#nota-tentativas").innerHTML = atual.tentativas
