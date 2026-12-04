@@ -1339,6 +1339,7 @@ dependencies = [
  "nfe-cert",
  "nfe-core",
  "nfe-db",
+ "nfe-pdf",
  "nfe-sefaz",
  "nfe-xml",
  "reqwest",

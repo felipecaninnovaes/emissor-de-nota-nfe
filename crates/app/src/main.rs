@@ -103,6 +103,7 @@ fn main() {
             comandos::detalhe_nota,
             comandos::reenviar_nota,
             comandos::consultar_nota,
+            comandos::exportar_nota,
             comandos::responsavel_tecnico,
             comandos::salvar_responsavel_tecnico,
             comandos::numeracao,

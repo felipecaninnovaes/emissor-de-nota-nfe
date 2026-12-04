@@ -9,6 +9,7 @@ use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
+use emissor_nfe::servicos::exportar::{self, Exportacao};
 use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
@@ -311,4 +312,27 @@ pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<
     })
     .await
     .map_err(texto)?
+}
+
+/// Exporta a nota: o usuário escolhe a pasta no seletor do sistema e o caminho fica no lado Rust.
+/// `None` se cancelar.
+#[tauri::command]
+pub async fn exportar_nota(
+    app: AppHandle,
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    nota_id: i64,
+) -> R<Option<Exportacao>> {
+    let (envio, recebimento) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Escolher a pasta para exportar a NF-e")
+        .pick_folder(move |pasta| {
+            let _ = envio.send(pasta);
+        });
+    let Some(pasta) = recebimento.await.map_err(texto)? else {
+        return Ok(None);
+    };
+    let pasta = pasta.into_path().map_err(texto)?;
+    exportar::exportar(&estado, empresa_id, nota_id, &pasta).await.map(Some)
 }

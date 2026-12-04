@@ -51,7 +51,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/src/servicos/{notas,cofre}.rs`
   - Teste: `app/tests/reconciliacao.rs` (CA15, CA16 com falha, 204, 539 própria e externa; `enviando_vira_incerta_na_abertura`)
   - Verificar: `just test -p emissor-nfe reconciliacao`
-- [ ] **T11** — App: exportar com `pick_folder` e DANFE
+- [x] **T11** — App: exportar com `pick_folder` e DANFE
   - Requisitos: R12, R14
   - Arquivos: `crates/app/Cargo.toml`, `crates/app/src/servicos/notas.rs`, `crates/app/src/comandos.rs`
   - Teste: `app/tests/exportar.rs` (CA18, denegada só com XML)
