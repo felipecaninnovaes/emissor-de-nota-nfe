@@ -2,7 +2,6 @@
 //! para uma pasta temporária e o `xmllint` do PATH valida contra eles, como na Fase 0.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use nfe_xml::Xmllint;
 
@@ -50,15 +49,11 @@ pub fn extrair(raiz: &Path) -> std::io::Result<PathBuf> {
     Ok(raiz.to_path_buf())
 }
 
-/// Validador com o `xmllint` do PATH e os XSD embutidos, extraídos uma vez por execução.
-pub fn validador() -> Result<Xmllint, String> {
-    static PASTA: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-    let pasta = PASTA
-        .get_or_init(|| {
-            let raiz = std::env::temp_dir().join(format!("emissor-nfe-xsd-{}", env!("CARGO_PKG_VERSION")));
-            extrair(&raiz).map_err(|e| format!("não foi possível preparar os XSD da NF-e: {e}"))
-        })
-        .clone()?;
+/// Validador com o `xmllint` do PATH e os XSD embutidos, extraídos em `dados/xsd/`. A pasta de
+/// dados é do usuário; a temporária do sistema é compartilhada (no Linux, `/tmp`) e outro usuário
+/// poderia criá-la antes com symlinks ou XSD trocados. `extrair` só regrava o que difere.
+pub fn validador(dados: &Path) -> Result<Xmllint, String> {
+    let pasta = extrair(&dados.join("xsd")).map_err(|e| format!("não foi possível preparar os XSD da NF-e: {e}"))?;
     Ok(Xmllint::new("xmllint", pasta))
 }
 
@@ -99,6 +94,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&raiz);
     }
 
+    /// Os XSD vão para a pasta de dados do usuário, nunca para a pasta temporária compartilhada,
+    /// onde outro usuário da máquina poderia criar a pasta antes, com symlinks ou XSD trocados.
+    #[test]
+    fn extrai_na_pasta_de_dados() {
+        let dados = std::env::temp_dir().join(format!("emissor-nfe-xsd-dados-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dados);
+        std::fs::create_dir_all(&dados).unwrap();
+        validador(&dados).unwrap();
+        assert!(dados.join("xsd/nfe-v4.00/enviNFe_v4.00.xsd").is_file());
+        let _ = std::fs::remove_dir_all(&dados);
+    }
+
     #[test]
     #[ignore = "requer xmllint no PATH"]
     fn valida_com_os_xsd_embutidos() {
@@ -106,6 +113,8 @@ mod tests {
         let pfx = include_bytes!("../../nfe-cert/tests/fixtures/teste-ecnpj-aes.pfx");
         let cert = nfe_cert::CertificadoA1::carregar(pfx, "1234").unwrap();
         let lote = nfe_xml::lote_nfe(&nfe.assinar(&cert).unwrap(), 1);
-        validador().unwrap().validar(&lote, Esquema::EnviNFe).unwrap();
+        let dados = std::env::temp_dir().join(format!("emissor-nfe-xsd-valida-{}", std::process::id()));
+        std::fs::create_dir_all(&dados).unwrap();
+        validador(&dados).unwrap().validar(&lote, Esquema::EnviNFe).unwrap();
     }
 }

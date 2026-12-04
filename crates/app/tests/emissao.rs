@@ -376,7 +376,7 @@ async fn emissao_concorrente_recusada() {
 #[ignore = "precisa do xmllint no PATH (just test-xml)"]
 async fn gravada_antes_do_envio_e_valida_no_xsd() {
     let c = cenario("emissao-ca10").await;
-    let validador = emissor_nfe::xsd::validador().unwrap();
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
     let (liberar, portao) = tokio::sync::oneshot::channel();
     let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
     *sefaz.portao.borrow_mut() = Some(portao);

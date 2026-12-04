@@ -256,7 +256,7 @@ pub async fn confirmar_emissao(
     numero_esperado: u32,
 ) -> R<Nota> {
     em_thread_bloqueante(move || async move {
-        let validador = xsd::validador()?;
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::confirmar(
             &app.state::<Estado>(),
             empresa_id,
@@ -285,7 +285,7 @@ pub async fn detalhe_nota(estado: State<'_, Estado>, nota_id: i64) -> R<DetalheN
 #[tauri::command]
 pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formulario: FormularioEmissao) -> R<Nota> {
     em_thread_bloqueante(move || async move {
-        let validador = xsd::validador()?;
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::reenviar(
             &app.state::<Estado>(),
             empresa_id,
@@ -304,7 +304,7 @@ pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formul
 #[tauri::command]
 pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Nota> {
     em_thread_bloqueante(move || async move {
-        let validador = xsd::validador()?;
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
             ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
         })
