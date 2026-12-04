@@ -76,3 +76,4 @@ Todos os requisitos de R1 a R15 aparecem em pelo menos uma tarefa.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: o arquivo de referência do XML da Fase 0 ganhou a quebra de linha final do hook `end-of-file-fixer`; o teste ignora só essa quebra.
 - T8: os serviços de responsável técnico, numeração, destinatários e produtos ficaram num módulo só, `servicos/cadastros.rs`, em vez de três arquivos. Os testes do app ganharam `tests/comum/mod.rs` com a SEFAZ simulada; o `tests/status.rs` mantém a sua.
+- T9 (antes): o `nfe-xml` passou a escrever `tPag` 90 (sem pagamento) com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige; R5 oferece essa forma e o gerador sempre gravava o valor da nota. Commit próprio, com teste e XSD.

@@ -207,6 +207,8 @@ const MAX_VALOR_CENTAVOS: u64 = 10u64.pow(15) - 1;
 const MAX_QUANTIDADE_E4: u64 = 10u64.pow(15) - 1;
 /// Teto de `vUnCom` com 4 casas (`TDec_1110v`: 11 dígitos inteiros), em décimos de milésimo.
 const MAX_VALOR_UNITARIO_E4: u64 = 10u64.pow(15) - 1;
+/// `tPag` 90: sem pagamento.
+pub const TPAG_SEM_PAGAMENTO: &str = "90";
 /// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
 const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
 
@@ -564,9 +566,13 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
 
     x.abrir("pag");
     x.abrir("detPag");
-    x.campo("indPag", "0");
+    // "Sem pagamento" (90) não tem forma nem valor: a SEFAZ exige `vPag` zero e não há `indPag`.
+    let sem_pagamento = d.forma_pagamento == TPAG_SEM_PAGAMENTO;
+    if !sem_pagamento {
+        x.campo("indPag", "0");
+    }
     x.campo("tPag", &d.forma_pagamento);
-    x.campo("vPag", centavos(v_prod));
+    x.campo("vPag", centavos(if sem_pagamento { 0 } else { v_prod }));
     x.fechar("detPag");
     x.fechar("pag");
 
@@ -728,6 +734,26 @@ mod tests {
     }
 
     #[test]
+    fn sem_pagamento_tem_vpag_zero() {
+        let mut d = dados_de_exemplo();
+        d.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(
+            xml.contains("<detPag><tPag>90</tPag><vPag>0.00</vPag></detPag>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<vNF>100.00</vNF>"));
+        // As outras formas seguem com o valor da nota.
+        d.forma_pagamento = "17".into();
+        assert!(
+            gerar_nfe(&d)
+                .unwrap()
+                .xml
+                .contains("<detPag><indPag>0</indPag><tPag>17</tPag><vPag>100.00</vPag></detPag>")
+        );
+    }
+
+    #[test]
     fn decimal_de_2_a_4_casas() {
         assert_eq!(decimal_2_a_4_casas(0), "0.00");
         assert_eq!(decimal_2_a_4_casas(10_000), "1.00");
@@ -814,7 +840,9 @@ mod tests {
         });
         let mut quatro_casas = dados_de_exemplo();
         quatro_casas.item.valor_unitario_e4 = 123_456;
-        for dados in [dados_de_exemplo(), d, quatro_casas] {
+        let mut sem_pagamento = dados_de_exemplo();
+        sem_pagamento.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
+        for dados in [dados_de_exemplo(), d, quatro_casas, sem_pagamento] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }
