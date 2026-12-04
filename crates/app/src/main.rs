@@ -95,6 +95,18 @@ fn main() {
             comandos::importar_certificado,
             comandos::ativar_certificado,
             comandos::status_sefaz,
+            comandos::responsavel_tecnico,
+            comandos::salvar_responsavel_tecnico,
+            comandos::numeracao,
+            comandos::alterar_numeracao,
+            comandos::listar_destinatarios,
+            comandos::salvar_destinatario,
+            comandos::desativar_destinatario,
+            comandos::reativar_destinatario,
+            comandos::listar_produtos,
+            comandos::salvar_produto,
+            comandos::desativar_produto,
+            comandos::reativar_produto,
         ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar o aplicativo");

@@ -9,10 +9,14 @@ use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
-use emissor_nfe::servicos::{consultas, empresas};
+use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto};
 use nfe_db::certificados::EmpresaNaLista;
+use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
+use nfe_db::numeracao::Numeracao;
+use nfe_db::produtos::{FormularioProduto, Produto};
+use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
 use nfe_sefaz::ClienteSefaz;
 
 /// Roda o trabalho numa thread bloqueante. As migrações do sqlx usam `&mut conexão`, e o rustc não
@@ -123,6 +127,88 @@ pub async fn importar_certificado(
 #[tauri::command]
 pub async fn ativar_certificado(estado: State<'_, Estado>, empresa_id: i64, certificado_id: i64) -> R<()> {
     certificados::ativar(&estado, empresa_id, certificado_id).await
+}
+
+#[tauri::command]
+pub async fn responsavel_tecnico(estado: State<'_, Estado>) -> R<Option<ResumoResponsavel>> {
+    cadastros::responsavel_tecnico(&estado).await
+}
+
+#[tauri::command]
+pub async fn salvar_responsavel_tecnico(
+    estado: State<'_, Estado>,
+    formulario: FormularioResponsavel,
+) -> R<ResumoResponsavel> {
+    cadastros::salvar_responsavel_tecnico(&estado, formulario).await
+}
+
+#[tauri::command]
+pub async fn numeracao(estado: State<'_, Estado>, empresa_id: i64) -> R<Numeracao> {
+    cadastros::numeracao(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn alterar_numeracao(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    serie: u16,
+    proximo_numero: u32,
+) -> R<Numeracao> {
+    cadastros::alterar_numeracao(&estado, empresa_id, Numeracao { serie, proximo_numero }).await
+}
+
+#[tauri::command]
+pub async fn listar_destinatarios(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    incluir_desativados: bool,
+) -> R<Vec<Destinatario>> {
+    cadastros::listar_destinatarios(&estado, empresa_id, incluir_desativados).await
+}
+
+#[tauri::command]
+pub async fn salvar_destinatario(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    id: Option<i64>,
+    formulario: FormularioDestinatario,
+) -> R<Destinatario> {
+    cadastros::salvar_destinatario(&estado, empresa_id, id, formulario).await
+}
+
+#[tauri::command]
+pub async fn desativar_destinatario(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::desativar_destinatario(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn reativar_destinatario(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::reativar_destinatario(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn listar_produtos(estado: State<'_, Estado>, empresa_id: i64, incluir_desativados: bool) -> R<Vec<Produto>> {
+    cadastros::listar_produtos(&estado, empresa_id, incluir_desativados).await
+}
+
+#[tauri::command]
+pub async fn salvar_produto(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    id: Option<i64>,
+    formulario: FormularioProduto,
+) -> R<Produto> {
+    cadastros::salvar_produto(&estado, empresa_id, id, formulario).await
+}
+
+#[tauri::command]
+pub async fn desativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::desativar_produto(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn reativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::reativar_produto(&estado, id).await
 }
 
 /// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP. O servidor é validado

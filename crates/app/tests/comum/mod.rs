@@ -1,0 +1,186 @@
+//! Apoio comum aos testes da emissão no app (spec 0003): estado com cofre aberto, emitente com
+//! certificado, cadastros e uma SEFAZ simulada.
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+use emissor_nfe::Estado;
+use emissor_nfe::servicos::{cadastros, certificados, cofre, empresas};
+use nfe_db::destinatarios::FormularioDestinatario;
+use nfe_db::empresas::FormularioEmpresa;
+use nfe_db::produtos::FormularioProduto;
+use nfe_db::responsavel::FormularioResponsavel;
+use nfe_sefaz::{ErroSefaz, Sefaz, Servico};
+use nfe_xml::{ErroXsd, Esquema, ValidadorXsd};
+
+pub const SENHA: &str = "café com notas fiscais";
+pub const CSRT: &str = "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO";
+
+/// Devolve as respostas na ordem e guarda os pedidos.
+#[derive(Default)]
+pub struct SefazSimulada {
+    pub respostas: RefCell<VecDeque<Result<String, ErroSefaz>>>,
+    pub pedidos: RefCell<Vec<(Servico, String)>>,
+    /// Segura a resposta até o teste liberar (concorrência).
+    pub portao: RefCell<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+impl SefazSimulada {
+    pub fn com(respostas: Vec<Result<String, ErroSefaz>>) -> Self {
+        Self {
+            respostas: RefCell::new(respostas.into()),
+            ..Default::default()
+        }
+    }
+
+    pub fn servicos(&self) -> Vec<Servico> {
+        self.pedidos.borrow().iter().map(|(s, _)| *s).collect()
+    }
+}
+
+impl Sefaz for &SefazSimulada {
+    async fn enviar(&self, servico: Servico, pedido: &str) -> Result<String, ErroSefaz> {
+        self.pedidos.borrow_mut().push((servico, pedido.to_string()));
+        let portao = self.portao.borrow_mut().take();
+        if let Some(p) = portao {
+            let _ = p.await;
+        }
+        self.respostas
+            .borrow_mut()
+            .pop_front()
+            .expect("SEFAZ simulada sem resposta")
+    }
+}
+
+/// Validador que aceita tudo (o XSD de verdade fica nos testes `#[ignore]` com `xmllint`).
+pub struct ValidadorAceita;
+
+impl ValidadorXsd for ValidadorAceita {
+    fn validar(&self, _xml: &str, _esquema: Esquema) -> Result<(), ErroXsd> {
+        Ok(())
+    }
+}
+
+/// Validador que recusa a NF-e (CA11).
+pub struct ValidadorRecusa;
+
+impl ValidadorXsd for ValidadorRecusa {
+    fn validar(&self, _xml: &str, esquema: Esquema) -> Result<(), ErroXsd> {
+        Err(ErroXsd::Invalido {
+            esquema: esquema.caminho(),
+            mensagens: "elemento inesperado".into(),
+        })
+    }
+}
+
+pub fn pfx_de_teste() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../nfe-cert/tests/fixtures/teste-ecnpj-aes.pfx")
+}
+
+pub async fn estado_aberto(nome: &str) -> Estado {
+    let dir = std::env::temp_dir().join(format!("emissor-nfe-app-{nome}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let estado = Estado::novo(dir);
+    cofre::criar(&estado, SENHA.into()).await.unwrap();
+    estado
+}
+
+pub fn formulario_empresa() -> FormularioEmpresa {
+    FormularioEmpresa {
+        cnpj: "11222333000181".into(),
+        razao_social: "EMPRESA TESTE LTDA".into(),
+        logradouro: "Rua das Flores".into(),
+        numero: "100".into(),
+        bairro: "Centro".into(),
+        codigo_municipio: "3550308".into(),
+        municipio: "São Paulo".into(),
+        uf: "SP".into(),
+        cep: "01310100".into(),
+        ie: "110042490114".into(),
+        crt: 1,
+        ..Default::default()
+    }
+}
+
+pub fn formulario_responsavel() -> FormularioResponsavel {
+    FormularioResponsavel {
+        cnpj: "11222333000181".into(),
+        contato: "Fulano de Tal".into(),
+        email: "suporte@exemplo.com.br".into(),
+        fone: "1130000000".into(),
+        id_csrt: Some("01".into()),
+        csrt: Some(CSRT.into()),
+    }
+}
+
+pub fn formulario_destinatario() -> FormularioDestinatario {
+    FormularioDestinatario {
+        documento: "529.982.247-25".into(),
+        nome: "Maria & Filhos <Teste>".into(),
+        ind_ie_dest: 9,
+        logradouro: "Avenida Paulista".into(),
+        numero: "1000".into(),
+        bairro: "Bela Vista".into(),
+        codigo_municipio: "3550308".into(),
+        municipio: "São Paulo".into(),
+        uf: "SP".into(),
+        cep: "01310-100".into(),
+        ..Default::default()
+    }
+}
+
+pub fn formulario_produto() -> FormularioProduto {
+    FormularioProduto {
+        codigo: "001".into(),
+        descricao: "Camiseta de algodão".into(),
+        ncm: "61091000".into(),
+        unidade: "UN".into(),
+        preco: "50,00".into(),
+    }
+}
+
+/// Ids do que a emissão precisa.
+pub struct Cenario {
+    pub estado: Estado,
+    pub empresa: i64,
+    pub destinatario: i64,
+    pub produto: i64,
+}
+
+/// Emitente com certificado ativo, responsável técnico, um destinatário e um produto.
+pub async fn cenario(nome: &str) -> Cenario {
+    cenario_com(nome, true, true).await
+}
+
+pub async fn cenario_com(nome: &str, com_certificado: bool, com_responsavel: bool) -> Cenario {
+    let estado = estado_aberto(nome).await;
+    let empresa = empresas::salvar(&estado, None, formulario_empresa()).await.unwrap().id;
+    if com_certificado {
+        let arquivo = certificados::registrar_arquivo(&estado, pfx_de_teste());
+        certificados::importar(&estado, empresa, arquivo.id, "1234".into())
+            .await
+            .unwrap();
+    }
+    if com_responsavel {
+        cadastros::salvar_responsavel_tecnico(&estado, formulario_responsavel())
+            .await
+            .unwrap();
+    }
+    let destinatario = cadastros::salvar_destinatario(&estado, empresa, None, formulario_destinatario())
+        .await
+        .unwrap()
+        .id;
+    let produto = cadastros::salvar_produto(&estado, empresa, None, formulario_produto())
+        .await
+        .unwrap()
+        .id;
+    Cenario {
+        estado,
+        empresa,
+        destinatario,
+        produto,
+    }
+}

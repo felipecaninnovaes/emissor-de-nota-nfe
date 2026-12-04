@@ -36,7 +36,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/src/xsd.rs`
   - Teste: `emissor_nfe::xsd::tests` (cobre todos os `.xsd` de `xsd/nfe-v4.00/`)
   - Verificar: `just test -p emissor-nfe xsd`
-- [ ] **T8** — App: serviços e comandos de responsável técnico, numeração, destinatários e produtos
+- [x] **T8** — App: serviços e comandos de responsável técnico, numeração, destinatários e produtos
   - Requisitos: R1, R2, R3, R4, R14
   - Arquivos: `crates/app/src/servicos/{responsavel,destinatarios,produtos}.rs`, `crates/app/src/comandos.rs`, `crates/app/src/main.rs`
   - Teste: `app/tests/cadastros.rs` (CA6, cofre bloqueado)
@@ -74,3 +74,5 @@ Todos os requisitos de R1 a R15 aparecem em pelo menos uma tarefa.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: o arquivo de referência do XML da Fase 0 ganhou a quebra de linha final do hook `end-of-file-fixer`; o teste ignora só essa quebra.
+- T8: os serviços de responsável técnico, numeração, destinatários e produtos ficaram num módulo só, `servicos/cadastros.rs`, em vez de três arquivos. Os testes do app ganharam `tests/comum/mod.rs` com a SEFAZ simulada; o `tests/status.rs` mantém a sua.
