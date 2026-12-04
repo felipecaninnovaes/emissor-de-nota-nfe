@@ -61,9 +61,9 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/app.js`, `crates/app/ui/js/*.js`
   - Teste: os serviços já cobrem o comportamento; conferência manual com `just app`
   - Verificar: `just check`
-- [ ] **T13** — Fluxo completo sem vazamento de segredo nem XML
+- [x] **T13** — Fluxo completo sem vazamento de segredo nem XML
   - Requisitos: R14
-  - Teste: `app/tests/fluxo.rs` (CA21)
+  - Teste: `app/tests/fluxo_emissao.rs` (CA21)
   - Verificar: `just test -p emissor-nfe fluxo`
 - [ ] **T14** — Documentação
   - Requisitos: R15
@@ -77,3 +77,4 @@ Todos os requisitos de R1 a R15 aparecem em pelo menos uma tarefa.
 - T2: o arquivo de referência do XML da Fase 0 ganhou a quebra de linha final do hook `end-of-file-fixer`; o teste ignora só essa quebra.
 - T8: os serviços de responsável técnico, numeração, destinatários e produtos ficaram num módulo só, `servicos/cadastros.rs`, em vez de três arquivos. Os testes do app ganharam `tests/comum/mod.rs` com a SEFAZ simulada; o `tests/status.rs` mantém a sua.
 - T9 (antes): o `nfe-xml` passou a escrever `tPag` 90 (sem pagamento) com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige; R5 oferece essa forma e o gerador sempre gravava o valor da nota. Commit próprio, com teste e XSD.
+- T13: o fluxo da emissão ficou em `app/tests/fluxo_emissao.rs`, não em `fluxo.rs`: o log (`registro::iniciar`) é global no processo e cada arquivo de teste é um processo; o filtro `fluxo` roda os dois.

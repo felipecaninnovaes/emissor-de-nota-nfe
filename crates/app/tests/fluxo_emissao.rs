@@ -1,0 +1,220 @@
+//! CA21 (R14): depois do fluxo completo da emissão (cadastros, autorizada, rejeitada e reenviada,
+//! incerta e consultada, denegada, exportação), nem a auditoria nem o log guardam XML, senha, bytes
+//! do `.pfx` ou o CSRT. Arquivo próprio porque o log (`registro::iniciar`) é global no processo.
+
+mod comum;
+
+use std::path::Path;
+use std::time::Duration;
+
+use comum::*;
+use emissor_nfe::emissao::montagem::FormularioEmissao;
+use emissor_nfe::servicos::{cadastros, certificados, cofre, empresas, exportar, notas};
+use emissor_nfe::{Estado, registro};
+use nfe_db::notas::{Nota, Situacao};
+use nfe_pdf::{ErroFonte, Fontes};
+use nfe_sefaz::ErroSefaz;
+use nfe_xml::retornos::exemplos::*;
+
+const SENHA_PFX: &str = "1234";
+
+fn contem(palheiro: &[u8], agulha: &[u8]) -> bool {
+    palheiro.windows(agulha.len()).any(|w| w == agulha)
+}
+
+fn formulario(destinatario_id: i64, produto_id: i64) -> FormularioEmissao {
+    FormularioEmissao {
+        destinatario_id,
+        produto_id,
+        quantidade: "2".into(),
+        preco_unitario: "50,00".into(),
+        natureza_operacao: "Venda de mercadoria".into(),
+        forma_pagamento: "17".into(),
+        consumidor_final: true,
+    }
+}
+
+fn prot(c_stat: &str, x_motivo: &str) -> String {
+    ret_envi_protocolo(&prot_nfe("{CHAVE}", c_stat, x_motivo, Some("135260000000001")))
+}
+
+async fn emitir(estado: &Estado, empresa: i64, f: FormularioEmissao, resposta: Result<String, ErroSefaz>) -> Nota {
+    let n = cadastros::numeracao(estado, empresa).await.unwrap().proximo_numero;
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    notas::confirmar(estado, empresa, f, n, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap()
+}
+
+fn sem_fontes() -> Result<Fontes, ErroFonte> {
+    Err(ErroFonte::NaoEncontrada("Liberation Sans", "teste".into()))
+}
+
+fn pasta_vazia(base: &Path, nome: &str) -> std::path::PathBuf {
+    let p = base.join(nome);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+#[tokio::test]
+async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
+    let dir = std::env::temp_dir().join(format!("emissor-nfe-app-fluxo-emissao-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    registro::iniciar(&dir);
+    let estado = Estado::novo(dir.clone());
+    cofre::criar(&estado, SENHA.into()).await.unwrap();
+
+    // Cadastros.
+    let empresa = empresas::salvar(&estado, None, formulario_empresa()).await.unwrap().id;
+    let arquivo = certificados::registrar_arquivo(&estado, pfx_de_teste());
+    certificados::importar(&estado, empresa, arquivo.id, SENHA_PFX.into())
+        .await
+        .unwrap();
+    let thumbprint = empresas::detalhe(&estado, empresa).await.unwrap().certificados[0]
+        .thumbprint
+        .clone();
+    cadastros::salvar_responsavel_tecnico(&estado, formulario_responsavel())
+        .await
+        .unwrap();
+    let destinatario = cadastros::salvar_destinatario(&estado, empresa, None, formulario_destinatario())
+        .await
+        .unwrap()
+        .id;
+    let produto = cadastros::salvar_produto(&estado, empresa, None, formulario_produto())
+        .await
+        .unwrap()
+        .id;
+    let f = || formulario(destinatario, produto);
+
+    // Autorizada.
+    let autorizada = emitir(&estado, empresa, f(), Ok(prot("100", "Autorizado o uso da NF-e"))).await;
+    assert_eq!(autorizada.situacao, Situacao::Autorizada);
+    // Rejeitada e reenviada.
+    let rejeitada = emitir(
+        &estado,
+        empresa,
+        f(),
+        Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML")),
+    )
+    .await;
+    let sefaz = SefazSimulada::com(vec![Ok(prot("100", "Autorizado o uso da NF-e"))]);
+    let reenviada = notas::reenviar(&estado, empresa, rejeitada.id, f(), &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(reenviada.situacao, Situacao::Autorizada);
+    // Incerta e consultada.
+    let incerta = emitir(&estado, empresa, f(), Err(ErroSefaz::Incerto("timeout".into()))).await;
+    let p = prot_nfe(
+        &incerta.chave,
+        "100",
+        "Autorizado o uso da NF-e",
+        Some("135260000000002"),
+    );
+    let sefaz = SefazSimulada::com(vec![Ok(ret_cons_sit(
+        &incerta.chave,
+        "100",
+        "Autorizado o uso da NF-e",
+        &p,
+    ))]);
+    let consultada = notas::consultar(&estado, empresa, incerta.id, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(consultada.situacao, Situacao::Autorizada);
+    // Denegada, exportada só com o XML; a autorizada com o DANFE, se o sistema tem as fontes.
+    let denegada = emitir(
+        &estado,
+        empresa,
+        f(),
+        Ok(prot("302", "Uso Denegado: Irregularidade fiscal do destinatario")),
+    )
+    .await;
+    exportar::exportar_com(
+        &estado,
+        empresa,
+        denegada.id,
+        &pasta_vazia(&dir, "export-denegada"),
+        sem_fontes,
+    )
+    .await
+    .unwrap();
+    if Fontes::do_sistema().is_ok() {
+        exportar::exportar(&estado, empresa, autorizada.id, &pasta_vazia(&dir, "export-autorizada"))
+            .await
+            .unwrap();
+    }
+    cofre::bloquear(&estado).await.unwrap();
+    cofre::abrir(&estado, SENHA.into()).await.unwrap();
+
+    // Auditoria: as ações da emissão, sem XML nem segredo.
+    let auditoria = estado.sessao().unwrap().banco.auditoria(500).await.unwrap();
+    let acoes: Vec<&str> = auditoria.iter().map(|(_, a, _, _)| a.as_str()).collect();
+    for esperada in [
+        "responsavel_tecnico_alterado",
+        "destinatario_cadastrado",
+        "produto_cadastrado",
+        "nfe_enviada",
+        "nfe_consultada",
+        "nfe_exportada",
+    ] {
+        assert!(acoes.contains(&esperada), "falta {esperada} em {acoes:?}");
+    }
+    let detalhes: String = auditoria
+        .iter()
+        .map(|(_, acao, _, detalhe)| format!("{acao} {}\n", detalhe.as_deref().unwrap_or("")))
+        .collect();
+    assert!(!detalhes.contains('<'), "XML na auditoria:\n{detalhes}");
+    assert!(
+        !detalhes.contains("Maria & Filhos"),
+        "nome do destinatário na auditoria"
+    );
+    assert!(!detalhes.contains("52998224725"), "CPF do destinatário na auditoria");
+    assert!(
+        !detalhes.replace(&thumbprint, "").contains(SENHA_PFX),
+        "senha do .pfx na auditoria"
+    );
+
+    // Log: espera a última linha do fluxo chegar ao arquivo (o gravador é assíncrono).
+    let mut log = String::new();
+    for _ in 0..100 {
+        log = registro::ultimas_linhas(&dir, 20_000);
+        if log.matches("cofre aberto").count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(log.contains("NF-e enviada"), "log incompleto:\n{log}");
+    assert!(log.contains("NF-e consultada"));
+    for marca in [
+        "<NFe",
+        "<infNFe",
+        "<?xml",
+        "nfeProc",
+        "<enviNFe",
+        "<retEnviNFe",
+        "<protNFe",
+    ] {
+        assert!(!log.contains(marca), "XML ({marca}) no log");
+    }
+    let log_sem_horario: String = log
+        .lines()
+        .map(|linha| {
+            linha
+                .split_once(' ')
+                .map_or(linha, |(_, resto)| resto)
+                .replace(&thumbprint, "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!log_sem_horario.contains(SENHA_PFX), "senha do .pfx no log");
+
+    let pfx = std::fs::read(pfx_de_teste()).unwrap();
+    for (nome, texto) in [("auditoria", &detalhes), ("log", &log)] {
+        assert!(!texto.contains(SENHA), "senha mestra no {nome}");
+        assert!(!texto.contains(CSRT), "CSRT no {nome}");
+        for trecho in pfx.chunks(32).filter(|t| t.len() == 32) {
+            assert!(!contem(texto.as_bytes(), trecho), "bytes do .pfx no {nome}");
+        }
+    }
+    cofre::bloquear(&estado).await.unwrap();
+}
