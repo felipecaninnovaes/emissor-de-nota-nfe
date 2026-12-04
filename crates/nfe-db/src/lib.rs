@@ -7,8 +7,10 @@
 mod abertura;
 pub mod certificados;
 pub mod cofre;
+pub mod destinatarios;
 pub mod empresas;
 pub mod numeracao;
+pub mod produtos;
 pub mod responsavel;
 
 use std::str::FromStr;

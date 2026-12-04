@@ -21,7 +21,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-db/migrations/0004_responsavel_e_numeracao.sql`, `crates/nfe-db/src/{responsavel,numeracao}.rs`
   - Teste: `nfe-db/tests/numeracao.rs` (CA2, responsável técnico sem CSRT na auditoria)
   - Verificar: `just test -p nfe-db numeracao`
-- [ ] **T5** — `nfe-db` 0005: destinatários e produtos (cadastrar, editar, desativar, reativar)
+- [x] **T5** — `nfe-db` 0005: destinatários e produtos (cadastrar, editar, desativar, reativar)
   - Requisitos: R3, R4, R14
   - Arquivos: `crates/nfe-db/migrations/0005_destinatarios_produtos.sql`, `crates/nfe-db/src/{destinatarios,produtos}.rs`
   - Teste: `nfe-db/tests/{destinatarios,produtos}.rs` (CA4, CA5, CA7)
