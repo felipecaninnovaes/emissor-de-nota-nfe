@@ -209,6 +209,9 @@ const MAX_QUANTIDADE_E4: u64 = 10u64.pow(15) - 1;
 const MAX_VALOR_UNITARIO_E4: u64 = 10u64.pow(15) - 1;
 /// `tPag` 90: sem pagamento.
 pub const TPAG_SEM_PAGAMENTO: &str = "90";
+
+/// `tPag` que exigem o grupo `card`: 03 cartão de crédito, 04 cartão de débito, 17 PIX dinâmico.
+pub const TPAG_COM_CARTAO: &[&str] = &["03", "04", "17"];
 /// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
 const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
 
@@ -573,6 +576,13 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     }
     x.campo("tPag", &d.forma_pagamento);
     x.campo("vPag", centavos(if sem_pagamento { 0 } else { v_prod }));
+    // Cartão de crédito, de débito e PIX exigem o grupo `card` (rejeição 391). Sem integração com
+    // a automação da empresa (POS avulso, PIX recebido fora do sistema), basta `tpIntegra` 2.
+    if TPAG_COM_CARTAO.contains(&d.forma_pagamento.as_str()) {
+        x.abrir("card");
+        x.campo("tpIntegra", "2");
+        x.fechar("card");
+    }
     x.fechar("detPag");
     x.fechar("pag");
 
@@ -744,13 +754,34 @@ mod tests {
         );
         assert!(xml.contains("<vNF>100.00</vNF>"));
         // As outras formas seguem com o valor da nota.
-        d.forma_pagamento = "17".into();
+        d.forma_pagamento = "01".into();
         assert!(
             gerar_nfe(&d)
                 .unwrap()
                 .xml
-                .contains("<detPag><indPag>0</indPag><tPag>17</tPag><vPag>100.00</vPag></detPag>")
+                .contains("<detPag><indPag>0</indPag><tPag>01</tPag><vPag>100.00</vPag></detPag>")
         );
+    }
+
+    /// Cartão de crédito (03), de débito (04) e PIX (17) exigem o grupo `card` (rejeição 391); sem
+    /// integração com a automação da empresa, `tpIntegra` 2 basta. Dinheiro e boleto não têm.
+    #[test]
+    fn cartao_e_pix_tem_o_grupo_card() {
+        let mut d = dados_de_exemplo();
+        for tpag in ["03", "04", "17"] {
+            d.forma_pagamento = tpag.into();
+            let xml = gerar_nfe(&d).unwrap().xml;
+            assert!(
+                xml.contains(&format!(
+                    "<detPag><indPag>0</indPag><tPag>{tpag}</tPag><vPag>100.00</vPag><card><tpIntegra>2</tpIntegra></card></detPag>"
+                )),
+                "{tpag}: {xml}"
+            );
+        }
+        for tpag in ["01", "15", "90"] {
+            d.forma_pagamento = tpag.into();
+            assert!(!gerar_nfe(&d).unwrap().xml.contains("<card>"), "{tpag}");
+        }
     }
 
     #[test]
@@ -842,7 +873,9 @@ mod tests {
         quatro_casas.item.valor_unitario_e4 = 123_456;
         let mut sem_pagamento = dados_de_exemplo();
         sem_pagamento.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
-        for dados in [dados_de_exemplo(), d, quatro_casas, sem_pagamento] {
+        let mut pix = dados_de_exemplo();
+        pix.forma_pagamento = "17".into();
+        for dados in [dados_de_exemplo(), d, quatro_casas, sem_pagamento, pix] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }
