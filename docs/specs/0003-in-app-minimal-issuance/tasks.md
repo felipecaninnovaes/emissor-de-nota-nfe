@@ -56,7 +56,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/Cargo.toml`, `crates/app/src/servicos/notas.rs`, `crates/app/src/comandos.rs`
   - Teste: `app/tests/exportar.rs` (CA18, denegada só com XML)
   - Verificar: `just test -p emissor-nfe exportar`
-- [ ] **T12** — Interface: responsável técnico, numeração, destinatários, produtos, emitir com revisão, notas; banner
+- [x] **T12** — Interface: responsável técnico, numeração, destinatários, produtos, emitir com revisão, notas; banner
   - Requisitos: R1, R2, R3, R4, R5, R6, R9, R10, R11, R12
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/app.js`, `crates/app/ui/js/*.js`
   - Teste: os serviços já cobrem o comportamento; conferência manual com `just app`

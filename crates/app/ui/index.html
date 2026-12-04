@@ -36,7 +36,12 @@
 <div id="app" hidden>
   <nav aria-label="Telas">
     <div class="marca"><img src="icone.png" alt=""> <span class="marca-nome">Emissor NF-e</span></div>
-    <button data-tela="empresas" class="ativo" aria-current="page" title="Emitentes"><span class="nav-sigla" aria-hidden="true">EMITENTES</span><span class="nav-rotulo">Emitentes</span></button>
+    <button type="button" data-tela="emitir" title="Emitir NF-e"><span class="nav-sigla" aria-hidden="true">EMITIR</span><span class="nav-rotulo">Emitir</span></button>
+    <button type="button" data-tela="notas" title="Notas emitidas"><span class="nav-sigla" aria-hidden="true">NOTAS</span><span class="nav-rotulo">Notas</span></button>
+    <button type="button" data-tela="destinatarios" title="Destinatários"><span class="nav-sigla" aria-hidden="true">DEST.</span><span class="nav-rotulo">Destinatários</span></button>
+    <button type="button" data-tela="produtos" title="Produtos"><span class="nav-sigla" aria-hidden="true">PROD.</span><span class="nav-rotulo">Produtos</span></button>
+    <button type="button" data-tela="empresas" class="ativo" aria-current="page" title="Emitentes"><span class="nav-sigla" aria-hidden="true">EMITENTES</span><span class="nav-rotulo">Emitentes</span></button>
+    <button type="button" data-tela="responsavel" title="Responsável técnico"><span class="nav-sigla" aria-hidden="true">RESP.</span><span class="nav-rotulo">Responsável técnico</span></button>
     <button type="button" id="bloquear" title="Bloquear (pede a senha mestra de novo)"><span class="nav-sigla" aria-hidden="true">BLOQ.</span><span class="nav-rotulo">Bloquear</span></button>
     <div class="rodape">NF-e modelo 55 · <span id="versao-app"></span></div>
   </nav>
@@ -44,11 +49,13 @@
   <main>
     <header>
       <span class="selo">Homologação</span>
+      <label for="emitente-atual" class="sr">Emitente</label>
+      <select id="emitente-atual" title="Emitente das telas Emitir, Notas, Destinatários e Produtos"></select>
       <span class="espaco"></span>
     </header>
     <div class="faixa-teste" role="status">
-      <span><strong>MODO TESTE (Homologação da SEFAZ-SP):</strong> nesta versão nada é emitido; só cadastros e o status
-        do serviço.</span>
+      <span><strong>MODO TESTE (Homologação da SEFAZ-SP):</strong> as NF-e emitidas aqui não têm valor fiscal; o
+        destinatário sai com o nome exigido pela SEFAZ para testes.</span>
     </div>
 
     <div class="conteudo">
@@ -72,6 +79,102 @@
           </table>
           </div>
         </div>
+      </section>
+
+      <!-- ---------- emitir ---------- -->
+      <section data-tela="emitir" hidden>
+        <h1 tabindex="-1">Emitir NF-e</h1>
+        <div id="emitir-indisponivel"></div>
+        <div id="emitir-reenvio" class="aviso atencao" hidden></div>
+        <form class="cartao" id="form-emitir" novalidate>
+          <div class="grade">
+            <div class="c6"><label for="emitir-destinatario">Destinatário</label><select id="emitir-destinatario" name="destinatarioId" required></select></div>
+            <div class="c6"><label for="emitir-produto">Produto</label><select id="emitir-produto" name="produtoId" required></select></div>
+            <div class="c3"><label for="emitir-quantidade">Quantidade</label><input id="emitir-quantidade" name="quantidade" inputmode="decimal" required value="1" autocomplete="off">
+              <p class="ajuda">Até 4 casas decimais.</p></div>
+            <div class="c3"><label for="emitir-preco">Preço unitário (R$)</label><input id="emitir-preco" name="precoUnitario" inputmode="decimal" required autocomplete="off">
+              <p class="ajuda">Sugerido pelo produto; até 4 casas.</p></div>
+            <div class="c6"><label for="emitir-natureza">Natureza da operação</label><input id="emitir-natureza" name="naturezaOperacao" required maxlength="60"></div>
+            <div class="c6"><label for="emitir-pagamento">Forma de pagamento</label><select id="emitir-pagamento" name="formaPagamento"></select></div>
+            <div class="c6"><label class="linha-check"><input type="checkbox" id="emitir-consumidor" name="consumidorFinal" checked> Venda a consumidor final</label>
+              <p class="ajuda" id="emitir-consumidor-ajuda"></p></div>
+          </div>
+          <div id="erro-emitir" class="aviso erro" role="alert" hidden></div>
+          <div class="acoes"><button type="button" class="botao" id="emitir-limpar">Limpar</button><button class="botao primario" id="emitir-revisar">Revisar</button></div>
+        </form>
+      </section>
+
+      <!-- ---------- notas ---------- -->
+      <section data-tela="notas" hidden>
+        <h1 tabindex="-1">Notas</h1>
+        <div class="cartao tabela">
+          <div class="rolagem">
+          <table>
+            <caption class="sr">Notas do emitente</caption>
+            <thead><tr><th scope="col" class="w-documento">Série / número</th><th scope="col">Destinatário</th><th scope="col" class="num">Valor (R$)</th><th scope="col">Emitida em</th><th scope="col">Situação</th><th scope="col" class="w-acoes"><span class="sr">Ações</span></th></tr></thead>
+            <tbody id="lista-notas"></tbody>
+          </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- destinatários ---------- -->
+      <section data-tela="destinatarios" hidden>
+        <h1 tabindex="-1">Destinatários</h1>
+        <div class="cartao barra">
+          <div class="barra-acoes">
+            <button class="botao primario" id="novo-destinatario">Novo destinatário</button>
+            <label class="linha-check"><input type="checkbox" id="mostrar-destinatarios-desativados"> Mostrar desativados</label>
+          </div>
+        </div>
+        <div class="cartao tabela">
+          <div class="rolagem">
+          <table>
+            <caption class="sr">Destinatários do emitente</caption>
+            <thead><tr><th scope="col" class="w-documento">CPF/CNPJ</th><th scope="col">Nome</th><th scope="col">Município</th><th scope="col" class="w-acoes"><span class="sr">Ações</span></th></tr></thead>
+            <tbody id="lista-destinatarios"></tbody>
+          </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- produtos ---------- -->
+      <section data-tela="produtos" hidden>
+        <h1 tabindex="-1">Produtos</h1>
+        <div class="cartao barra">
+          <div class="barra-acoes">
+            <button class="botao primario" id="novo-produto">Novo produto</button>
+            <label class="linha-check"><input type="checkbox" id="mostrar-produtos-desativados"> Mostrar desativados</label>
+          </div>
+        </div>
+        <div class="cartao tabela">
+          <div class="rolagem">
+          <table>
+            <caption class="sr">Produtos do emitente</caption>
+            <thead><tr><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th><th scope="col">Unidade</th><th scope="col" class="num">Preço (R$)</th><th scope="col" class="w-acoes"><span class="sr">Ações</span></th></tr></thead>
+            <tbody id="lista-produtos"></tbody>
+          </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- responsável técnico ---------- -->
+      <section data-tela="responsavel" hidden>
+        <h1 tabindex="-1">Responsável técnico</h1>
+        <form class="cartao" id="form-responsavel" novalidate>
+          <p class="ajuda">Quem responde pelo sistema emissor perante a SEFAZ (grupo <code>infRespTec</code>). Vale para todos os emitentes.</p>
+          <div class="grade">
+            <div class="c4"><label for="resp-cnpj">CNPJ</label><input id="resp-cnpj" name="cnpj" required class="campo-doc" autocomplete="off"></div>
+            <div class="c8"><label for="resp-contato">Contato</label><input id="resp-contato" name="contato" required maxlength="60"></div>
+            <div class="c8"><label for="resp-email">E-mail</label><input id="resp-email" name="email" type="email" required maxlength="60"></div>
+            <div class="c4"><label for="resp-fone">Telefone</label><input id="resp-fone" name="fone" required inputmode="tel"></div>
+            <div class="c4"><label for="resp-id-csrt">Identificador do CSRT (opcional)</label><input id="resp-id-csrt" name="idCsrt" inputmode="numeric" maxlength="2" autocomplete="off"></div>
+            <div class="c8"><label for="resp-csrt">CSRT (opcional)</label><input id="resp-csrt" name="csrt" type="password" autocomplete="off">
+              <p class="ajuda" id="resp-csrt-ajuda">Guardado cifrado; nunca é exibido.</p></div>
+          </div>
+          <div id="erro-responsavel" class="aviso erro" role="alert" hidden></div>
+          <div class="acoes"><button class="botao primario">Salvar</button></div>
+        </form>
       </section>
     </div>
   </main>
@@ -150,6 +253,16 @@
         </div>
         <div class="barra-acoes"><button type="button" class="botao" id="detalhe-importar">Importar certificado…</button></div>
       </fieldset>
+      <fieldset class="bloco" id="bloco-numeracao">
+        <legend>Série e numeração da NF-e</legend>
+        <div class="grade">
+          <div class="c3"><label for="numeracao-serie">Série</label><input id="numeracao-serie" inputmode="numeric" autocomplete="off"></div>
+          <div class="c3"><label for="numeracao-proximo">Próximo número</label><input id="numeracao-proximo" inputmode="numeric" autocomplete="off"></div>
+          <div class="c6"><p class="ajuda">O próximo número só pode subir. A série não muda depois da primeira nota.</p></div>
+        </div>
+        <div id="erro-numeracao" class="aviso erro" role="alert" hidden></div>
+        <div class="barra-acoes"><button type="button" class="botao" id="salvar-numeracao">Salvar numeração</button></div>
+      </fieldset>
       <fieldset class="bloco" id="bloco-status">
         <legend>Status da SEFAZ (homologação SP)</legend>
         <p class="ajuda" id="status-ajuda">Consulta o serviço da SEFAZ-SP com o certificado ativo.</p>
@@ -183,6 +296,111 @@
       <div id="erro-certificado" class="aviso erro" role="alert" hidden></div>
     </div>
     <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="importar">Importar</button></div>
+  </form>
+</dialog>
+
+
+<!-- ======================= destinatário ======================= -->
+<dialog id="dlg-destinatario" class="largo" aria-labelledby="titulo-destinatario">
+  <form method="dialog" id="form-destinatario" novalidate>
+    <header class="dialogo-topo"><h2 id="titulo-destinatario">Novo destinatário</h2></header>
+    <div class="dialogo-corpo">
+      <div class="grade">
+        <div class="c5"><label for="dest-documento">CPF ou CNPJ</label>
+          <div class="com-botao"><input id="dest-documento" name="documento" required class="campo-doc" autocomplete="off">
+            <button type="button" class="botao pequeno" id="dest-consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar CNPJ</button></div></div>
+        <div class="c7"><label for="dest-nome">Nome ou razão social</label><input id="dest-nome" name="nome" required maxlength="60"></div>
+        <div class="c5"><label for="dest-ind-ie">Contribuinte do ICMS (indIEDest)</label><select id="dest-ind-ie" name="indIeDest">
+          <option value="9">9 — Não contribuinte</option>
+          <option value="1">1 — Contribuinte com IE</option>
+          <option value="2">2 — Contribuinte isento de IE</option></select></div>
+        <div class="c3"><label for="dest-ie">Inscrição estadual</label><input id="dest-ie" name="ie" autocomplete="off"></div>
+        <div class="c4"><label for="dest-email">E-mail</label><input id="dest-email" name="email" type="email" maxlength="60"></div>
+      </div>
+      <fieldset class="bloco">
+        <legend>Endereço</legend>
+        <div class="grade">
+          <div class="c3"><label for="dest-cep">CEP</label>
+            <div class="com-botao"><input id="dest-cep" name="cep" required inputmode="numeric" autocomplete="off">
+              <button type="button" class="botao pequeno" id="dest-consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
+          <div class="c7"><label for="dest-logradouro">Logradouro</label><input id="dest-logradouro" name="logradouro" required maxlength="60"></div>
+          <div class="c2"><label for="dest-numero">Número</label><input id="dest-numero" name="numero" required maxlength="60"></div>
+          <div class="c4"><label for="dest-complemento">Complemento</label><input id="dest-complemento" name="complemento" maxlength="60"></div>
+          <div class="c4"><label for="dest-bairro">Bairro</label><input id="dest-bairro" name="bairro" required maxlength="60"></div>
+          <div class="c4"><label for="dest-municipio">Município</label><input id="dest-municipio" name="municipio" required maxlength="60"></div>
+          <div class="c4"><label for="dest-ibge">Código IBGE do município</label><input id="dest-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
+          <div class="c2"><label for="dest-uf">UF</label><select id="dest-uf" name="uf"><option value="SP">SP</option></select></div>
+          <div class="c4"><label for="dest-telefone">Telefone</label><input id="dest-telefone" name="telefone" inputmode="tel"></div>
+        </div>
+      </fieldset>
+      <div id="erro-destinatario" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= produto ======================= -->
+<dialog id="dlg-produto" class="estreito" aria-labelledby="titulo-produto">
+  <form method="dialog" id="form-produto" novalidate>
+    <header class="dialogo-topo"><h2 id="titulo-produto">Novo produto</h2></header>
+    <div class="dialogo-corpo">
+      <div class="grade">
+        <div class="c4"><label for="prod-codigo">Código</label><input id="prod-codigo" name="codigo" required maxlength="60" autocomplete="off"></div>
+        <div class="c8"><label for="prod-descricao">Descrição</label><input id="prod-descricao" name="descricao" required maxlength="120"></div>
+        <div class="c4"><label for="prod-ncm">NCM</label><input id="prod-ncm" name="ncm" required inputmode="numeric" maxlength="10" autocomplete="off"></div>
+        <div class="c4"><label for="prod-unidade">Unidade</label><input id="prod-unidade" name="unidade" required maxlength="6" value="UN"></div>
+        <div class="c4"><label for="prod-preco">Preço (R$)</label><input id="prod-preco" name="preco" required inputmode="decimal" autocomplete="off"></div>
+      </div>
+      <p class="ajuda">Preço com até 4 casas decimais. Tributação fixa nesta versão: Simples Nacional, CSOSN 102, CFOP 5102.</p>
+      <div id="erro-produto" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= revisão da emissão ======================= -->
+<dialog id="dlg-revisao" class="largo revisao" aria-labelledby="titulo-revisao">
+  <form method="dialog" id="form-revisao">
+    <header class="dialogo-topo">
+      <h2 id="titulo-revisao">Revise antes de emitir</h2>
+      <p class="ajuda">Ao confirmar, o número é reservado e a NF-e vai para a homologação da SEFAZ-SP.</p>
+    </header>
+    <div class="dialogo-corpo">
+      <div id="revisao-quadro"></div>
+      <div id="erro-revisao" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Voltar e corrigir</button><button class="botao primario" value="confirmar" id="revisao-confirmar">Confirmar e emitir</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= detalhe da nota ======================= -->
+<dialog id="dlg-nota" class="largo" aria-labelledby="titulo-nota">
+  <form method="dialog">
+    <header class="dialogo-topo">
+      <h2 id="titulo-nota">Nota</h2>
+      <p class="ajuda" id="nota-resumo"></p>
+    </header>
+    <div class="dialogo-corpo">
+      <div id="nota-situacao"></div>
+      <div id="nota-dados"></div>
+      <fieldset class="bloco">
+        <legend>Tentativas de envio</legend>
+        <div class="cartao tabela">
+          <table>
+            <caption class="sr">Histórico de tentativas</caption>
+            <thead><tr><th scope="col">Quando</th><th scope="col">Chave</th><th scope="col">Retorno</th></tr></thead>
+            <tbody id="nota-tentativas"></tbody>
+          </table>
+        </div>
+      </fieldset>
+    </div>
+    <div class="acoes">
+      <button type="button" class="botao" id="nota-reenviar" hidden>Corrigir e reenviar</button>
+      <button type="button" class="botao" id="nota-consultar" hidden>Consultar na SEFAZ</button>
+      <span class="espaco"></span>
+      <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
+      <button class="botao primario" value="fechar">Fechar</button>
+    </div>
   </form>
 </dialog>
 

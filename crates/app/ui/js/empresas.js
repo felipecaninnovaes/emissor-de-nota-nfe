@@ -14,6 +14,7 @@ $("#mostrar-desativadas").addEventListener("change", carregarEmpresas);
 export async function carregarEmpresas() {
   empresas = await invoke("listar_empresas", { incluirDesativadas: $("#mostrar-desativadas").checked });
   renderizar();
+  document.dispatchEvent(new CustomEvent("empresas-atualizadas"));
 }
 
 function formatarCnpj(c) {
