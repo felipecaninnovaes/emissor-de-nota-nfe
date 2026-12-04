@@ -82,13 +82,6 @@ impl Banco {
 
 /// O emitente já tem alguma nota gravada (em qualquer situação)?
 async fn tem_nota(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, empresa_id: i64) -> Resultado<bool> {
-    let tem = sqlx::query("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nota')")
-        .fetch_one(&mut **tx)
-        .await?
-        .get::<bool, _>(0);
-    if !tem {
-        return Ok(false);
-    }
     Ok(sqlx::query("SELECT EXISTS (SELECT 1 FROM nota WHERE empresa_id = ?)")
         .bind(empresa_id)
         .fetch_one(&mut **tx)

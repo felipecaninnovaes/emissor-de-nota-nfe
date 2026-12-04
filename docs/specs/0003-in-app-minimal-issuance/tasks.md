@@ -26,7 +26,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-db/migrations/0005_destinatarios_produtos.sql`, `crates/nfe-db/src/{destinatarios,produtos}.rs`
   - Teste: `nfe-db/tests/{destinatarios,produtos}.rs` (CA4, CA5, CA7)
   - Verificar: `just test -p nfe-db destinatarios`, `just test -p nfe-db produtos`
-- [ ] **T6** — `nfe-db` 0006: notas, tentativas e XMLs; reserva com compare-and-swap; reenvio; `enviando` vira incerta; série bloqueada com nota
+- [x] **T6** — `nfe-db` 0006: notas, tentativas e XMLs; reserva com compare-and-swap; reenvio; `enviando` vira incerta; série bloqueada com nota
   - Requisitos: R2, R7, R8, R9, R11
   - Arquivos: `crates/nfe-db/migrations/0006_notas.sql`, `crates/nfe-db/src/notas.rs`
   - Teste: `nfe-db/tests/notas.rs` (CA3, número esperado divergente, reenvio com mesmo número)
