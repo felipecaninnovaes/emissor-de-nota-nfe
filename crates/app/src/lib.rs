@@ -10,6 +10,7 @@ pub mod pasta_dados;
 pub mod raizes;
 pub mod registro;
 pub mod servicos;
+pub mod xsd;
 
 pub use estado::{COFRE_BLOQUEADO, Estado, Sessao};
 

@@ -31,7 +31,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-db/migrations/0006_notas.sql`, `crates/nfe-db/src/notas.rs`
   - Teste: `nfe-db/tests/notas.rs` (CA3, número esperado divergente, reenvio com mesmo número)
   - Verificar: `just test -p nfe-db notas`
-- [ ] **T7** — App: XSD embutido e extraído para pasta temporária
+- [x] **T7** — App: XSD embutido e extraído para pasta temporária
   - Requisitos: R7
   - Arquivos: `crates/app/src/xsd.rs`
   - Teste: `emissor_nfe::xsd::tests` (cobre todos os `.xsd` de `xsd/nfe-v4.00/`)
