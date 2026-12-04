@@ -16,7 +16,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-core/src/cadastro.rs`
   - Teste: `nfe_core::cadastro::tests::*`
   - Verificar: `just test -p nfe-core cadastro`
-- [ ] **T4** — `nfe-db` 0004: responsável técnico, série e próximo número, com auditoria
+- [x] **T4** — `nfe-db` 0004: responsável técnico, série e próximo número, com auditoria
   - Requisitos: R1, R2, R14
   - Arquivos: `crates/nfe-db/migrations/0004_responsavel_e_numeracao.sql`, `crates/nfe-db/src/{responsavel,numeracao}.rs`
   - Teste: `nfe-db/tests/numeracao.rs` (CA2, responsável técnico sem CSRT na auditoria)

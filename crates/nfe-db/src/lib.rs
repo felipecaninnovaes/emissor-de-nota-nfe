@@ -8,6 +8,8 @@ mod abertura;
 pub mod certificados;
 pub mod cofre;
 pub mod empresas;
+pub mod numeracao;
+pub mod responsavel;
 
 use std::str::FromStr;
 
@@ -157,6 +159,16 @@ pub(crate) async fn auditar_em(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     acao: &str,
     empresa_id: i64,
+    detalhe: &str,
+) -> Resultado<()> {
+    auditar_opcional_em(tx, acao, Some(empresa_id), detalhe).await
+}
+
+/// Como [`auditar_em`], para ações que não são de um emitente (ex.: responsável técnico).
+pub(crate) async fn auditar_opcional_em(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    acao: &str,
+    empresa_id: Option<i64>,
     detalhe: &str,
 ) -> Resultado<()> {
     sqlx::query("INSERT INTO auditoria (quando, acao, empresa_id, detalhe) VALUES (?, ?, ?, ?)")

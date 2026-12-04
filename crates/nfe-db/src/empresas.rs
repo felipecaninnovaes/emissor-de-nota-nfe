@@ -96,7 +96,7 @@ pub struct Empresa {
     pub ativa: bool,
 }
 
-fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
+pub(crate) fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
     ErroCadastro {
         campo,
         motivo: motivo.into(),
@@ -104,14 +104,19 @@ fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
 }
 
 /// Texto obrigatório do leiaute (`TString`), de `min` a 60 caracteres, sem espaços nas pontas.
-fn texto(campo: &'static str, valor: &str, min: usize) -> Result<String, ErroCadastro> {
+pub(crate) fn texto(campo: &'static str, valor: &str, min: usize) -> Result<String, ErroCadastro> {
+    texto_ate(campo, valor, min, 60)
+}
+
+/// Como [`texto`], com o máximo do campo no leiaute.
+pub(crate) fn texto_ate(campo: &'static str, valor: &str, min: usize, max: usize) -> Result<String, ErroCadastro> {
     let valor = valor.trim();
     let n = valor.chars().count();
     if n == 0 {
         return Err(erro(campo, "obrigatório"));
     }
-    if n < min || n > 60 {
-        return Err(erro(campo, format!("de {min} a 60 caracteres")));
+    if n < min || n > max {
+        return Err(erro(campo, format!("de {min} a {max} caracteres")));
     }
     if !texto_tstring_valido(valor) {
         return Err(erro(campo, "tem caractere não aceito pela NF-e"));
@@ -120,14 +125,14 @@ fn texto(campo: &'static str, valor: &str, min: usize) -> Result<String, ErroCad
 }
 
 /// Texto opcional: vazio vira `None`.
-fn texto_opcional(campo: &'static str, valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
+pub(crate) fn texto_opcional(campo: &'static str, valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
     match valor.map(str::trim).filter(|v| !v.is_empty()) {
         Some(v) => texto(campo, v, 1).map(Some),
         None => Ok(None),
     }
 }
 
-fn telefone(valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
+pub(crate) fn telefone(valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
     let Some(valor) = valor.map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
@@ -141,7 +146,7 @@ fn telefone(valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
     Ok(Some(digitos))
 }
 
-fn email(valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
+pub(crate) fn email(valor: Option<&str>) -> Result<Option<String>, ErroCadastro> {
     let Some(valor) = valor.map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
@@ -187,7 +192,7 @@ const SELECT_EMPRESA: &str = "SELECT e.id, p.documento, p.nome, p.nome_fantasia,
     p.complemento, p.bairro, p.codigo_municipio, p.municipio, p.uf, p.cep, p.telefone, p.email, e.ie, e.crt,
     e.ambiente, e.ativa FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id";
 
-fn invalido(campo: &str, e: impl std::fmt::Display) -> ErroBanco {
+pub(crate) fn invalido(campo: &str, e: impl std::fmt::Display) -> ErroBanco {
     ErroBanco::DadoInvalido(format!("{campo}: {e}"))
 }
 
