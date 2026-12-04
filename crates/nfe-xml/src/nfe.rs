@@ -98,8 +98,8 @@ pub struct Item {
     pub unidade: String,
     /// Quantidade em décimos de milésimo (1,5 = 15000).
     pub quantidade_e4: u64,
-    /// Valor unitário em centavos.
-    pub valor_unitario_centavos: u64,
+    /// Valor unitário em décimos de milésimo (12,3456 = 123456). Sai no XML com 2 a 4 casas.
+    pub valor_unitario_e4: u64,
 }
 
 /// Alíquotas do IBS e da CBS em décimos de milésimo de ponto percentual (0,9% = 9000).
@@ -192,24 +192,34 @@ fn decimal_e4(v: u64) -> String {
     format!("{}.{:04}", v / 10_000, v % 10_000)
 }
 
+/// Valor com 4 casas escrito com 2 a 4: corta os zeros à direita depois da 2ª casa.
+fn decimal_2_a_4_casas(v: u64) -> String {
+    let mut s = decimal_e4(v);
+    while s.len() - s.find('.').unwrap_or(0) > 3 && s.ends_with('0') {
+        s.pop();
+    }
+    s
+}
+
 /// Teto de `vProd` e dos totais (`TDec_1302`: 13 dígitos inteiros e 2 decimais), em centavos.
 const MAX_VALOR_CENTAVOS: u64 = 10u64.pow(15) - 1;
 /// Teto de `qCom` (`TDec_1104v`: 11 dígitos inteiros), em décimos de milésimo.
 const MAX_QUANTIDADE_E4: u64 = 10u64.pow(15) - 1;
-/// Teto de `vUnCom` com 2 casas (`TDec_1110v`: 11 dígitos inteiros), em centavos.
-const MAX_VALOR_UNITARIO_CENTAVOS: u64 = 10u64.pow(13) - 1;
+/// Teto de `vUnCom` com 4 casas (`TDec_1110v`: 11 dígitos inteiros), em décimos de milésimo.
+const MAX_VALOR_UNITARIO_E4: u64 = 10u64.pow(15) - 1;
 /// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
 const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
 
 /// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
-fn valor_do_item(quantidade_e4: u64, valor_unitario_centavos: u64) -> Result<u64, NfeInvalida> {
+pub fn valor_do_item(quantidade_e4: u64, valor_unitario_e4: u64) -> Result<u64, NfeInvalida> {
     if quantidade_e4 > MAX_QUANTIDADE_E4 {
         return Err(NfeInvalida::ValorGrandeDemais("qCom"));
     }
-    if valor_unitario_centavos > MAX_VALOR_UNITARIO_CENTAVOS {
+    if valor_unitario_e4 > MAX_VALOR_UNITARIO_E4 {
         return Err(NfeInvalida::ValorGrandeDemais("vUnCom"));
     }
-    let v = (u128::from(quantidade_e4) * u128::from(valor_unitario_centavos) + 5_000) / 10_000;
+    // e4 × e4 = e8; para centavos, divide por 10^6 arredondando meio para cima.
+    let v = (u128::from(quantidade_e4) * u128::from(valor_unitario_e4) + 500_000) / 1_000_000;
     match u64::try_from(v) {
         Ok(v) if v <= MAX_VALOR_CENTAVOS => Ok(v),
         _ => Err(NfeInvalida::ValorGrandeDemais("vProd")),
@@ -363,7 +373,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
             return Err(NfeInvalida::ValorGrandeDemais(campo));
         }
     }
-    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_centavos)?;
+    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_e4)?;
     if v_prod == 0 {
         return Err(NfeInvalida::ValorZero);
     }
@@ -433,12 +443,12 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.campo("CFOP", "5102");
     x.campo("uCom", &it.unidade);
     x.campo("qCom", decimal_e4(it.quantidade_e4));
-    x.campo("vUnCom", centavos(it.valor_unitario_centavos));
+    x.campo("vUnCom", decimal_2_a_4_casas(it.valor_unitario_e4));
     x.campo("vProd", centavos(v_prod));
     x.campo("cEANTrib", "SEM GTIN");
     x.campo("uTrib", &it.unidade);
     x.campo("qTrib", decimal_e4(it.quantidade_e4));
-    x.campo("vUnTrib", centavos(it.valor_unitario_centavos));
+    x.campo("vUnTrib", decimal_2_a_4_casas(it.valor_unitario_e4));
     x.campo("indTot", "1");
     x.fechar("prod");
 
@@ -613,7 +623,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
             ncm: "61091000".into(),
             unidade: "UN".into(),
             quantidade_e4: 20_000,
-            valor_unitario_centavos: 5_000,
+            valor_unitario_e4: 500_000,
         },
         ibs_cbs: IbsCbs::ano_teste_2026(),
         responsavel_tecnico: ResponsavelTecnico {
@@ -666,25 +676,64 @@ mod tests {
         d.item.quantidade_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("qCom"))));
         let mut d = dados_de_exemplo();
-        d.item.valor_unitario_centavos = u64::MAX;
+        d.item.valor_unitario_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vUnCom"))));
         // Os dois no limite: o produto passa de 13 dígitos inteiros.
         let mut d = dados_de_exemplo();
         d.item.quantidade_e4 = MAX_QUANTIDADE_E4;
-        d.item.valor_unitario_centavos = MAX_VALOR_UNITARIO_CENTAVOS;
+        d.item.valor_unitario_e4 = MAX_VALOR_UNITARIO_E4;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vProd"))));
         let mut d = dados_de_exemplo();
         d.ibs_cbs.p_cbs_e4 = u32::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBS"))));
         // Maior valor aceito: 9.999.999.999.999,99 com alíquota de 100%.
         assert_eq!(
-            valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100).unwrap(),
+            valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100 * 100).unwrap(),
             MAX_VALOR_CENTAVOS / 100
         );
         assert_eq!(
             aplicar_aliquota(MAX_VALOR_CENTAVOS, MAX_ALIQUOTA_E4),
             MAX_VALOR_CENTAVOS
         );
+    }
+
+    #[test]
+    fn xml_da_fase_0_nao_muda() {
+        // Gerado antes do preço com 4 casas: o XML de um mesmo `DadosNfe` não muda (spec 0003).
+        // O arquivo termina com uma quebra de linha (hook `end-of-file-fixer`), que o XML não tem.
+        let esperado = include_str!("../tests/fixtures/nfe-fase0.xml");
+        let esperado = esperado.strip_suffix('\n').unwrap_or(esperado);
+        assert_eq!(gerar_nfe(&dados_de_exemplo()).unwrap().xml, esperado);
+    }
+
+    #[test]
+    fn preco_unitario_com_ate_4_casas() {
+        let mut d = dados_de_exemplo();
+        // 3 × 12,3456 = 37,0368 → 37,04.
+        d.item.quantidade_e4 = 30_000;
+        d.item.valor_unitario_e4 = 123_456;
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(xml.contains("<vUnCom>12.3456</vUnCom>"));
+        assert!(xml.contains("<vUnTrib>12.3456</vUnTrib>"));
+        assert!(xml.contains("<vProd>37.04</vProd>"));
+        // 1 × 0,125 = 0,125 → 0,13 (meio para cima); 3ª casa sem zero à direita.
+        d.item.quantidade_e4 = 10_000;
+        d.item.valor_unitario_e4 = 1_250;
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(xml.contains("<vUnCom>0.125</vUnCom>"));
+        assert!(xml.contains("<vProd>0.13</vProd>"));
+        // Zeros depois da 2ª casa são cortados.
+        d.item.valor_unitario_e4 = 105_000;
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<vUnCom>10.50</vUnCom>"));
+    }
+
+    #[test]
+    fn decimal_de_2_a_4_casas() {
+        assert_eq!(decimal_2_a_4_casas(0), "0.00");
+        assert_eq!(decimal_2_a_4_casas(10_000), "1.00");
+        assert_eq!(decimal_2_a_4_casas(10_100), "1.01");
+        assert_eq!(decimal_2_a_4_casas(10_010), "1.001");
+        assert_eq!(decimal_2_a_4_casas(10_001), "1.0001");
     }
 
     #[test]
@@ -763,7 +812,9 @@ mod tests {
             id: "01".into(),
             csrt: "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO".into(),
         });
-        for dados in [dados_de_exemplo(), d] {
+        let mut quatro_casas = dados_de_exemplo();
+        quatro_casas.item.valor_unitario_e4 = 123_456;
+        for dados in [dados_de_exemplo(), d, quatro_casas] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }

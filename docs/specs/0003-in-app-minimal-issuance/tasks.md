@@ -6,7 +6,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: —
   - Arquivos: `docs/specs/0003-*/`, `docs/adr/0009-*.md`, `docs/adr/README.md`
   - Verificar: `just check`
-- [ ] **T2** — `nfe-xml`: preço unitário com até 4 casas; a CLI se ajusta
+- [x] **T2** — `nfe-xml`: preço unitário com até 4 casas; a CLI se ajusta
   - Requisitos: R4, R7
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-poc/src/config.rs`
   - Teste: XML da Fase 0 idêntico byte a byte; NF-e com preço de 4 casas passa no XSD (`#[ignore]`)

@@ -256,7 +256,11 @@ impl Config {
             ncm: i.ncm.clone(),
             unidade: i.unidade.clone(),
             quantidade_e4: decimal(&i.quantidade, 4).context("item.quantidade")?,
-            valor_unitario_centavos: decimal(&i.valor_unitario, 2).context("item.valor_unitario")?,
+            // A CLI continua aceitando só 2 casas; o gerador recebe em décimos de milésimo.
+            valor_unitario_e4: decimal(&i.valor_unitario, 2)
+                .context("item.valor_unitario")?
+                .checked_mul(100)
+                .context("item.valor_unitario: valor grande demais")?,
         })
     }
 
@@ -331,7 +335,7 @@ mod tests {
     fn exemplo_versionado_e_valido() {
         let c = Config::de_texto(EXEMPLO).unwrap();
         assert_eq!(c.emitente.endereco.uf, Uf::Sp);
-        assert_eq!(c.item().unwrap().valor_unitario_centavos, 5_000);
+        assert_eq!(c.item().unwrap().valor_unitario_e4, 500_000);
         assert_eq!(c.ibs_cbs().unwrap().p_cbs_e4, 9_000);
     }
 
