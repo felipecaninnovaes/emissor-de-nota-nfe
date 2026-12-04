@@ -5,7 +5,10 @@ mod chave;
 mod documento;
 mod tipos;
 
-pub use cadastro::{Cep, CodigoMunicipio, Crt, ErroCadastro, InscricaoEstadual, uf_do_emitente};
+pub use cadastro::{
+    Cep, CodigoMunicipio, Crt, DocumentoPessoa, ErroCadastro, InscricaoEstadual, Ncm, decimal_e4, ie_do_destinatario,
+    uf_do_emitente,
+};
 pub use chave::{CamposChave, ChaveAcesso, ChaveInvalida, CodigoNumerico, MODELO_NFE, TP_EMIS_NORMAL, gerar_cnf};
 pub use documento::{Cnpj, Cpf, DocumentoInvalido};
 pub use tipos::{FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf, ValorInvalido, texto_tstring_valido};

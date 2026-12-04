@@ -11,7 +11,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-poc/src/config.rs`
   - Teste: XML da Fase 0 idêntico byte a byte; NF-e com preço de 4 casas passa no XSD (`#[ignore]`)
   - Verificar: `just test -p nfe-xml`, `just test-xml`
-- [ ] **T3** — `nfe-core`: `Ncm`, documento do destinatário, regra do `indIEDest`, quantidade e preço decimais
+- [x] **T3** — `nfe-core`: `Ncm`, documento do destinatário, regra do `indIEDest`, quantidade e preço decimais
   - Requisitos: R3, R4, R5
   - Arquivos: `crates/nfe-core/src/cadastro.rs`
   - Teste: `nfe_core::cadastro::tests::*`
