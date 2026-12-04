@@ -100,11 +100,14 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
 /// Descarta a chave da memória e fecha o banco; os comandos de dados voltam a responder
 /// "cofre bloqueado" até a senha ser informada de novo.
 ///
-/// Com um "Status da SEFAZ" em andamento, recusa: fechar o banco agora faria a consulta perder a
-/// auditoria dela. Falha ao auditar o bloqueio não impede o bloqueio (fica no log).
+/// Com uma operação na SEFAZ em andamento (status, emissão ou consulta da nota), recusa: fechar o
+/// banco agora faria a operação perder o resultado e a auditoria (spec 0003, R13). Falha ao auditar
+/// o bloqueio não impede o bloqueio (fica no log).
 pub async fn bloquear(estado: &Estado) -> R<()> {
-    if estado.status_em_andamento() {
-        return Err("aguarde a consulta de status da SEFAZ terminar para bloquear".into());
+    if estado.operacao_em_andamento() {
+        return Err(
+            "aguarde a consulta de status, a emissão ou a consulta da nota na SEFAZ terminar para bloquear".into(),
+        );
     }
     if let Some(sessao) = estado.trocar_sessao(None) {
         if let Err(e) = sessao.banco.auditar("cofre_bloqueado", None, None).await {

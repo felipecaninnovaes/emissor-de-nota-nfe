@@ -6,4 +6,5 @@ pub mod certificados;
 pub mod cofre;
 pub mod consultas;
 pub mod empresas;
+pub mod notas;
 pub mod status;

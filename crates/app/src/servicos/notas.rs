@@ -1,0 +1,352 @@
+//! Emissão e notas no app (spec 0003, R1, R5 a R11, R13 e R14; ADR 0009).
+//!
+//! A ordem da emissão é a da ADR 0009: trava do emitente, montagem, assinatura e XSD, cliente da
+//! SEFAZ; só então a reserva do número, que grava a NF-e assinada na mesma transação; depois o envio
+//! e o desfecho. O app nunca reenvia sozinho: a nota incerta espera o "Consultar na SEFAZ".
+
+use chrono::{DateTime, FixedOffset, Local, Utc};
+use serde::Serialize;
+
+use nfe_cert::CertificadoA1;
+use nfe_core::{ChaveAcesso, NumeroNf, gerar_cnf};
+use nfe_db::notas::{DadosTentativa, Desfecho, Nota, Situacao, Tentativa, TipoXml};
+use nfe_db::numeracao::Numeracao;
+use nfe_db::{Banco, ErroBanco};
+use nfe_sefaz::{Sefaz, Servico};
+use nfe_xml::{Esquema, ValidadorXsd};
+
+use crate::emissao::desfecho::{self, AposEnvio};
+use crate::emissao::montagem::{self, FormularioEmissao, Montada, Revisao};
+use crate::estado::EmAndamento;
+use crate::{Estado, R, Sessao, texto};
+
+/// Se o emitente pode emitir agora e, se não, por quê (R1, R10; casos de borda do certificado).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Disponibilidade {
+    pub disponivel: bool,
+    pub motivos: Vec<String>,
+    pub numeracao: Numeracao,
+}
+
+const SEM_RESPONSAVEL: &str = "configure o responsável técnico (CNPJ, contato, e-mail e telefone) antes de emitir";
+
+async fn motivos_de_bloqueio(banco: &Banco, sessao: &Sessao, empresa_id: i64, agora: DateTime<Utc>) -> R<Vec<String>> {
+    let mut motivos = Vec::new();
+    if banco.responsavel_tecnico().await.map_err(texto)?.is_none() {
+        motivos.push(SEM_RESPONSAVEL.to_owned());
+    }
+    let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
+    if !empresa.ativa {
+        motivos.push("o emitente está desativado; reative-o para emitir".into());
+    }
+    match banco.certificado_ativo(&sessao.cofre, empresa_id).await {
+        Ok(c) if c.info().vencido_em(agora) => motivos.push(
+            "o certificado ativo está vencido ou fora da validade; importe o certificado novo do emitente".into(),
+        ),
+        Ok(_) => {}
+        Err(ErroBanco::NaoEncontrado(_)) => {
+            motivos.push("sem certificado ativo: importe o certificado A1 do emitente".into())
+        }
+        Err(e) => return Err(texto(e)),
+    }
+    if let Some(n) = banco.nota_pendente(empresa_id).await.map_err(texto)? {
+        motivos.push(format!(
+            "a nota série {} número {} está em situação incerta: use \"Consultar na SEFAZ\" antes de emitir outra",
+            n.serie, n.numero
+        ));
+    }
+    Ok(motivos)
+}
+
+pub async fn disponibilidade(estado: &Estado, empresa_id: i64) -> R<Disponibilidade> {
+    disponibilidade_em(estado, empresa_id, Utc::now()).await
+}
+
+pub async fn disponibilidade_em(estado: &Estado, empresa_id: i64, agora: DateTime<Utc>) -> R<Disponibilidade> {
+    let sessao = estado.sessao()?;
+    let banco = &sessao.banco;
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
+    Ok(Disponibilidade {
+        disponivel: motivos.is_empty(),
+        motivos,
+        numeracao: banco.numeracao(empresa_id).await.map_err(texto)?,
+    })
+}
+
+/// Monta a nota com o que está no banco agora, sem gravar nada.
+async fn montar(
+    banco: &Banco,
+    empresa_id: i64,
+    formulario: &FormularioEmissao,
+    serie: u16,
+    numero: u32,
+    cnf: nfe_core::CodigoNumerico,
+    emissao: DateTime<FixedOffset>,
+) -> R<Montada> {
+    let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
+    let destinatario = banco.destinatario(formulario.destinatario_id).await.map_err(texto)?;
+    let produto = banco.produto(formulario.produto_id).await.map_err(texto)?;
+    let responsavel = banco
+        .responsavel_tecnico()
+        .await
+        .map_err(texto)?
+        .ok_or(SEM_RESPONSAVEL)?;
+    montagem::montar(
+        &empresa,
+        &destinatario,
+        &produto,
+        &responsavel,
+        formulario,
+        serie,
+        numero,
+        cnf,
+        emissao,
+    )
+}
+
+fn agora_local() -> DateTime<FixedOffset> {
+    let agora = Local::now().fixed_offset();
+    // `dhEmi` sem frações de segundo.
+    agora - chrono::Duration::nanoseconds(i64::from(agora.timestamp_subsec_nanos()))
+}
+
+/// Revisão antes do envio (R5, R6): confere tudo e mostra série e número que serão usados, sem
+/// gravar nada nem reservar número.
+pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEmissao) -> R<Revisao> {
+    let sessao = estado.sessao()?;
+    let banco = &sessao.banco;
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, Utc::now()).await?;
+    if !motivos.is_empty() {
+        return Err(motivos.join("; "));
+    }
+    let n = banco.numeracao(empresa_id).await.map_err(texto)?;
+    let cnf = gerar_cnf(NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?);
+    Ok(montar(
+        banco,
+        empresa_id,
+        &formulario,
+        n.serie,
+        n.proximo_numero,
+        cnf,
+        agora_local(),
+    )
+    .await?
+    .revisao)
+}
+
+/// NF-e pronta para enviar: assinada, validada no XSD e com o lote montado.
+struct Assinada {
+    montada: Montada,
+    chave: ChaveAcesso,
+    nfe: String,
+    lote: String,
+}
+
+fn assinar(montada: Montada, certificado: &CertificadoA1, validador: &impl ValidadorXsd) -> R<Assinada> {
+    let gerada = nfe_xml::gerar_nfe(&montada.dados).map_err(|e| format!("NF-e inválida: {e}"))?;
+    let nfe = gerada.assinar(certificado).map_err(texto)?;
+    let id_lote = u64::try_from(montada.dados.emissao.timestamp()).unwrap_or(1);
+    let lote = nfe_xml::lote_nfe(&nfe, id_lote);
+    validador
+        .validar(&lote, Esquema::EnviNFe)
+        .map_err(|e| format!("NF-e recusada antes do envio, nada foi gravado: {e}"))?;
+    Ok(Assinada {
+        montada,
+        chave: gerada.chave,
+        nfe,
+        lote,
+    })
+}
+
+/// O certificado ativo, já conferido pela disponibilidade.
+async fn certificado(sessao: &Sessao, empresa_id: i64) -> R<CertificadoA1> {
+    sessao
+        .banco
+        .certificado_ativo(&sessao.cofre, empresa_id)
+        .await
+        .map_err(texto)
+}
+
+/// Envia a tentativa já gravada e registra o desfecho (uma consulta de recibo no máximo).
+async fn enviar_e_registrar<S: Sefaz>(
+    banco: &Banco,
+    sefaz: &S,
+    validador: &impl ValidadorXsd,
+    nota_id: i64,
+    tentativa_id: i64,
+    assinada: &Assinada,
+) -> R<Nota> {
+    let chave = assinada.chave.as_str();
+    let mut retornos: Vec<(TipoXml, String)> = Vec::new();
+    let retorno = sefaz.enviar(Servico::Autorizacao, &assinada.lote).await;
+    if let Ok(xml) = &retorno {
+        retornos.push((TipoXml::AutorizacaoRet, xml.clone()));
+    }
+    let desfecho = match desfecho::apos_envio(chave, &assinada.nfe, &retorno) {
+        AposEnvio::Desfecho(d) => d,
+        AposEnvio::ConsultarRecibo(recibo) => {
+            let pedido = nfe_xml::pedido_consulta_recibo(&recibo)
+                .map_err(texto)
+                .and_then(|p| validador.validar(&p, Esquema::ConsReciNFe).map(|()| p).map_err(texto));
+            match pedido {
+                Ok(pedido) => {
+                    let retorno = sefaz.enviar(Servico::RetAutorizacao, &pedido).await;
+                    if let Ok(xml) = &retorno {
+                        retornos.push((TipoXml::ReciboRet, xml.clone()));
+                    }
+                    desfecho::apos_recibo(chave, &assinada.nfe, &retorno)
+                }
+                Err(e) => Desfecho::Incerta {
+                    c_stat: Some(103),
+                    x_motivo: format!(
+                        "recibo recebido, mas a consulta não pôde ser montada ({e}); use \"Consultar na SEFAZ\""
+                    ),
+                    falha: None,
+                },
+            }
+        }
+    };
+    let retornos: Vec<(TipoXml, &str)> = retornos.iter().map(|(t, x)| (*t, x.as_str())).collect();
+    let nota = banco
+        .registrar_desfecho(nota_id, tentativa_id, &retornos, &desfecho, "nfe_enviada")
+        .await
+        .map_err(texto)?;
+    tracing::info!(
+        nota_id,
+        situacao = nota.situacao.texto(),
+        c_stat = nota.c_stat,
+        "NF-e enviada"
+    );
+    Ok(nota)
+}
+
+fn dados_tentativa<'a>(assinada: &'a Assinada, formulario: &'a str, emitida_em: &'a str) -> DadosTentativa<'a> {
+    DadosTentativa {
+        chave: assinada.chave.as_str(),
+        nfe_assinada: &assinada.nfe,
+        destinatario_nome: &assinada.montada.revisao.destinatario,
+        valor_total_centavos: assinada.montada.revisao.valor_total_centavos,
+        emitida_em,
+        formulario,
+    }
+}
+
+/// Confirma a emissão revisada (R7, R8). `numero_esperado` é o da revisão: se a numeração mudou
+/// desde então, nada é gravado. `cliente` monta o acesso à SEFAZ (nos testes, uma simulada) e
+/// `validador` confere o XSD.
+pub async fn confirmar<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    numero_esperado: u32,
+    validador: &V,
+    cliente: F,
+) -> R<Nota>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1) -> R<S>,
+    V: ValidadorXsd,
+{
+    confirmar_em(
+        estado,
+        empresa_id,
+        formulario,
+        numero_esperado,
+        Utc::now(),
+        validador,
+        cliente,
+    )
+    .await
+}
+
+/// Como [`confirmar`], com a data que decide se o certificado está vencido.
+pub async fn confirmar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    numero_esperado: u32,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<Nota>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1) -> R<S>,
+    V: ValidadorXsd,
+{
+    let sessao = estado.sessao()?;
+    // Antes do primeiro `await`: segunda emissão, consulta ou "Bloquear" já veem esta (R13).
+    let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
+    let banco = &sessao.banco;
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
+    if !motivos.is_empty() {
+        return Err(motivos.join("; "));
+    }
+    let n = banco.numeracao(empresa_id).await.map_err(texto)?;
+    if n.proximo_numero != numero_esperado {
+        return Err(format!(
+            "a numeração mudou desde a revisão (agora o próximo número é {}); revise a nota de novo",
+            n.proximo_numero
+        ));
+    }
+    let numero = NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?;
+    let emissao = agora_local();
+    let montada = montar(
+        banco,
+        empresa_id,
+        &formulario,
+        n.serie,
+        n.proximo_numero,
+        gerar_cnf(numero),
+        emissao,
+    )
+    .await?;
+    let certificado = certificado(&sessao, empresa_id).await?;
+    let assinada = assinar(montada, &certificado, validador)?;
+    // O cliente antes da reserva: certificado recusado no mTLS não consome número.
+    let sefaz = cliente(&certificado)?;
+    let json = serde_json::to_string(&formulario).map_err(texto)?;
+    let emitida_em = emissao.to_rfc3339();
+    let (nota_id, tentativa_id) = banco
+        .reservar_numero(
+            empresa_id,
+            n.serie,
+            n.proximo_numero,
+            &dados_tentativa(&assinada, &json, &emitida_em),
+        )
+        .await
+        .map_err(texto)?;
+    enviar_e_registrar(banco, &sefaz, validador, nota_id, tentativa_id, &assinada).await
+}
+
+pub async fn listar(estado: &Estado, empresa_id: i64) -> R<Vec<Nota>> {
+    estado.sessao()?.banco.notas(empresa_id).await.map_err(texto)
+}
+
+/// Detalhe da nota (R11): chave, protocolo, histórico de tentativas e o que se pode fazer com ela.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetalheNota {
+    pub nota: Nota,
+    pub tentativas: Vec<Tentativa>,
+    /// Formulário da última tentativa, para corrigir a rejeitada.
+    pub formulario: Option<FormularioEmissao>,
+    pub pode_reenviar: bool,
+    pub pode_consultar: bool,
+    pub pode_exportar: bool,
+}
+
+pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
+    let banco = estado.sessao()?.banco;
+    let nota = banco.nota(nota_id).await.map_err(texto)?;
+    let tentativas = banco.tentativas(nota_id).await.map_err(texto)?;
+    Ok(DetalheNota {
+        formulario: serde_json::from_str(&nota.formulario).ok(),
+        pode_reenviar: nota.situacao == Situacao::Rejeitada && nota.reenviavel,
+        pode_consultar: nota.situacao == Situacao::Incerta,
+        pode_exportar: matches!(nota.situacao, Situacao::Autorizada | Situacao::Denegada),
+        nota,
+        tentativas,
+    })
+}

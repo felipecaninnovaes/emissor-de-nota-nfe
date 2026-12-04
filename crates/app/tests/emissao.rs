@@ -1,0 +1,406 @@
+//! Emissão no app com SEFAZ simulada, sem janela (spec 0003, R1, R5 a R8, R13; CA1, CA8 a CA14,
+//! CA16 parte, CA17 e CA19).
+
+mod comum;
+
+use comum::*;
+use emissor_nfe::emissao::montagem::FormularioEmissao;
+use emissor_nfe::servicos::{cadastros, cofre, notas, status};
+use nfe_db::notas::{Situacao, TipoXml};
+use nfe_sefaz::{ErroSefaz, Servico};
+use nfe_xml::retornos::exemplos::*;
+use nfe_xml::{Esquema, ValidadorXsd};
+
+fn formulario(c: &Cenario) -> FormularioEmissao {
+    FormularioEmissao {
+        destinatario_id: c.destinatario,
+        produto_id: c.produto,
+        quantidade: "2".into(),
+        preco_unitario: "50,00".into(),
+        natureza_operacao: "Venda de mercadoria".into(),
+        forma_pagamento: "17".into(),
+        consumidor_final: true,
+    }
+}
+
+fn autorizado() -> String {
+    ret_envi_protocolo(&prot_nfe(
+        "{CHAVE}",
+        "100",
+        "Autorizado o uso da NF-e",
+        Some("135260000000001"),
+    ))
+}
+
+async fn proximo(c: &Cenario) -> u32 {
+    cadastros::numeracao(&c.estado, c.empresa).await.unwrap().proximo_numero
+}
+
+async fn emitir(c: &Cenario, sefaz: &SefazSimulada) -> Result<nfe_db::notas::Nota, String> {
+    let n = proximo(c).await;
+    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(sefaz)).await
+}
+
+/// CA1: sem responsável técnico a emissão fica indisponível; configurado, fica disponível.
+#[tokio::test]
+async fn sem_responsavel_indisponivel() {
+    let c = cenario_com("emissao-ca1", true, false).await;
+    let d = notas::disponibilidade(&c.estado, c.empresa).await.unwrap();
+    assert!(!d.disponivel);
+    assert!(
+        d.motivos.iter().any(|m| m.contains("responsável técnico")),
+        "{:?}",
+        d.motivos
+    );
+    let sefaz = SefazSimulada::default();
+    let erro = emitir(&c, &sefaz).await.unwrap_err();
+    assert!(erro.contains("responsável técnico"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+
+    cadastros::salvar_responsavel_tecnico(&c.estado, formulario_responsavel())
+        .await
+        .unwrap();
+    let d = notas::disponibilidade(&c.estado, c.empresa).await.unwrap();
+    assert!(d.disponivel, "{:?}", d.motivos);
+    assert_eq!(d.numeracao.proximo_numero, 1);
+}
+
+#[tokio::test]
+async fn sem_certificado_indisponivel() {
+    let c = cenario_com("emissao-sem-cert", false, true).await;
+    let d = notas::disponibilidade(&c.estado, c.empresa).await.unwrap();
+    assert!(
+        d.motivos.iter().any(|m| m.contains("sem certificado ativo")),
+        "{:?}",
+        d.motivos
+    );
+}
+
+/// CA8: quantidade 0, preço 0 ou natureza vazia são recusados sem reservar número.
+#[tokio::test]
+async fn revisao_recusa_valores_invalidos() {
+    let c = cenario("emissao-ca8").await;
+    for (campo, mudar) in [
+        (
+            "quantidade",
+            (|f: &mut FormularioEmissao| f.quantidade = "0".into()) as fn(&mut FormularioEmissao),
+        ),
+        ("preço unitário", |f| f.preco_unitario = "0,00".into()),
+        ("natureza da operação", |f| f.natureza_operacao = "  ".into()),
+        ("forma de pagamento", |f| f.forma_pagamento = "99".into()),
+        ("consumidor final", |f| f.consumidor_final = false),
+    ] {
+        let mut f = formulario(&c);
+        mudar(&mut f);
+        let erro = notas::preparar(&c.estado, c.empresa, f).await.unwrap_err();
+        assert!(erro.contains(campo), "{campo}: {erro}");
+    }
+    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// CA9 e R6: a revisão mostra o que vai na nota e não grava nada.
+#[tokio::test]
+async fn revisao_nao_grava() {
+    let c = cenario("emissao-ca9").await;
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    assert_eq!((r.serie, r.numero), (1, 1));
+    assert_eq!(r.valor_total_centavos, 10_000);
+    assert_eq!(r.destinatario, "Maria & Filhos <Teste>");
+    assert_eq!(r.forma_pagamento, "17 — PIX");
+    assert!(
+        r.tributos.iter().any(|t| t.starts_with("CBS 0,9%: R$ 0,90")),
+        "{:?}",
+        r.tributos
+    );
+    // "Cancelar" é simplesmente não confirmar.
+    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// R4: preço com 4 casas; o total arredonda para centavos.
+#[tokio::test]
+async fn revisao_com_quatro_casas() {
+    let c = cenario("emissao-4casas").await;
+    let mut f = formulario(&c);
+    f.quantidade = "3".into();
+    f.preco_unitario = "0,3333".into();
+    let r = notas::preparar(&c.estado, c.empresa, f).await.unwrap();
+    assert_eq!(r.item.preco_unitario_e4, 3_333);
+    assert_eq!(r.valor_total_centavos, 100);
+}
+
+/// CA11: NF-e recusada no XSD não vai à SEFAZ nem consome número.
+#[tokio::test]
+async fn xsd_recusado_nao_reserva() {
+    let c = cenario("emissao-ca11").await;
+    let sefaz = SefazSimulada::default();
+    let erro = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &ValidadorRecusa, |_| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap_err();
+    assert!(erro.contains("nada foi gravado"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// O número da revisão tem de ser o atual: se mudou, nada é gravado.
+#[tokio::test]
+async fn numeracao_mudou_desde_a_revisao() {
+    let c = cenario("emissao-mudou").await;
+    cadastros::alterar_numeracao(
+        &c.estado,
+        c.empresa,
+        nfe_db::numeracao::Numeracao {
+            serie: 1,
+            proximo_numero: 15,
+        },
+    )
+    .await
+    .unwrap();
+    let sefaz = SefazSimulada::default();
+    let erro = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &ValidadorAceita, |_| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap_err();
+    assert!(erro.contains("numeração mudou"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+}
+
+/// Certificado recusado ao montar o cliente: nada é reservado.
+#[tokio::test]
+async fn cliente_recusado_nao_reserva() {
+    let c = cenario("emissao-cliente").await;
+    let erro =
+        notas::confirmar::<&SefazSimulada, _, _>(&c.estado, c.empresa, formulario(&c), 1, &ValidadorAceita, |_| {
+            Err("certificado não aceito para mTLS".into())
+        })
+        .await
+        .unwrap_err();
+    assert!(erro.contains("mTLS"), "{erro}");
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// CA12: 100 deixa a nota autorizada, com o procNFe sobre os bytes enviados, e avança o número.
+#[tokio::test]
+async fn autorizada_com_proc() {
+    let c = cenario("emissao-ca12").await;
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!((nota.serie, nota.numero), (1, 1));
+    assert_eq!(nota.protocolo.as_deref(), Some("135260000000001"));
+    assert_eq!(nota.c_stat, Some(100));
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao]);
+    assert_eq!(proximo(&c).await, 2);
+
+    let banco = c.estado.sessao().unwrap().banco;
+    let nfe = banco
+        .xml_da_nota(nota.id, &nota.chave, TipoXml::Nfe)
+        .await
+        .unwrap()
+        .unwrap();
+    let proc = banco
+        .xml_da_nota(nota.id, &nota.chave, TipoXml::ProcNfe)
+        .await
+        .unwrap()
+        .unwrap();
+    // A declaração XML sai ao embutir; o elemento `<NFe>` vai byte a byte.
+    let elemento = &nfe[nfe.find("<NFe").unwrap()..];
+    assert!(proc.contains(elemento), "o procNFe tem os bytes exatos da NF-e enviada");
+    assert!(sefaz.pedidos.borrow()[0].1.contains(elemento));
+    assert!(
+        banco
+            .xml_da_nota(nota.id, &nota.chave, TipoXml::AutorizacaoRet)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert!(detalhe.pode_exportar && !detalhe.pode_reenviar && !detalhe.pode_consultar);
+    assert_eq!(detalhe.formulario, Some(formulario(&c)));
+    assert_eq!(detalhe.tentativas.len(), 1);
+}
+
+/// CA13: 302 deixa a nota denegada, com procNFe e número consumido.
+#[tokio::test]
+async fn denegada_consome_numero() {
+    let c = cenario("emissao-ca13").await;
+    let prot = prot_nfe(
+        "{CHAVE}",
+        "302",
+        "Uso Denegado: Irregularidade fiscal do destinatario",
+        Some("135260000000002"),
+    );
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&prot))]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Denegada);
+    assert_eq!(proximo(&c).await, 2);
+    let banco = c.estado.sessao().unwrap().banco;
+    assert!(
+        banco
+            .xml_da_nota(nota.id, &nota.chave, TipoXml::ProcNfe)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+/// CA14: 103 e, na consulta do recibo, 100.
+#[tokio::test]
+async fn recibo_e_depois_autorizada() {
+    let c = cenario("emissao-ca14").await;
+    let prot = prot_nfe("{CHAVE}", "100", "Autorizado o uso da NF-e", Some("135260000000003"));
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_recibo("351000000000001")), Ok(ret_cons_reci(&prot))]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::RetAutorizacao]);
+    let banco = c.estado.sessao().unwrap().banco;
+    assert!(
+        banco
+            .xml_da_nota(nota.id, &nota.chave, TipoXml::ReciboRet)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+/// Rejeição 2xx: rejeitada e reenviável, o número fica com a nota.
+#[tokio::test]
+async fn rejeitada_reenviavel() {
+    let c = cenario("emissao-rejeitada").await;
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML"))]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    assert!(nota.reenviavel);
+    assert_eq!(nota.c_stat, Some(225));
+    assert_eq!(proximo(&c).await, 2);
+    assert!(notas::detalhe(&c.estado, nota.id).await.unwrap().pode_reenviar);
+    // Rejeitada não bloqueia a próxima emissão.
+    assert!(notas::disponibilidade(&c.estado, c.empresa).await.unwrap().disponivel);
+}
+
+/// Sem conexão: não chegou à SEFAZ, a nota fica rejeitada e reenviável com o mesmo número.
+#[tokio::test]
+async fn sem_conexao_reenviavel() {
+    let c = cenario("emissao-sem-conexao").await;
+    let sefaz = SefazSimulada::com(vec![Err(ErroSefaz::SemConexao("dns".into()))]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    assert!(nota.reenviavel);
+}
+
+/// CA16 (parte) e CA17: falha depois do envio, 204 ou 539 deixam a nota incerta, nada é reenviado
+/// e a próxima emissão é recusada com orientação para consultar.
+#[tokio::test]
+async fn incerta_bloqueia_a_proxima() {
+    for (nome, resposta) in [
+        ("incerto", Err(ErroSefaz::Incerto("timeout".into()))),
+        (
+            "204",
+            Ok(ret_envi_rejeicao(
+                "204",
+                "Rejeicao: Duplicidade de NF-e [nRec:351000000000001]",
+            )),
+        ),
+        (
+            "539",
+            Ok(ret_envi_rejeicao(
+                "539",
+                "Rejeicao: Duplicidade de NF-e, com diferenca na Chave de Acesso [chNFe:35261211222333000181550010000000011000000010]",
+            )),
+        ),
+    ] {
+        let c = cenario(&format!("emissao-ca16-{nome}")).await;
+        let sefaz = SefazSimulada::com(vec![resposta]);
+        let nota = emitir(&c, &sefaz).await.unwrap();
+        assert_eq!(nota.situacao, Situacao::Incerta, "{nome}");
+        assert_eq!(sefaz.servicos(), [Servico::Autorizacao], "{nome}: nada reenviado");
+        assert!(notas::detalhe(&c.estado, nota.id).await.unwrap().pode_consultar);
+
+        let d = notas::disponibilidade(&c.estado, c.empresa).await.unwrap();
+        assert!(
+            d.motivos.iter().any(|m| m.contains("Consultar na SEFAZ")),
+            "{:?}",
+            d.motivos
+        );
+        let outra = SefazSimulada::default();
+        let erro = emitir(&c, &outra).await.unwrap_err();
+        assert!(erro.contains("Consultar na SEFAZ"), "{erro}");
+        assert!(outra.pedidos.borrow().is_empty());
+        assert!(notas::preparar(&c.estado, c.empresa, formulario(&c)).await.is_err());
+    }
+}
+
+/// CA19: com uma emissão em andamento, segunda emissão, status e "Bloquear" são recusados.
+#[tokio::test]
+async fn emissao_concorrente_recusada() {
+    let c = cenario("emissao-ca19").await;
+    let (liberar, portao) = tokio::sync::oneshot::channel();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    *sefaz.portao.borrow_mut() = Some(portao);
+
+    let primeira = emitir(&c, &sefaz);
+    let outras = async {
+        while sefaz.pedidos.borrow().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let outra = SefazSimulada::default();
+        let segunda = notas::confirmar(&c.estado, c.empresa, formulario(&c), 2, &ValidadorAceita, |_| {
+            Ok(&outra)
+        })
+        .await;
+        let status = status::consultar(&c.estado, c.empresa, |_| Ok(&outra)).await;
+        let bloqueio = cofre::bloquear(&c.estado).await;
+        let _ = liberar.send(());
+        assert!(outra.pedidos.borrow().is_empty());
+        (segunda, status, bloqueio)
+    };
+    let (r1, (segunda, status, bloqueio)) = tokio::join!(primeira, outras);
+    assert_eq!(r1.unwrap().situacao, Situacao::Autorizada);
+    assert!(segunda.unwrap_err().contains("em andamento"));
+    assert!(status.unwrap_err().contains("em andamento"));
+    assert!(bloqueio.unwrap_err().contains("aguarde"));
+    // Terminada a emissão, a próxima é aceita com o número seguinte.
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    assert_eq!(emitir(&c, &sefaz).await.unwrap().numero, 2);
+    cofre::bloquear(&c.estado).await.unwrap();
+}
+
+/// CA10: quando a SEFAZ recebe o envio, a NF-e assinada já está gravada com o número reservado, e o
+/// lote passa no XSD oficial (com o `xmllint` do PATH e os XSD embutidos).
+#[tokio::test]
+#[ignore = "precisa do xmllint no PATH (just test-xml)"]
+async fn gravada_antes_do_envio_e_valida_no_xsd() {
+    let c = cenario("emissao-ca10").await;
+    let validador = emissor_nfe::xsd::validador().unwrap();
+    let (liberar, portao) = tokio::sync::oneshot::channel();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    *sefaz.portao.borrow_mut() = Some(portao);
+
+    let emissao = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &validador, |_| Ok(&sefaz));
+    let conferir = async {
+        while sefaz.pedidos.borrow().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let banco = c.estado.sessao().unwrap().banco;
+        let gravadas = banco.notas(c.empresa).await.unwrap();
+        assert_eq!(gravadas.len(), 1);
+        assert_eq!(gravadas[0].situacao, Situacao::Enviando);
+        assert_eq!(gravadas[0].numero, 1);
+        let nfe = banco
+            .xml_da_nota(gravadas[0].id, &gravadas[0].chave, TipoXml::Nfe)
+            .await
+            .unwrap()
+            .unwrap();
+        let lote = sefaz.pedidos.borrow()[0].1.clone();
+        assert!(lote.contains(&nfe[nfe.find("<NFe").unwrap()..]));
+        validador.validar(&lote, Esquema::EnviNFe).unwrap();
+        let _ = liberar.send(());
+    };
+    let (nota, ()) = tokio::join!(emissao, conferir);
+    assert_eq!(nota.unwrap().situacao, Situacao::Autorizada);
+}

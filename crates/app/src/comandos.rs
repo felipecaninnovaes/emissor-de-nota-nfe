@@ -6,14 +6,17 @@ use tauri_plugin_dialog::DialogExt;
 
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
+use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
+use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
-use emissor_nfe::{Estado, R, raizes, texto};
+use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
+use nfe_db::notas::Nota;
 use nfe_db::numeracao::Numeracao;
 use nfe_db::produtos::{FormularioProduto, Produto};
 use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
@@ -219,4 +222,60 @@ pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<Resul
         ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
     })
     .await
+}
+
+/// Formas de pagamento oferecidas na emissão e a natureza sugerida.
+#[tauri::command]
+pub fn opcoes_emissao() -> serde_json::Value {
+    serde_json::json!({
+        "formasPagamento": montagem::FORMAS_DE_PAGAMENTO
+            .iter()
+            .map(|(codigo, texto)| serde_json::json!({ "codigo": codigo, "texto": texto }))
+            .collect::<Vec<_>>(),
+        "naturezaPadrao": montagem::NATUREZA_PADRAO,
+    })
+}
+
+#[tauri::command]
+pub async fn disponibilidade_emissao(estado: State<'_, Estado>, empresa_id: i64) -> R<Disponibilidade> {
+    notas::disponibilidade(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn preparar_emissao(estado: State<'_, Estado>, empresa_id: i64, formulario: FormularioEmissao) -> R<Revisao> {
+    notas::preparar(&estado, empresa_id, formulario).await
+}
+
+/// Confirma a emissão revisada: reserva o número, envia à homologação SP e grava o desfecho.
+#[tauri::command]
+pub async fn confirmar_emissao(
+    app: AppHandle,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    numero_esperado: u32,
+) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador()?;
+        notas::confirmar(
+            &app.state::<Estado>(),
+            empresa_id,
+            formulario,
+            numero_esperado,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+#[tauri::command]
+pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64) -> R<Vec<Nota>> {
+    notas::listar(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn detalhe_nota(estado: State<'_, Estado>, nota_id: i64) -> R<DetalheNota> {
+    notas::detalhe(&estado, nota_id).await
 }

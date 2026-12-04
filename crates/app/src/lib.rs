@@ -4,6 +4,7 @@
 
 pub mod cep;
 pub mod cnpj;
+pub mod emissao;
 pub mod estado;
 pub mod instancia;
 pub mod pasta_dados;

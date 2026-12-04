@@ -25,6 +25,8 @@ pub struct SefazSimulada {
     pub pedidos: RefCell<Vec<(Servico, String)>>,
     /// Segura a resposta até o teste liberar (concorrência).
     pub portao: RefCell<Option<tokio::sync::oneshot::Receiver<()>>>,
+    /// Chave da última NF-e enviada; troca `{CHAVE}` nas respostas (o cNF é aleatório).
+    pub chave: RefCell<Option<String>>,
 }
 
 impl SefazSimulada {
@@ -43,14 +45,20 @@ impl SefazSimulada {
 impl Sefaz for &SefazSimulada {
     async fn enviar(&self, servico: Servico, pedido: &str) -> Result<String, ErroSefaz> {
         self.pedidos.borrow_mut().push((servico, pedido.to_string()));
+        if let Some(i) = pedido.find("Id=\"NFe") {
+            *self.chave.borrow_mut() = Some(pedido[i + 7..i + 51].to_owned());
+        }
         let portao = self.portao.borrow_mut().take();
         if let Some(p) = portao {
             let _ = p.await;
         }
-        self.respostas
+        let resposta = self
+            .respostas
             .borrow_mut()
             .pop_front()
-            .expect("SEFAZ simulada sem resposta")
+            .expect("SEFAZ simulada sem resposta");
+        let chave = self.chave.borrow().clone().unwrap_or_default();
+        resposta.map(|r| r.replace("{CHAVE}", &chave))
     }
 }
 

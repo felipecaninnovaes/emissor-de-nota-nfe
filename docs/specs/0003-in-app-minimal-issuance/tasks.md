@@ -41,7 +41,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Arquivos: `crates/app/src/servicos/{responsavel,destinatarios,produtos}.rs`, `crates/app/src/comandos.rs`, `crates/app/src/main.rs`
   - Teste: `app/tests/cadastros.rs` (CA6, cofre bloqueado)
   - Verificar: `just test -p emissor-nfe cadastros`
-- [ ] **T9** — App: `desfecho`, trava `EmAndamento` compartilhada, disponibilidade, preparar e confirmar
+- [x] **T9** — App: `desfecho`, trava `EmAndamento` compartilhada, disponibilidade, preparar e confirmar
   - Requisitos: R1, R5, R6, R7, R8, R13, R14
   - Arquivos: `crates/app/src/emissao/`, `crates/app/src/estado.rs`, `crates/app/src/servicos/{notas,status}.rs`, `crates/app/tests/comum/mod.rs`
   - Teste: `app/tests/emissao.rs` (CA1, CA8–CA14, CA17, CA19); `emissao::desfecho::tests`

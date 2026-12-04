@@ -2,8 +2,6 @@
 //! com o certificado ativo, pelo `nfe-sefaz` da Fase 0. A auditoria registra a consulta só com o
 //! `cStat`, o `tMed` ou o tipo da falha, nunca o XML.
 
-use std::sync::MutexGuard;
-
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
@@ -13,6 +11,7 @@ use nfe_db::ErroBanco;
 use nfe_sefaz::{ErroSefaz, Sefaz, Servico};
 use nfe_xml::{ler_status, pedido_status};
 
+use crate::estado::EmAndamento;
 use crate::{Estado, R, texto};
 
 /// Quem autoriza a NF-e de cada UF. Nesta fase só SP, que tem autorizador próprio (spec 0002).
@@ -48,7 +47,7 @@ pub fn orientacao(c_stat: u16) -> Option<&'static str> {
 }
 
 /// O tipo da falha, para a auditoria (sem o texto da resposta).
-fn tipo_da_falha(e: &ErroSefaz) -> &'static str {
+pub(crate) fn tipo_da_falha(e: &ErroSefaz) -> &'static str {
     match e {
         ErroSefaz::Identidade(_) => "certificado recusado no mTLS",
         ErroSefaz::Raiz(_) => "raiz ICP-Brasil inválida",
@@ -57,33 +56,6 @@ fn tipo_da_falha(e: &ErroSefaz) -> &'static str {
         ErroSefaz::SoapFault(_) => "SOAP Fault",
         ErroSefaz::Http { .. } => "HTTP inesperado",
         ErroSefaz::Formato(_) => "resposta ilegível",
-    }
-}
-
-/// Marca o emitente com consulta em andamento e desmarca ao sair, mesmo com erro.
-struct EmAndamento<'a> {
-    estado: &'a Estado,
-    empresa_id: i64,
-}
-
-impl<'a> EmAndamento<'a> {
-    fn marcar(estado: &'a Estado, empresa_id: i64) -> R<Self> {
-        let mut lista: MutexGuard<'_, _> = estado.status_em_andamento.lock().unwrap_or_else(|e| e.into_inner());
-        if !lista.insert(empresa_id) {
-            return Err("já há uma consulta de status em andamento para este emitente; aguarde".into());
-        }
-        Ok(Self { estado, empresa_id })
-    }
-}
-
-impl Drop for EmAndamento<'_> {
-    fn drop(&mut self) {
-        // Mesmo com o mutex envenenado: senão o emitente ficaria "em andamento" até reiniciar.
-        self.estado
-            .status_em_andamento
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.empresa_id);
     }
 }
 
@@ -172,26 +144,4 @@ where
         t_med: retorno.t_med,
         orientacao: orientacao(c_stat),
     })
-}
-
-#[cfg(test)]
-mod testes {
-    use super::*;
-
-    /// Um pânico com o mutex preso não deixa o emitente "em andamento" para sempre.
-    #[test]
-    fn mutex_envenenado_ainda_libera_o_emitente() {
-        let estado = Estado::novo(std::env::temp_dir());
-        let _ = std::thread::scope(|s| {
-            s.spawn(|| {
-                let _lista = estado.status_em_andamento.lock().unwrap();
-                panic!("envenena o mutex");
-            })
-            .join()
-        });
-        assert!(estado.status_em_andamento.is_poisoned());
-        drop(EmAndamento::marcar(&estado, 1).unwrap());
-        assert!(!estado.status_em_andamento());
-        assert!(EmAndamento::marcar(&estado, 1).is_ok());
-    }
 }
