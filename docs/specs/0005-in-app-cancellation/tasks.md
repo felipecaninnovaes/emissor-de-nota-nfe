@@ -34,7 +34,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `xsd::tests::cobre_todos_os_xsd_da_pasta`, estendido para `evento-cancelamento-v1.00`
   - Verificar: `just test -p emissor-nfe xsd`
 
-- [ ] **T5** — desfecho puro do cancelamento
+- [x] **T5** — desfecho puro do cancelamento
   - Requisitos: R2, R5, R6
   - Arquivos: `crates/app/src/emissao/cancelamento.rs`, `crates/app/src/emissao/mod.rs`
   - Teste: unitários em `emissao::cancelamento::tests`:
