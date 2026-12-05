@@ -15,8 +15,8 @@ pub mod xsd;
 
 pub use assinatura::{Assinante, ErroAssinatura, assinar, verificar};
 pub use nfe::{
-    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, NfeGerada, NfeInvalida,
-    ResponsavelTecnico, gerar_nfe,
+    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, MAX_ITENS, NfeGerada,
+    NfeInvalida, ResponsavelTecnico, Valores, ValoresItem, calcular_valores, gerar_nfe,
 };
 pub use pedidos::{
     DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoInutilizacao, PedidoInvalido, gerar_evento_cancelamento,

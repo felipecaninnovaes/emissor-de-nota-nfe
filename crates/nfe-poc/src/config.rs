@@ -293,7 +293,7 @@ impl Config {
         Ok(DadosNfe {
             emitente: self.emitente(),
             destinatario: self.destinatario(),
-            item: self.item()?,
+            itens: vec![self.item()?],
             ibs_cbs: self.ibs_cbs()?,
             responsavel_tecnico: self.responsavel_tecnico(),
             natureza_operacao: self.natureza_operacao.clone(),

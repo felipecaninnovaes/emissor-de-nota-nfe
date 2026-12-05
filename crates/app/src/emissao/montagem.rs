@@ -197,14 +197,14 @@ pub fn montar(
             ie: destinatario.ie.as_ref().map(|ie| ie.as_str().to_owned()),
             email: destinatario.email.clone(),
         },
-        item: Item {
+        itens: vec![Item {
             codigo: produto.codigo.clone(),
             descricao: produto.descricao.clone(),
             ncm: produto.ncm.as_str().to_owned(),
             unidade: produto.unidade.clone(),
             quantidade_e4,
             valor_unitario_e4: preco_e4,
-        },
+        }],
         ibs_cbs,
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: responsavel.cnpj.clone(),

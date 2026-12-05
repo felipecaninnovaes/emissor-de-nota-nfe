@@ -2,13 +2,13 @@
 
 Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
-- [ ] **T1** — `nfe-xml`: `DadosNfe.itens` (1 a 990) com `nItem` sequencial; a CLI passa uma lista de 1 item
+- [x] **T1** — `nfe-xml`: `DadosNfe.itens` (1 a 990) com `nItem` sequencial; a CLI passa uma lista de 1 item
   - Requisitos: R1
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-poc/src/config.rs`, `crates/app/src/emissao/montagem.rs` (só `itens: vec![…]`)
   - Teste: `nfe_xml::nfe::tests::xml_da_fase_0_nao_muda`, `nfe_xml::nfe::tests::recusa_zero_ou_991_itens`, testes atuais do `nfe-poc`
   - Verificar: `just test -p nfe-xml`, `just check`
 
-- [ ] **T2** — `nfe-xml`: `calcular_valores` por item, totais como soma e teto do `vNF`; XSD com 3 e com 990 itens
+- [x] **T2** — `nfe-xml`: `calcular_valores` por item, totais como soma e teto do `vNF`; XSD com 3 e com 990 itens
   - Requisitos: R1, R2
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-xml/src/lib.rs`
   - Teste: `nfe_xml::nfe::tests::{totais_sao_soma_dos_itens, soma_acima_do_teto_recusada, valida_no_xsd_oficial}`
@@ -50,3 +50,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T1, T2: num commit só; gerar um `det` por item já exige os valores por item, então separar deixaria um passo intermediário artificial.

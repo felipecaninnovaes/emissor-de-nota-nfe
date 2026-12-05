@@ -1,5 +1,5 @@
 //! Montagem da NF-e mínima da Fase 0 (spec 0001, R5): leiaute 4.00 com o grupo IBS/CBS,
-//! emitente do Simples Nacional (CRT 1), um item com CSOSN 102, venda interna (`idDest` 1,
+//! emitente do Simples Nacional (CRT 1), de 1 a 990 itens com CSOSN 102 (spec 0004), venda interna (`idDest` 1,
 //! CFOP 5102), sem transporte (`modFrete` 9), um pagamento e `infRespTec`. Sempre homologação.
 //!
 //! A ordem dos elementos segue `xsd/nfe-v4.00/leiauteNFe_v4.00.xsd`; o teste
@@ -39,6 +39,8 @@ pub enum NfeInvalida {
     UfDiferente,
     #[error("valor do item resulta em zero")]
     ValorZero,
+    #[error("a nota precisa ter de 1 a {MAX_ITENS} itens; tem {0}")]
+    QuantidadeDeItens(usize),
     #[error("{0} passa do máximo do leiaute")]
     ValorGrandeDemais(&'static str),
     #[error(transparent)]
@@ -149,7 +151,8 @@ pub struct ResponsavelTecnico {
 pub struct DadosNfe {
     pub emitente: Emitente,
     pub destinatario: Destinatario,
-    pub item: Item,
+    /// De 1 a [`MAX_ITENS`], na ordem do `nItem`.
+    pub itens: Vec<Item>,
     pub ibs_cbs: IbsCbs,
     pub responsavel_tecnico: ResponsavelTecnico,
     pub natureza_operacao: String,
@@ -214,6 +217,77 @@ pub const TPAG_SEM_PAGAMENTO: &str = "90";
 pub const TPAG_COM_CARTAO: &[&str] = &["03", "04", "17"];
 /// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
 const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
+/// Máximo de `det` numa NF-e (`nItem` de 1 a 990).
+pub const MAX_ITENS: usize = 990;
+
+/// Valores de um `det`, todos em centavos e arredondados no próprio item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValoresItem {
+    /// `vProd`, que também é o `vBC` do IBS/CBS.
+    pub v_prod: u64,
+    pub v_ibs_uf: u64,
+    pub v_ibs_mun: u64,
+    /// `vIBSUF` + `vIBSMun`.
+    pub v_ibs: u64,
+    pub v_cbs: u64,
+}
+
+/// Valores da nota: os de cada item e os totais, que são a soma exata dos itens (spec 0004, R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Valores {
+    pub itens: Vec<ValoresItem>,
+    /// Soma dos `vProd`: o `vProd` e o `vNF` do `ICMSTot` e o `vBCIBSCBS`.
+    pub v_prod: u64,
+    pub v_ibs_uf: u64,
+    pub v_ibs_mun: u64,
+    pub v_ibs: u64,
+    pub v_cbs: u64,
+}
+
+/// Calcula os valores de cada item e os totais da nota, como saem no XML. Recusa alíquota acima
+/// de 100%, item de valor zero e soma acima do teto do leiaute (`TDec_1302`).
+pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
+    for (campo, aliquota) in [
+        ("pIBSUF", d.ibs_cbs.p_ibs_uf_e4),
+        ("pIBSMun", d.ibs_cbs.p_ibs_mun_e4),
+        ("pCBS", d.ibs_cbs.p_cbs_e4),
+    ] {
+        if aliquota > MAX_ALIQUOTA_E4 {
+            return Err(NfeInvalida::ValorGrandeDemais(campo));
+        }
+    }
+    let mut itens = Vec::with_capacity(d.itens.len());
+    for it in &d.itens {
+        let v_prod = valor_do_item(it.quantidade_e4, it.valor_unitario_e4)?;
+        if v_prod == 0 {
+            return Err(NfeInvalida::ValorZero);
+        }
+        let v_ibs_uf = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_uf_e4);
+        let v_ibs_mun = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_mun_e4);
+        itens.push(ValoresItem {
+            v_prod,
+            v_ibs_uf,
+            v_ibs_mun,
+            v_ibs: v_ibs_uf + v_ibs_mun,
+            v_cbs: aplicar_aliquota(v_prod, d.ibs_cbs.p_cbs_e4),
+        });
+    }
+    // Cada parcela é no máximo `MAX_VALOR_CENTAVOS` (< 10^15) e são no máximo 990: a soma em `u64`
+    // não estoura. Os tributos não passam do `vProd`, então basta conferir o teto da soma dele.
+    let soma = |f: fn(&ValoresItem) -> u64| itens.iter().map(f).sum::<u64>();
+    let v_prod = soma(|v| v.v_prod);
+    if v_prod > MAX_VALOR_CENTAVOS {
+        return Err(NfeInvalida::ValorGrandeDemais("vNF"));
+    }
+    Ok(Valores {
+        v_prod,
+        v_ibs_uf: soma(|v| v.v_ibs_uf),
+        v_ibs_mun: soma(|v| v.v_ibs_mun),
+        v_ibs: soma(|v| v.v_ibs),
+        v_cbs: soma(|v| v.v_cbs),
+        itens,
+    })
+}
 
 /// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
 pub fn valor_do_item(quantidade_e4: u64, valor_unitario_e4: u64) -> Result<u64, NfeInvalida> {
@@ -316,10 +390,15 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     if let Some(email) = &d.destinatario.email {
         texto("email", email)?;
     }
-    texto("cProd", &d.item.codigo)?;
-    texto("xProd", &d.item.descricao)?;
-    digitos("NCM", &d.item.ncm, &[8], "8 dígitos")?;
-    texto("uCom", &d.item.unidade)?;
+    if d.itens.is_empty() || d.itens.len() > MAX_ITENS {
+        return Err(NfeInvalida::QuantidadeDeItens(d.itens.len()));
+    }
+    for item in &d.itens {
+        texto("cProd", &item.codigo)?;
+        texto("xProd", &item.descricao)?;
+        digitos("NCM", &item.ncm, &[8], "8 dígitos")?;
+        texto("uCom", &item.unidade)?;
+    }
     digitos("CST do IBS/CBS", &d.ibs_cbs.cst, &[3], "3 dígitos")?;
     digitos("cClassTrib", &d.ibs_cbs.c_class_trib, &[6], "6 dígitos")?;
     let rt = &d.responsavel_tecnico;
@@ -369,26 +448,10 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         cnf: d.cnf,
     })?;
 
-    for (campo, aliquota) in [
-        ("pIBSUF", d.ibs_cbs.p_ibs_uf_e4),
-        ("pIBSMun", d.ibs_cbs.p_ibs_mun_e4),
-        ("pCBS", d.ibs_cbs.p_cbs_e4),
-    ] {
-        if aliquota > MAX_ALIQUOTA_E4 {
-            return Err(NfeInvalida::ValorGrandeDemais(campo));
-        }
-    }
-    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_e4)?;
-    if v_prod == 0 {
-        return Err(NfeInvalida::ValorZero);
-    }
-    let v_ibs_uf = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_uf_e4);
-    let v_ibs_mun = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_mun_e4);
-    let v_ibs = v_ibs_uf + v_ibs_mun;
-    let v_cbs = aplicar_aliquota(v_prod, d.ibs_cbs.p_cbs_e4);
+    let valores = calcular_valores(d)?;
     let zero = centavos(0);
 
-    let mut x = Xml::com_declaracao(8 * 1024);
+    let mut x = Xml::com_declaracao(8 * 1024 + 2 * 1024 * d.itens.len());
     x.abrir_com("NFe", &[("xmlns", NS_NFE)]);
     x.abrir_com("infNFe", &[("versao", VERSAO_NFE), ("Id", &format!("NFe{chave}"))]);
 
@@ -438,72 +501,73 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.opcional("email", de.email.as_deref());
     x.fechar("dest");
 
-    let it = &d.item;
-    x.abrir_com("det", &[("nItem", "1")]);
-    x.abrir("prod");
-    x.campo("cProd", &it.codigo);
-    x.campo("cEAN", "SEM GTIN");
-    x.campo("xProd", &it.descricao);
-    x.campo("NCM", &it.ncm);
-    x.campo("CFOP", "5102");
-    x.campo("uCom", &it.unidade);
-    x.campo("qCom", decimal_e4(it.quantidade_e4));
-    x.campo("vUnCom", decimal_2_a_4_casas(it.valor_unitario_e4));
-    x.campo("vProd", centavos(v_prod));
-    x.campo("cEANTrib", "SEM GTIN");
-    x.campo("uTrib", &it.unidade);
-    x.campo("qTrib", decimal_e4(it.quantidade_e4));
-    x.campo("vUnTrib", decimal_2_a_4_casas(it.valor_unitario_e4));
-    x.campo("indTot", "1");
-    x.fechar("prod");
+    for (n, (it, v)) in d.itens.iter().zip(&valores.itens).enumerate() {
+        x.abrir_com("det", &[("nItem", &(n + 1).to_string())]);
+        x.abrir("prod");
+        x.campo("cProd", &it.codigo);
+        x.campo("cEAN", "SEM GTIN");
+        x.campo("xProd", &it.descricao);
+        x.campo("NCM", &it.ncm);
+        x.campo("CFOP", "5102");
+        x.campo("uCom", &it.unidade);
+        x.campo("qCom", decimal_e4(it.quantidade_e4));
+        x.campo("vUnCom", decimal_2_a_4_casas(it.valor_unitario_e4));
+        x.campo("vProd", centavos(v.v_prod));
+        x.campo("cEANTrib", "SEM GTIN");
+        x.campo("uTrib", &it.unidade);
+        x.campo("qTrib", decimal_e4(it.quantidade_e4));
+        x.campo("vUnTrib", decimal_2_a_4_casas(it.valor_unitario_e4));
+        x.campo("indTot", "1");
+        x.fechar("prod");
 
-    x.abrir("imposto");
-    x.abrir("ICMS");
-    x.abrir("ICMSSN102");
-    x.campo("orig", "0");
-    x.campo("CSOSN", "102");
-    x.fechar("ICMSSN102");
-    x.fechar("ICMS");
-    // Simples Nacional: PIS e COFINS recolhidos no DAS, sem incidência própria na nota (CST 49).
-    x.abrir("PIS");
-    x.abrir("PISOutr");
-    x.campo("CST", "49");
-    x.campo("vBC", &zero);
-    x.campo("pPIS", &zero);
-    x.campo("vPIS", &zero);
-    x.fechar("PISOutr");
-    x.fechar("PIS");
-    x.abrir("COFINS");
-    x.abrir("COFINSOutr");
-    x.campo("CST", "49");
-    x.campo("vBC", &zero);
-    x.campo("pCOFINS", &zero);
-    x.campo("vCOFINS", &zero);
-    x.fechar("COFINSOutr");
-    x.fechar("COFINS");
-    let ib = &d.ibs_cbs;
-    x.abrir("IBSCBS");
-    x.campo("CST", &ib.cst);
-    x.campo("cClassTrib", &ib.c_class_trib);
-    x.abrir("gIBSCBS");
-    x.campo("vBC", centavos(v_prod));
-    x.abrir("gIBSUF");
-    x.campo("pIBSUF", decimal_e4(ib.p_ibs_uf_e4.into()));
-    x.campo("vIBSUF", centavos(v_ibs_uf));
-    x.fechar("gIBSUF");
-    x.abrir("gIBSMun");
-    x.campo("pIBSMun", decimal_e4(ib.p_ibs_mun_e4.into()));
-    x.campo("vIBSMun", centavos(v_ibs_mun));
-    x.fechar("gIBSMun");
-    x.campo("vIBS", centavos(v_ibs));
-    x.abrir("gCBS");
-    x.campo("pCBS", decimal_e4(ib.p_cbs_e4.into()));
-    x.campo("vCBS", centavos(v_cbs));
-    x.fechar("gCBS");
-    x.fechar("gIBSCBS");
-    x.fechar("IBSCBS");
-    x.fechar("imposto");
-    x.fechar("det");
+        x.abrir("imposto");
+        x.abrir("ICMS");
+        x.abrir("ICMSSN102");
+        x.campo("orig", "0");
+        x.campo("CSOSN", "102");
+        x.fechar("ICMSSN102");
+        x.fechar("ICMS");
+        // Simples Nacional: PIS e COFINS recolhidos no DAS, sem incidência própria na nota (CST 49).
+        x.abrir("PIS");
+        x.abrir("PISOutr");
+        x.campo("CST", "49");
+        x.campo("vBC", &zero);
+        x.campo("pPIS", &zero);
+        x.campo("vPIS", &zero);
+        x.fechar("PISOutr");
+        x.fechar("PIS");
+        x.abrir("COFINS");
+        x.abrir("COFINSOutr");
+        x.campo("CST", "49");
+        x.campo("vBC", &zero);
+        x.campo("pCOFINS", &zero);
+        x.campo("vCOFINS", &zero);
+        x.fechar("COFINSOutr");
+        x.fechar("COFINS");
+        let ib = &d.ibs_cbs;
+        x.abrir("IBSCBS");
+        x.campo("CST", &ib.cst);
+        x.campo("cClassTrib", &ib.c_class_trib);
+        x.abrir("gIBSCBS");
+        x.campo("vBC", centavos(v.v_prod));
+        x.abrir("gIBSUF");
+        x.campo("pIBSUF", decimal_e4(ib.p_ibs_uf_e4.into()));
+        x.campo("vIBSUF", centavos(v.v_ibs_uf));
+        x.fechar("gIBSUF");
+        x.abrir("gIBSMun");
+        x.campo("pIBSMun", decimal_e4(ib.p_ibs_mun_e4.into()));
+        x.campo("vIBSMun", centavos(v.v_ibs_mun));
+        x.fechar("gIBSMun");
+        x.campo("vIBS", centavos(v.v_ibs));
+        x.abrir("gCBS");
+        x.campo("pCBS", decimal_e4(ib.p_cbs_e4.into()));
+        x.campo("vCBS", centavos(v.v_cbs));
+        x.fechar("gCBS");
+        x.fechar("gIBSCBS");
+        x.fechar("IBSCBS");
+        x.fechar("imposto");
+        x.fechar("det");
+    }
 
     x.abrir("total");
     x.abrir("ICMSTot");
@@ -519,7 +583,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     ] {
         x.campo(campo, &zero);
     }
-    x.campo("vProd", centavos(v_prod));
+    x.campo("vProd", centavos(valores.v_prod));
     for campo in [
         "vFrete",
         "vSeg",
@@ -534,29 +598,29 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo(campo, &zero);
     }
     // Em 2026 o IBS e a CBS são informativos e não somam ao vNF.
-    x.campo("vNF", centavos(v_prod));
+    x.campo("vNF", centavos(valores.v_prod));
     x.fechar("ICMSTot");
     x.abrir("IBSCBSTot");
-    x.campo("vBCIBSCBS", centavos(v_prod));
+    x.campo("vBCIBSCBS", centavos(valores.v_prod));
     x.abrir("gIBS");
     x.abrir("gIBSUF");
     x.campo("vDif", &zero);
     x.campo("vDevTrib", &zero);
-    x.campo("vIBSUF", centavos(v_ibs_uf));
+    x.campo("vIBSUF", centavos(valores.v_ibs_uf));
     x.fechar("gIBSUF");
     x.abrir("gIBSMun");
     x.campo("vDif", &zero);
     x.campo("vDevTrib", &zero);
-    x.campo("vIBSMun", centavos(v_ibs_mun));
+    x.campo("vIBSMun", centavos(valores.v_ibs_mun));
     x.fechar("gIBSMun");
-    x.campo("vIBS", centavos(v_ibs));
+    x.campo("vIBS", centavos(valores.v_ibs));
     x.campo("vCredPres", &zero);
     x.campo("vCredPresCondSus", &zero);
     x.fechar("gIBS");
     x.abrir("gCBS");
     x.campo("vDif", &zero);
     x.campo("vDevTrib", &zero);
-    x.campo("vCBS", centavos(v_cbs));
+    x.campo("vCBS", centavos(valores.v_cbs));
     x.campo("vCredPres", &zero);
     x.campo("vCredPresCondSus", &zero);
     x.fechar("gCBS");
@@ -575,7 +639,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("indPag", "0");
     }
     x.campo("tPag", &d.forma_pagamento);
-    x.campo("vPag", centavos(if sem_pagamento { 0 } else { v_prod }));
+    x.campo("vPag", centavos(if sem_pagamento { 0 } else { valores.v_prod }));
     // Cartão de crédito, de débito e PIX exigem o grupo `card` (rejeição 391). Sem integração com
     // a automação da empresa (POS avulso, PIX recebido fora do sistema), basta `tpIntegra` 2.
     if TPAG_COM_CARTAO.contains(&d.forma_pagamento.as_str()) {
@@ -633,14 +697,14 @@ pub fn dados_de_exemplo() -> DadosNfe {
             ie: None,
             email: None,
         },
-        item: Item {
+        itens: vec![Item {
             codigo: "001".into(),
             descricao: "Produto de teste".into(),
             ncm: "61091000".into(),
             unidade: "UN".into(),
             quantidade_e4: 20_000,
             valor_unitario_e4: 500_000,
-        },
+        }],
         ibs_cbs: IbsCbs::ano_teste_2026(),
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: Cnpj::parse("11222333000181").expect("CNPJ de exemplo"),
@@ -689,15 +753,15 @@ mod tests {
     #[test]
     fn valores_extremos_viram_erro_e_nao_estouro() {
         let mut d = dados_de_exemplo();
-        d.item.quantidade_e4 = u64::MAX;
+        d.itens[0].quantidade_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("qCom"))));
         let mut d = dados_de_exemplo();
-        d.item.valor_unitario_e4 = u64::MAX;
+        d.itens[0].valor_unitario_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vUnCom"))));
         // Os dois no limite: o produto passa de 13 dígitos inteiros.
         let mut d = dados_de_exemplo();
-        d.item.quantidade_e4 = MAX_QUANTIDADE_E4;
-        d.item.valor_unitario_e4 = MAX_VALOR_UNITARIO_E4;
+        d.itens[0].quantidade_e4 = MAX_QUANTIDADE_E4;
+        d.itens[0].valor_unitario_e4 = MAX_VALOR_UNITARIO_E4;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vProd"))));
         let mut d = dados_de_exemplo();
         d.ibs_cbs.p_cbs_e4 = u32::MAX;
@@ -726,20 +790,20 @@ mod tests {
     fn preco_unitario_com_ate_4_casas() {
         let mut d = dados_de_exemplo();
         // 3 × 12,3456 = 37,0368 → 37,04.
-        d.item.quantidade_e4 = 30_000;
-        d.item.valor_unitario_e4 = 123_456;
+        d.itens[0].quantidade_e4 = 30_000;
+        d.itens[0].valor_unitario_e4 = 123_456;
         let xml = gerar_nfe(&d).unwrap().xml;
         assert!(xml.contains("<vUnCom>12.3456</vUnCom>"));
         assert!(xml.contains("<vUnTrib>12.3456</vUnTrib>"));
         assert!(xml.contains("<vProd>37.04</vProd>"));
         // 1 × 0,125 = 0,125 → 0,13 (meio para cima); 3ª casa sem zero à direita.
-        d.item.quantidade_e4 = 10_000;
-        d.item.valor_unitario_e4 = 1_250;
+        d.itens[0].quantidade_e4 = 10_000;
+        d.itens[0].valor_unitario_e4 = 1_250;
         let xml = gerar_nfe(&d).unwrap().xml;
         assert!(xml.contains("<vUnCom>0.125</vUnCom>"));
         assert!(xml.contains("<vProd>0.13</vProd>"));
         // Zeros depois da 2ª casa são cortados.
-        d.item.valor_unitario_e4 = 105_000;
+        d.itens[0].valor_unitario_e4 = 105_000;
         assert!(gerar_nfe(&d).unwrap().xml.contains("<vUnCom>10.50</vUnCom>"));
     }
 
@@ -782,6 +846,112 @@ mod tests {
             d.forma_pagamento = tpag.into();
             assert!(!gerar_nfe(&d).unwrap().xml.contains("<card>"), "{tpag}");
         }
+    }
+
+    fn item(codigo: &str, quantidade_e4: u64, valor_unitario_e4: u64) -> Item {
+        Item {
+            codigo: codigo.into(),
+            descricao: format!("Produto {codigo}"),
+            ncm: "61091000".into(),
+            unidade: "UN".into(),
+            quantidade_e4,
+            valor_unitario_e4,
+        }
+    }
+
+    /// Nota com `n` itens de 1 × R$ 1,00 (códigos 1 a n).
+    fn com_itens(n: usize) -> DadosNfe {
+        let mut d = dados_de_exemplo();
+        d.itens = (1..=n).map(|i| item(&i.to_string(), 10_000, 10_000)).collect();
+        d
+    }
+
+    #[test]
+    fn recusa_zero_ou_991_itens() {
+        for n in [0, MAX_ITENS + 1] {
+            assert!(
+                matches!(gerar_nfe(&com_itens(n)), Err(NfeInvalida::QuantidadeDeItens(q)) if q == n),
+                "{n}"
+            );
+        }
+        let nfe = gerar_nfe(&com_itens(MAX_ITENS)).unwrap();
+        assert_eq!(nfe.xml.matches("<det nItem=").count(), MAX_ITENS);
+        assert!(nfe.xml.contains(r#"<det nItem="990">"#));
+        assert!(nfe.xml.contains("<vNF>990.00</vNF>"));
+    }
+
+    #[test]
+    fn um_det_por_item_na_ordem() {
+        let mut d = dados_de_exemplo();
+        d.itens = vec![
+            item("C", 10_000, 10_000),
+            item("A", 20_000, 10_000),
+            item("B", 30_000, 10_000),
+        ];
+        let xml = gerar_nfe(&d).unwrap().xml;
+        let posicoes: Vec<usize> = [
+            r#"<det nItem="1"><prod><cProd>C</cProd>"#,
+            r#"<det nItem="2"><prod><cProd>A</cProd>"#,
+            r#"<det nItem="3"><prod><cProd>B</cProd>"#,
+        ]
+        .iter()
+        .map(|t| xml.find(t).unwrap_or_else(|| panic!("{t} ausente: {xml}")))
+        .collect();
+        assert!(posicoes.windows(2).all(|p| p[0] < p[1]));
+        assert!(!xml.contains(r#"<det nItem="4">"#));
+        assert!(xml.contains("<vNF>6.00</vNF>"));
+    }
+
+    /// Três itens de R$ 0,33: a CBS (0,9%) de cada um arredonda para R$ 0,00, e sobre o total de
+    /// R$ 0,99 daria R$ 0,01. O total é a soma dos itens (spec 0004, CA5).
+    #[test]
+    fn totais_sao_soma_dos_itens() {
+        let mut d = dados_de_exemplo();
+        d.ibs_cbs.p_ibs_mun_e4 = 5_000;
+        d.itens = vec![
+            item("1", 10_000, 3_300),
+            item("2", 10_000, 3_300),
+            item("3", 10_000, 3_300),
+        ];
+        let v = calcular_valores(&d).unwrap();
+        assert_eq!(v.itens.len(), 3);
+        assert!(v.itens.iter().all(|i| i.v_prod == 33 && i.v_cbs == 0));
+        assert_eq!(aplicar_aliquota(99, d.ibs_cbs.p_cbs_e4), 1);
+        assert_eq!(v.v_prod, 99);
+        assert_eq!(v.v_cbs, 0);
+        assert_eq!(v.v_ibs_uf, v.itens.iter().map(|i| i.v_ibs_uf).sum::<u64>());
+        assert_eq!(v.v_ibs_mun, v.itens.iter().map(|i| i.v_ibs_mun).sum::<u64>());
+        assert_eq!(v.v_ibs, v.v_ibs_uf + v.v_ibs_mun);
+
+        let xml = gerar_nfe(&d).unwrap().xml;
+        let total = &xml[xml.find("<total>").unwrap()..];
+        assert!(total.contains("<vProd>0.99</vProd>"));
+        assert!(total.contains("<vNF>0.99</vNF>"));
+        assert!(total.contains("<vBCIBSCBS>0.99</vBCIBSCBS>"));
+        assert!(total.contains("<vCBS>0.00</vCBS>"));
+        assert!(total.contains(&format!("<vIBSUF>{}</vIBSUF>", centavos(v.v_ibs_uf))));
+        assert!(total.contains(&format!("<vIBSMun>{}</vIBSMun>", centavos(v.v_ibs_mun))));
+        assert!(total.contains(&format!("<vIBS>{}</vIBS>", centavos(v.v_ibs))));
+        assert!(xml.contains("<vPag>0.99</vPag>"));
+    }
+
+    #[test]
+    fn soma_acima_do_teto_recusada() {
+        // 100 × 99.999.999.999,99 = 9.999.999.999.999,00 num item só: cabe no teto.
+        let mut d = dados_de_exemplo();
+        d.itens = vec![item("1", 1_000_000, 999_999_999_999_900)];
+        assert_eq!(calcular_valores(&d).unwrap().v_prod, 999_999_999_999_900);
+        // Mais R$ 1,00 passa de 13 dígitos inteiros.
+        d.itens.push(item("2", 10_000, 10_000));
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vNF"))));
+    }
+
+    #[test]
+    fn item_de_valor_zero_recusado() {
+        let mut d = com_itens(2);
+        d.itens[1].quantidade_e4 = 1;
+        d.itens[1].valor_unitario_e4 = 1;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorZero)));
     }
 
     #[test]
@@ -830,7 +1000,7 @@ mod tests {
     #[test]
     fn escapa_texto_do_usuario() {
         let mut d = dados_de_exemplo();
-        d.item.descricao = "Parafuso <M8> & porca".into();
+        d.itens[0].descricao = "Parafuso <M8> & porca".into();
         let nfe = gerar_nfe(&d).unwrap();
         assert!(nfe.xml.contains("<xProd>Parafuso &lt;M8&gt; &amp; porca</xProd>"));
     }
@@ -870,12 +1040,26 @@ mod tests {
             csrt: "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO".into(),
         });
         let mut quatro_casas = dados_de_exemplo();
-        quatro_casas.item.valor_unitario_e4 = 123_456;
+        quatro_casas.itens[0].valor_unitario_e4 = 123_456;
         let mut sem_pagamento = dados_de_exemplo();
         sem_pagamento.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
         let mut pix = dados_de_exemplo();
         pix.forma_pagamento = "17".into();
-        for dados in [dados_de_exemplo(), d, quatro_casas, sem_pagamento, pix] {
+        let mut tres = dados_de_exemplo();
+        tres.itens = vec![
+            item("1", 10_000, 3_300),
+            item("2", 25_000, 123_456),
+            item("3", 1, 990_000),
+        ];
+        for dados in [
+            dados_de_exemplo(),
+            d,
+            quatro_casas,
+            sem_pagamento,
+            pix,
+            tres,
+            com_itens(MAX_ITENS),
+        ] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }
