@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use nfe_xml::Xmllint;
 
 macro_rules! xsd {
-    ($($nome:literal),* $(,)?) => {
-        &[$(($nome, include_bytes!(concat!("../../../xsd/nfe-v4.00/", $nome)))),*]
+    ($pasta:literal: $($nome:literal),* $(,)?) => {
+        &[$(($nome, include_bytes!(concat!("../../../xsd/", $pasta, "/", $nome)))),*]
     };
 }
 
 /// Todos os arquivos de `xsd/nfe-v4.00/` (os schemas raiz importam os de tipos).
 pub const ARQUIVOS: &[(&str, &[u8])] = xsd![
+    "nfe-v4.00":
     "consReciNFe_v4.00.xsd",
     "consSitNFe_v4.00.xsd",
     "consStatServ_v4.00.xsd",
@@ -35,15 +36,37 @@ pub const ARQUIVOS: &[(&str, &[u8])] = xsd![
     "xmldsig-core-schema_v1.01.xsd",
 ];
 
-/// Grava os XSD em `raiz/nfe-v4.00/` e devolve `raiz`, a pasta que o [`Xmllint`] espera.
+/// Todos os arquivos de `xsd/evento-cancelamento-v1.00/`, para o evento 110111 (spec 0005, R3).
+pub const ARQUIVOS_EVENTO: &[(&str, &[u8])] = xsd![
+    "evento-cancelamento-v1.00":
+    "e110111_v1.00.xsd",
+    "envEventoCancNFe_v1.00.xsd",
+    "eventoCancNFe_v1.00.xsd",
+    "leiauteEventoCancNFe_v1.00.xsd",
+    "procEventoCancNFe_v1.00.xsd",
+    "retEnvEventoCancNFe_v1.00.xsd",
+    "tiposBasico_v1.03.xsd",
+    "xmldsig-core-schema_v1.01.xsd",
+];
+
+/// Arquivos de uma subpasta de `xsd/`: nome e conteúdo.
+type Tabela = &'static [(&'static str, &'static [u8])];
+
+/// Cada subpasta de `xsd/` e a sua tabela.
+const PASTAS: &[(&str, Tabela)] = &[("nfe-v4.00", ARQUIVOS), ("evento-cancelamento-v1.00", ARQUIVOS_EVENTO)];
+
+/// Grava os XSD em `raiz/nfe-v4.00/` e `raiz/evento-cancelamento-v1.00/` e devolve `raiz`, a pasta
+/// que o [`Xmllint`] espera.
 pub fn extrair(raiz: &Path) -> std::io::Result<PathBuf> {
-    let pasta = raiz.join("nfe-v4.00");
-    std::fs::create_dir_all(&pasta)?;
-    for (nome, conteudo) in ARQUIVOS {
-        let caminho = pasta.join(nome);
-        // Reescreve só o que difere: outro processo do app pode estar validando com a mesma pasta.
-        if std::fs::read(&caminho).ok().as_deref() != Some(*conteudo) {
-            std::fs::write(&caminho, conteudo)?;
+    for (subpasta, tabela) in PASTAS {
+        let pasta = raiz.join(subpasta);
+        std::fs::create_dir_all(&pasta)?;
+        for (nome, conteudo) in *tabela {
+            let caminho = pasta.join(nome);
+            // Reescreve só o que difere: outro processo do app pode estar validando com a mesma pasta.
+            if std::fs::read(&caminho).ok().as_deref() != Some(*conteudo) {
+                std::fs::write(&caminho, conteudo)?;
+            }
         }
     }
     Ok(raiz.to_path_buf())
@@ -62,19 +85,22 @@ mod tests {
     use super::*;
     use nfe_xml::{Esquema, ValidadorXsd};
 
-    /// A tabela cobre todos os `.xsd` da pasta do repositório, e nada a mais.
+    /// Cada tabela cobre todos os `.xsd` da sua pasta do repositório, e nada a mais.
     #[test]
     fn cobre_todos_os_xsd_da_pasta() {
-        let pasta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xsd/nfe-v4.00");
-        let mut na_pasta: Vec<String> = std::fs::read_dir(pasta)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".xsd"))
-            .collect();
-        let mut embutidos: Vec<String> = ARQUIVOS.iter().map(|(n, _)| n.to_string()).collect();
-        na_pasta.sort();
-        embutidos.sort();
-        assert_eq!(embutidos, na_pasta);
+        for (subpasta, tabela) in PASTAS {
+            let pasta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xsd").join(subpasta);
+            let mut na_pasta: Vec<String> = std::fs::read_dir(pasta)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".xsd"))
+                .collect();
+            let mut embutidos: Vec<String> = tabela.iter().map(|(n, _)| n.to_string()).collect();
+            na_pasta.sort();
+            embutidos.sort();
+            assert_eq!(embutidos, na_pasta, "{subpasta}");
+        }
+        assert_eq!(PASTAS.len(), 2);
     }
 
     #[test]
@@ -86,6 +112,8 @@ mod tests {
             Esquema::ConsSitNFe,
             Esquema::ConsReciNFe,
             Esquema::ProcNFe,
+            Esquema::EnvEventoCancelamento,
+            Esquema::ProcEventoCancelamento,
         ] {
             assert!(pasta.join(esquema.caminho()).is_file(), "{esquema:?}");
         }

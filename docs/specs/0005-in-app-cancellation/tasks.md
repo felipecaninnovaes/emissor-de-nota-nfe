@@ -28,7 +28,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - a migração sobre um banco na 0007 funciona com as chaves estrangeiras ligadas.
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T4** — XSD de evento embutido no app
+- [x] **T4** — XSD de evento embutido no app
   - Requisitos: R3
   - Arquivos: `crates/app/src/xsd.rs`
   - Teste: `xsd::tests::cobre_todos_os_xsd_da_pasta`, estendido para `evento-cancelamento-v1.00`
