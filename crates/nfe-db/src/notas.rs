@@ -20,6 +20,9 @@ pub enum Situacao {
     Denegada,
     Rejeitada,
     Incerta,
+    /// Autorizada com cancelamento registrado. Derivada da tabela `cancelamento`: `nota.situacao`
+    /// continua `autorizada` (ADR 0010).
+    Cancelada,
 }
 
 impl Situacao {
@@ -30,6 +33,7 @@ impl Situacao {
             Self::Denegada => "denegada",
             Self::Rejeitada => "rejeitada",
             Self::Incerta => "incerta",
+            Self::Cancelada => "cancelada",
         }
     }
 
@@ -40,6 +44,7 @@ impl Situacao {
             "denegada" => Self::Denegada,
             "rejeitada" => Self::Rejeitada,
             "incerta" => Self::Incerta,
+            "cancelada" => Self::Cancelada,
             outro => return Err(ErroBanco::DadoInvalido(format!("situação {outro:?}"))),
         })
     }
@@ -156,8 +161,13 @@ pub struct Tentativa {
     pub falha: Option<String>,
 }
 
-const SELECT_NOTA: &str = "SELECT id, empresa_id, serie, numero, situacao, reenviavel, destinatario_nome,
-    valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario FROM nota";
+/// A situação lida é a derivada: a autorizada com cancelamento `registrado` é "cancelada" (ADR 0010).
+/// Filtros em `WHERE` sobre `situacao` continuam vendo a coluna, onde ela é `autorizada`.
+const SELECT_NOTA: &str = "SELECT id, empresa_id, serie, numero,
+    CASE WHEN EXISTS (SELECT 1 FROM cancelamento c WHERE c.nota_id = nota.id AND c.situacao = 'registrado')
+        THEN 'cancelada' ELSE situacao END AS situacao_lida,
+    reenviavel, destinatario_nome, valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario
+    FROM nota";
 
 fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
     Ok(Nota {

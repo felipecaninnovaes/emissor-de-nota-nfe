@@ -14,7 +14,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `danfe::tests::cancelada_tem_a_marca_em_todas_as_folhas` (3 folhas), `danfe::tests::autorizada_nao_tem_marca_de_cancelada`
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T3** — migração 0008 e `nfe-db::cancelamentos`
+- [x] **T3** — migração 0008 e `nfe-db::cancelamentos`
   - Requisitos: R4, R5, R6, R7, R8, R10, R11
   - Arquivos: `crates/nfe-db/migrations/0008_cancelamentos.sql`, `crates/nfe-db/src/{cancelamentos,notas,lib}.rs`, `crates/nfe-db/tests/cancelamentos.rs`
   - Teste, em `nfe-db/tests/cancelamentos.rs`:

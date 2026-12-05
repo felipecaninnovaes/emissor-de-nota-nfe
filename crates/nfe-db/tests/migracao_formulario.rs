@@ -69,6 +69,11 @@ async fn versao_mais_alta(pool: &SqlitePool) -> i64 {
         .unwrap()
 }
 
+/// Versão da última migração do crate (a 0007 ou uma posterior, que também roda).
+fn ultima_versao() -> i64 {
+    COMPLETO.iter().map(|m| m.version).max().unwrap()
+}
+
 #[tokio::test]
 async fn ca12_formulario_de_um_item_vira_lista() {
     let pool = banco_na_0006().await;
@@ -82,7 +87,7 @@ async fn ca12_formulario_de_um_item_vira_lista() {
 
     COMPLETO.run(&pool).await.unwrap();
 
-    assert_eq!(versao_mais_alta(&pool).await, 7);
+    assert_eq!(versao_mais_alta(&pool).await, ultima_versao());
     assert_eq!(formulario(&pool, 1).await, MIGRADO.trim_end());
     assert_eq!(
         formulario(&pool, 2).await,
@@ -94,7 +99,7 @@ async fn ca12_formulario_de_um_item_vira_lista() {
 async fn sem_notas_a_migracao_passa() {
     let pool = banco_na_0006().await;
     COMPLETO.run(&pool).await.unwrap();
-    assert_eq!(versao_mais_alta(&pool).await, 7);
+    assert_eq!(versao_mais_alta(&pool).await, ultima_versao());
 }
 
 /// Formulário fora do formato: a migração falha inteira, nenhuma nota é reescrita e a versão 7 não
