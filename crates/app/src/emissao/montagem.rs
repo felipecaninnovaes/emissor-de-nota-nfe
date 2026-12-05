@@ -320,10 +320,11 @@ mod tests {
     }
 
     /// Spec 0004, CA12: o JSON que a migração 0007 do `nfe-db` produz a partir de um formulário de
-    /// um item (copiado do teste `nfe-db/tests/migracao_formulario.rs`) é lido como lista de 1 linha.
+    /// um item é lido como lista de 1 linha. O arquivo é o mesmo que o teste
+    /// `nfe-db/tests/migracao_formulario.rs` confere como saída da migração.
     #[test]
     fn formulario_migrado_le_como_lista() {
-        let migrado = r#"{"destinatarioId":3,"naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true,"itens":[{"produtoId":7,"quantidade":"2,5","precoUnitario":"50,00"}]}"#;
+        let migrado = include_str!("../../../nfe-db/tests/fixtures/formulario-migrado.json");
         let f: FormularioEmissao = serde_json::from_str(migrado).unwrap();
         assert_eq!(
             f,
@@ -340,7 +341,8 @@ mod tests {
             }
         );
         // O formato antigo, sem `itens`, não é mais aceito: só a migração o converte.
-        assert!(serde_json::from_str::<FormularioEmissao>(r#"{"destinatarioId":3,"produtoId":7,"quantidade":"1","precoUnitario":"1,00","naturezaOperacao":"Venda","formaPagamento":"17","consumidorFinal":true}"#).is_err());
+        let antigo = include_str!("../../../nfe-db/tests/fixtures/formulario-1-item.json");
+        assert!(serde_json::from_str::<FormularioEmissao>(antigo).is_err());
     }
 
     #[test]

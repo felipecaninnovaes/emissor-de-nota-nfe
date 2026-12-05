@@ -325,6 +325,8 @@ pub(crate) fn paginar(alturas: &[f32]) -> Vec<Range<usize>> {
 
 struct Pintor<'s> {
     s: Surface<'s>,
+    /// Textos desenhados nesta folha, na ordem (os testes conferem o conteúdo de cada folha).
+    textos: Vec<String>,
 }
 
 impl Pintor<'_> {
@@ -361,6 +363,7 @@ impl Pintor<'_> {
         if texto.is_empty() {
             return;
         }
+        self.textos.push(texto.to_owned());
         self.s.draw_text(
             Point::from_xy(x * CM, base * CM),
             fonte.krilla.clone(),
@@ -398,6 +401,7 @@ impl Pintor<'_> {
     }
 
     fn marca(&mut self, fonte: &Fonte, texto: &str) {
+        self.textos.push(texto.to_owned());
         let tamanho = 60.0;
         let largura = fonte.largura(texto, tamanho);
         let (cx, cy) = (10.5 * CM, 16.0 * CM);
@@ -516,16 +520,25 @@ fn itens(p: &mut Pintor, f: &Fontes, titulo: &str, mut y: f32, linhas: &[LinhaIt
 
 /// Gera o PDF do DANFE a partir do `nfeProc`.
 pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
+    gerar_com_textos(proc_xml, fontes).map(|(pdf, _)| pdf)
+}
+
+/// Gera o PDF e devolve também os textos desenhados em cada folha.
+fn gerar_com_textos(proc_xml: &str, fontes: &Fontes) -> Result<(Vec<u8>, Vec<Vec<String>>), ErroPdf> {
     let d = ler(proc_xml)?;
     let barras = code128::codificar(&d.chave)?;
     let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
     let linhas = linhas_dos_itens(&d.itens, &medir);
     let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
     let mut documento = Document::new();
+    let mut textos = Vec::with_capacity(folhas.len());
     for (n, faixa) in folhas.iter().enumerate() {
         let mut pagina = documento.start_page_with(PageSettings::from_wh(595.28, 841.89).expect("A4"));
         {
-            let mut p = Pintor { s: pagina.surface() };
+            let mut p = Pintor {
+                s: pagina.surface(),
+                textos: Vec::new(),
+            };
             p.preto();
             cabecalho(&mut p, fontes, &d, &barras, n + 1, folhas.len());
             if n == 0 {
@@ -542,10 +555,12 @@ pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> 
                 itens(&mut p, fontes, titulo, INICIO_ITENS_DEMAIS, &linhas[faixa.clone()]);
             }
             p.s.finish();
+            textos.push(p.textos);
         }
         pagina.finish();
     }
-    documento.finish().map_err(|e| ErroPdf::Pdf(format!("{e:?}")))
+    let pdf = documento.finish().map_err(|e| ErroPdf::Pdf(format!("{e:?}")))?;
+    Ok((pdf, textos))
 }
 
 #[cfg(test)]
@@ -729,8 +744,57 @@ mod tests {
     #[test]
     fn gera_pdf_de_varias_folhas() {
         let Some(fontes) = fontes_ou_pula() else { return };
-        let pdf = gerar_danfe(&proc_com(100, 50), &fontes).unwrap();
+        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
+        // Toda folha tem o cabeçalho completo e "Folha X/3"; só a 1ª tem os quadros da nota.
+        assert_eq!(textos.len(), 3);
+        let chave = chave_formatada("35261211222333000181550010000001231123456780");
+        for (i, folha) in textos.iter().enumerate() {
+            for esperado in [
+                format!("Folha {}/3", i + 1),
+                "DANFE".to_owned(),
+                "Empresa de Teste Ltda".to_owned(),
+                "Nº 123".to_owned(),
+                "Série 1".to_owned(),
+                "CHAVE DE ACESSO".to_owned(),
+                chave.clone(),
+                "SEM VALOR FISCAL".to_owned(),
+            ] {
+                assert!(folha.contains(&esperado), "folha {}: falta {esperado}", i + 1);
+            }
+            assert_eq!(folha.contains(&"DESTINATÁRIO".to_owned()), i == 0, "folha {}", i + 1);
+        }
+        assert!(textos[1].contains(&"DADOS DO PRODUTO (CONTINUAÇÃO)".to_owned()));
+        // Cada item aparece uma vez, na ordem, e a descrição longa inteira.
+        let codigos: Vec<&String> = textos
+            .iter()
+            .flatten()
+            .filter(|t| t.starts_with('C') && t[1..].chars().all(|c| c.is_ascii_digit()) && t.len() > 1)
+            .collect();
+        assert_eq!(
+            codigos,
+            (1..=100)
+                .map(|i| format!("C{i}"))
+                .collect::<Vec<_>>()
+                .iter()
+                .collect::<Vec<_>>()
+        );
+        let todos: Vec<&str> = textos.iter().flatten().map(String::as_str).collect();
+        let inicio = todos
+            .iter()
+            .position(|t| descricao_longa().starts_with(t) && t.len() > 10)
+            .unwrap();
+        let mut juntas = String::new();
+        for t in &todos[inicio..] {
+            if juntas.len() >= descricao_longa().len() {
+                break;
+            }
+            if !juntas.is_empty() {
+                juntas.push(' ');
+            }
+            juntas.push_str(t);
+        }
+        assert_eq!(juntas, descricao_longa());
         let d = ler(&proc_com(100, 50)).unwrap();
         let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
         let folhas = paginar(
@@ -757,9 +821,10 @@ mod tests {
             }
             Err(e) => panic!("{e}"),
         };
-        let pdf = gerar_danfe(PROC, &fontes).unwrap();
+        let (pdf, textos) = gerar_com_textos(PROC, &fontes).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
         assert_eq!(paginas(&pdf), 1);
+        assert!(textos[0].contains(&"Folha 1/1".to_owned()));
     }
 }

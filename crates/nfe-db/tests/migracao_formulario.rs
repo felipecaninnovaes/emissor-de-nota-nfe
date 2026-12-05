@@ -11,6 +11,12 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 
 static COMPLETO: Migrator = sqlx::migrate!("./migrations");
 
+/// Formulário de um item gravado antes da 0007 e o que a 0007 faz dele. O teste do app
+/// (`montagem::tests::formulario_migrado_le_como_lista`) lê o mesmo arquivo migrado: se o SQL mudar
+/// a saída, este teste quebra; se o `FormularioEmissao` deixar de ler a saída, quebra o do app.
+const UM_ITEM: &str = include_str!("fixtures/formulario-1-item.json");
+const MIGRADO: &str = include_str!("fixtures/formulario-migrado.json");
+
 /// Banco em memória com as migrações 0001 a 0006. Sem chaves estrangeiras: as notas de teste não
 /// precisam de emitente.
 async fn banco_na_0006() -> SqlitePool {
@@ -66,12 +72,7 @@ async fn versao_mais_alta(pool: &SqlitePool) -> i64 {
 #[tokio::test]
 async fn ca12_formulario_de_um_item_vira_lista() {
     let pool = banco_na_0006().await;
-    inserir_nota(
-        &pool,
-        1,
-        r#"{"destinatarioId":3,"produtoId":7,"quantidade":"2,5","precoUnitario":"50,00","naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true}"#,
-    )
-    .await;
+    inserir_nota(&pool, 1, UM_ITEM.trim_end()).await;
     inserir_nota(
         &pool,
         2,
@@ -82,10 +83,7 @@ async fn ca12_formulario_de_um_item_vira_lista() {
     COMPLETO.run(&pool).await.unwrap();
 
     assert_eq!(versao_mais_alta(&pool).await, 7);
-    assert_eq!(
-        formulario(&pool, 1).await,
-        r#"{"destinatarioId":3,"naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true,"itens":[{"produtoId":7,"quantidade":"2,5","precoUnitario":"50,00"}]}"#
-    );
+    assert_eq!(formulario(&pool, 1).await, MIGRADO.trim_end());
     assert_eq!(
         formulario(&pool, 2).await,
         r#"{"destinatarioId":3,"naturezaOperacao":"Venda & <troca>","formaPagamento":"90","consumidorFinal":false,"itens":[{"produtoId":8,"quantidade":"1","precoUnitario":"0,1234"}]}"#
