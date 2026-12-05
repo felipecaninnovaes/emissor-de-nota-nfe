@@ -256,7 +256,9 @@ async fn ca7_registrado_135() {
     assert_eq!(d.eventos.len(), 1);
     assert_eq!(d.eventos[0].protocolo.as_deref(), Some("135260000000002"));
     assert_eq!(d.eventos[0].c_stat, Some(135));
-    assert!(!d.pode_cancelar);
+    // R8: a cancelada só oferece exportar.
+    assert!(d.pode_exportar);
+    assert!(!d.pode_cancelar && !d.pode_reenviar && !d.pode_consultar && !d.pode_consultar_cancelamento);
 }
 
 /// CA8: 155 (fora de prazo) também deixa a nota cancelada.

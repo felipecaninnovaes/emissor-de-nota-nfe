@@ -544,7 +544,7 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
         pode_consultar: nota.situacao == Situacao::Incerta,
         pode_exportar: match nota.situacao {
             Situacao::Autorizada => pendente.is_none(),
-            Situacao::Denegada => true,
+            Situacao::Denegada | Situacao::Cancelada => true,
             _ => false,
         },
         pode_cancelar: nota.situacao == Situacao::Autorizada && pendente.is_none(),

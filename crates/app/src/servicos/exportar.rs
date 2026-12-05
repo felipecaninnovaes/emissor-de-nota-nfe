@@ -1,6 +1,7 @@
 //! Exportação da nota autorizada ou denegada (spec 0003, R12): o `procNFe` guardado, byte a byte,
-//! e o DANFE em PDF (só da autorizada). Nunca sobrescreve: se um dos arquivos já existe na pasta,
-//! nada é gravado.
+//! e o DANFE em PDF (só da autorizada). A cancelada leva também o `procEventoNFe` guardado e o DANFE
+//! com a marca "CANCELADA" (spec 0005, R9). Nunca sobrescreve: se um dos arquivos já existe na
+//! pasta, nada é gravado.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use nfe_db::cancelamentos::TipoXmlCancelamento;
 use nfe_db::notas::{Situacao, TipoXml};
 use nfe_pdf::{ErroFonte, Fontes};
 
@@ -38,8 +40,16 @@ pub async fn exportar_com(
     if nota.empresa_id != empresa_id {
         return Err("esta nota não é do emitente escolhido".into());
     }
-    if !matches!(nota.situacao, Situacao::Autorizada | Situacao::Denegada) {
-        return Err("só a nota autorizada ou denegada é exportada".into());
+    if !matches!(
+        nota.situacao,
+        Situacao::Autorizada | Situacao::Denegada | Situacao::Cancelada
+    ) {
+        return Err("só a nota autorizada, denegada ou cancelada é exportada".into());
+    }
+    if banco.cancelamento_pendente(nota_id).await.map_err(texto)?.is_some() {
+        return Err(
+            "a nota tem um cancelamento pendente de confirmação: use \"Consultar na SEFAZ\" antes de exportar".into(),
+        );
     }
     let proc = banco
         .xml_da_nota(nota_id, &nota.chave, TipoXml::ProcNfe)
@@ -48,9 +58,30 @@ pub async fn exportar_com(
         .ok_or("o procNFe desta nota não está guardado")?;
     // Tudo em memória antes de gravar: erro no DANFE não deixa arquivo pela metade.
     let mut arquivos: Vec<(String, Vec<u8>)> = vec![(format!("{}-procNFe.xml", nota.chave), proc.clone().into_bytes())];
-    if nota.situacao == Situacao::Autorizada {
+    if nota.situacao == Situacao::Cancelada {
+        let pedido = banco
+            .cancelamento_registrado(nota_id)
+            .await
+            .map_err(texto)?
+            .ok_or("o cancelamento registrado desta nota não foi encontrado")?;
+        let proc_evento = banco
+            .xml_do_cancelamento(pedido.id, TipoXmlCancelamento::ProcEvento)
+            .await
+            .map_err(texto)?
+            .ok_or("o procEventoNFe do cancelamento não está guardado")?;
+        arquivos.push((
+            format!("{}-110111-{:02}-procEventoNFe.xml", nota.chave, pedido.n_seq_evento),
+            proc_evento.into_bytes(),
+        ));
+    }
+    if matches!(nota.situacao, Situacao::Autorizada | Situacao::Cancelada) {
         let fontes = fontes().map_err(|e| format!("DANFE: {e}"))?;
-        let pdf = nfe_pdf::gerar_danfe(&proc, &fontes).map_err(|e| format!("DANFE: {e}"))?;
+        let gerar = if nota.situacao == Situacao::Cancelada {
+            nfe_pdf::gerar_danfe_cancelada
+        } else {
+            nfe_pdf::gerar_danfe
+        };
+        let pdf = gerar(&proc, &fontes).map_err(|e| format!("DANFE: {e}"))?;
         arquivos.push((format!("{}-danfe.pdf", nota.chave), pdf));
     }
     if !pasta.is_dir() {
@@ -85,16 +116,18 @@ pub async fn exportar_com(
         gravados.push(caminho);
     }
     let nomes: Vec<String> = arquivos.into_iter().map(|(nome, _)| nome).collect();
+    let (acao, conteudo) = match (nota.situacao, nomes.len()) {
+        (Situacao::Cancelada, _) => ("nfe_cancelada_exportada", "XML, evento de cancelamento e DANFE"),
+        (_, 2) => ("nfe_exportada", "XML e DANFE"),
+        _ => ("nfe_exportada", "XML"),
+    };
     banco
         .auditar(
-            "nfe_exportada",
+            acao,
             Some(empresa_id),
             Some(&format!(
-                "série {}, número {}, chave {}, {}",
-                nota.serie,
-                nota.numero,
-                nota.chave,
-                if nomes.len() == 2 { "XML e DANFE" } else { "XML" }
+                "série {}, número {}, chave {}, {conteudo}",
+                nota.serie, nota.numero, nota.chave
             )),
         )
         .await
