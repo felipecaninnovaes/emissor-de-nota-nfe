@@ -31,5 +31,6 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 ### Fixed
 - NF-e com forma de pagamento 90 (sem pagamento) sai com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige.
 - NF-e com cartão de crédito, de débito ou PIX sai com o grupo `card` (`tpIntegra` 2); sem ele a SEFAZ rejeitava com cStat 391.
+- Telas de destinatários e de produtos: a coluna de ações passa a caber "Editar" e "Desativar"; antes o segundo botão aparecia cortado como "...".
 
 <!-- Seções possíveis: Added, Changed, Deprecated, Removed, Fixed, Security -->
