@@ -5,7 +5,7 @@ mod comum;
 
 use comum::*;
 use emissor_nfe::emissao::montagem::FormularioEmissao;
-use emissor_nfe::servicos::{cofre, notas};
+use emissor_nfe::servicos::{cadastros, cofre, notas};
 use nfe_db::notas::{DadosTentativa, Nota, Situacao, TipoXml};
 use nfe_sefaz::{ErroSefaz, Servico};
 use nfe_xml::retornos::exemplos::*;
@@ -422,4 +422,86 @@ async fn duplicidade_539_alheia_em_todos_os_formatos() {
         assert!(!nota.reenviavel, "{formato}");
         assert_eq!(nota.c_stat, Some(539), "{formato}");
     }
+}
+
+/// Spec 0004, CA10: na rejeitada de 2 itens, remover um, adicionar outro e reenviar usa a mesma
+/// série e o mesmo número, com os itens novos, e o histórico mostra as duas tentativas.
+#[tokio::test]
+async fn reenvio_troca_itens() {
+    let c = cenario("reconc-0004-ca10").await;
+    let extras = produtos_extras(&c, 2).await;
+    let dois = FormularioEmissao {
+        itens: vec![linha(c.produto, "2", "50,00"), linha(extras[0], "1", "1,00")],
+        ..formulario(&c)
+    };
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
+    let rejeitada = notas::confirmar(&c.estado, c.empresa, dois, 1, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+
+    let corrigido = FormularioEmissao {
+        itens: vec![linha(c.produto, "2", "50,00"), linha(extras[1], "3", "1,00")],
+        ..formulario(&c)
+    };
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))]);
+    let nota = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        corrigido.clone(),
+        &ValidadorAceita,
+        |_| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!((nota.serie, nota.numero), (rejeitada.serie, rejeitada.numero));
+    assert_eq!(nota.valor_total_centavos, 10_300);
+    let lote = sefaz.pedidos.borrow()[0].1.clone();
+    assert!(lote.contains(r#"<det nItem="2"><prod><cProd>P2</cProd>"#));
+    assert!(!lote.contains("<cProd>P1</cProd>"));
+
+    let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert_eq!(detalhe.tentativas.len(), 2);
+    assert_eq!(detalhe.formulario, Some(corrigido));
+    assert_eq!(detalhe.quantidade_itens, Some(2));
+}
+
+/// Spec 0004, CA11: com o produto de uma linha desativado, o reenvio sem mexer nela é recusado com a
+/// mensagem da linha e nada é enviado; sem a linha, o reenvio segue com o cadastro atual.
+#[tokio::test]
+async fn reenvio_com_produto_desativado() {
+    let c = cenario("reconc-0004-ca11").await;
+    let extras = produtos_extras(&c, 1).await;
+    let dois = FormularioEmissao {
+        itens: vec![linha(c.produto, "2", "50,00"), linha(extras[0], "1", "1,00")],
+        ..formulario(&c)
+    };
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
+    let rejeitada = notas::confirmar(&c.estado, c.empresa, dois.clone(), 1, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    cadastros::desativar_produto(&c.estado, extras[0]).await.unwrap();
+
+    let sefaz = SefazSimulada::default();
+    let erro = notas::reenviar(&c.estado, c.empresa, rejeitada.id, dois, &ValidadorAceita, |_| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap_err();
+    assert!(erro.contains("linha 2: o produto está desativado"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+    let detalhe = notas::detalhe(&c.estado, rejeitada.id).await.unwrap();
+    assert_eq!(detalhe.tentativas.len(), 1);
+
+    let so_um = FormularioEmissao {
+        itens: vec![linha(c.produto, "2", "50,00")],
+        ..formulario(&c)
+    };
+    let nota = reenviar(&c, &rejeitada, so_um, Ok(ret_envi_protocolo(&autorizado("{CHAVE}"))))
+        .await
+        .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(nota.numero, rejeitada.numero);
 }

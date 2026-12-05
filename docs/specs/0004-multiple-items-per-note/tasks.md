@@ -21,7 +21,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe-db/tests/migracao_formulario.rs`, `app/tests/emissao.rs::{linhas_invalidas_recusadas_sem_reservar, revisao_com_tres_linhas}`
   - Verificar: `just test -p nfe-db`, `just test -p emissor-nfe`, `just check`
 
-- [ ] **T4** — Emissão e reenvio com vários itens: SEFAZ falsa, rejeitada antiga reenviada e 990 linhas
+- [x] **T4** — Emissão e reenvio com vários itens: SEFAZ falsa, rejeitada antiga reenviada e 990 linhas
   - Requisitos: R3, R5, R6, R7
   - Arquivos: `crates/app/tests/emissao.rs`, `crates/app/tests/reconciliacao.rs`, `crates/app/tests/comum/mod.rs` (e o serviço, se os testes acharem falha)
   - Teste: `autorizada_com_tres_itens`, `reenvio_troca_itens`, `reenvio_com_produto_desativado`, `rejeitada_antiga_reenviada`

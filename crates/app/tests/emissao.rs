@@ -531,3 +531,73 @@ async fn emissao_usa_o_numero_alterado() {
     assert!(sefaz.pedidos.borrow()[0].1.contains("<nNF>15</nNF>"));
     assert_eq!(proximo(&c).await, 16);
 }
+
+/// Spec 0004, CA9 e R7: com a SEFAZ respondendo 100, a nota de 3 itens fica autorizada com o total
+/// da soma, o procNFe guardado tem os 3 `det` e o detalhe mostra 3 itens.
+#[tokio::test]
+async fn autorizada_com_tres_itens() {
+    let c = cenario("emissao-0004-ca9").await;
+    let extras = produtos_extras(&c, 2).await;
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        tres_linhas(&c, &extras),
+        1,
+        &ValidadorAceita,
+        |_| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(nota.valor_total_centavos, 12_633);
+
+    let proc = c
+        .estado
+        .sessao()
+        .unwrap()
+        .banco
+        .xml_da_nota(nota.id, &nota.chave, TipoXml::ProcNfe)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(proc.matches("<det nItem=").count(), 3);
+    for (n, codigo) in [(1, "P1"), (2, "001"), (3, "P2")] {
+        assert!(
+            proc.contains(&format!(r#"<det nItem="{n}"><prod><cProd>{codigo}</cProd>"#)),
+            "{n}"
+        );
+    }
+
+    let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert_eq!(detalhe.quantidade_itens, Some(3));
+    assert_eq!(detalhe.formulario, Some(tres_linhas(&c, &extras)));
+    let lista = notas::listar(&c.estado, c.empresa).await.unwrap();
+    assert_eq!(lista[0].valor_total_centavos, 12_633);
+}
+
+/// Spec 0004, restrição de desempenho e limite: 990 linhas são montadas, assinadas e enviadas.
+#[tokio::test]
+async fn emite_com_990_linhas() {
+    let c = cenario("emissao-0004-990").await;
+    let extras = produtos_extras(&c, nfe_xml::MAX_ITENS).await;
+    let f = FormularioEmissao {
+        itens: extras.iter().map(|&p| linha(p, "1", "1,00")).collect(),
+        ..formulario(&c)
+    };
+    let inicio = std::time::Instant::now();
+    let r = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap();
+    assert_eq!(r.itens.len(), 990);
+    assert_eq!(r.valor_total_centavos, 99_000);
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(sefaz.pedidos.borrow()[0].1.matches("<det nItem=").count(), 990);
+    assert!(
+        inicio.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        inicio.elapsed()
+    );
+}
