@@ -34,7 +34,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: conferência manual com `just app`; a página com a CSP num `<meta>` fora do app
   - Verificar: `just check`, roteiro manual
 
-- [ ] **T6** — `nfe-pdf`: DANFE com várias folhas
+- [x] **T6** — `nfe-pdf`: DANFE com várias folhas
   - Escopo: ler todos os `det`; `quebrar` e `paginar`; uma página por folha, com o cabeçalho repetido e "Folha X/Y"
   - Requisitos: R8
   - Arquivos: `crates/nfe-pdf/src/danfe.rs`

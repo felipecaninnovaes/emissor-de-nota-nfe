@@ -1,6 +1,12 @@
-//! DANFE simples (Fase 0): página A4 com emitente, chave em grupos de 4, código de barras
-//! CODE-128C da chave, protocolo, destinatário, item, totais (com IBS/CBS) e a marca
-//! "SEM VALOR FISCAL" em homologação. Não é o leiaute completo do MOC.
+//! DANFE simples: folhas A4 com emitente, chave em grupos de 4, código de barras CODE-128C da
+//! chave, protocolo, destinatário, totais (com IBS/CBS), os itens e a marca "SEM VALOR FISCAL" em
+//! homologação. Não é o leiaute completo do MOC.
+//!
+//! A 1ª folha tem todos os quadros e os itens que couberem; as seguintes repetem o cabeçalho
+//! (emitente, número, série, chave com código de barras) e continuam os itens. Toda folha mostra
+//! "Folha X/Y" e o texto de cada célula quebra em linhas, sem cortar (spec 0004, R8).
+
+use std::ops::Range;
 
 use krilla::Document;
 use krilla::color::luma;
@@ -52,20 +58,43 @@ pub struct DadosDanfe {
     pub destinatario_nome: String,
     pub destinatario_documento: String,
     pub destinatario_endereco: String,
-    pub item_codigo: String,
-    pub item_descricao: String,
-    pub item_ncm: String,
-    pub item_cfop: String,
-    pub item_unidade: String,
-    pub item_quantidade: String,
-    pub item_valor_unitario: String,
-    pub item_valor: String,
+    /// Um por `det`, na ordem do XML.
+    pub itens: Vec<ItemDanfe>,
     pub total_produtos: String,
     pub total_nota: String,
     pub total_ibs: String,
     pub total_cbs: String,
     pub protocolo: String,
     pub data_autorizacao: String,
+}
+
+/// Campos de um `det/prod` que vão para o quadro de produtos.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemDanfe {
+    pub codigo: String,
+    pub descricao: String,
+    pub ncm: String,
+    pub cfop: String,
+    pub unidade: String,
+    pub quantidade: String,
+    pub valor_unitario: String,
+    pub valor: String,
+}
+
+impl ItemDanfe {
+    /// Valores na ordem das [`COLUNAS`].
+    fn celulas(&self) -> [&str; 8] {
+        [
+            &self.codigo,
+            &self.descricao,
+            &self.ncm,
+            &self.cfop,
+            &self.unidade,
+            &self.quantidade,
+            &self.valor_unitario,
+            &self.valor,
+        ]
+    }
 }
 
 fn e(no: &Node<'_, '_>, nome: &str) -> bool {
@@ -125,7 +154,26 @@ pub fn ler(proc_xml: &str) -> Result<DadosDanfe, ErroPdf> {
             if cnpj.is_empty() { texto(d, &["CPF"]) } else { cnpj }
         })
         .unwrap_or_default();
-    let det = achar(inf, &["det"]).ok_or(ErroPdf::Campo("det"))?;
+    let itens: Vec<ItemDanfe> = inf
+        .children()
+        .filter(|n| e(n, "det"))
+        .map(|det| {
+            let t = |c: &str| texto(det, &["prod", c]);
+            ItemDanfe {
+                codigo: t("cProd"),
+                descricao: t("xProd"),
+                ncm: t("NCM"),
+                cfop: t("CFOP"),
+                unidade: t("uCom"),
+                quantidade: t("qCom"),
+                valor_unitario: t("vUnCom"),
+                valor: t("vProd"),
+            }
+        })
+        .collect();
+    if itens.is_empty() {
+        return Err(ErroPdf::Campo("det"));
+    }
     Ok(DadosDanfe {
         chave,
         numero: texto(inf, &["ide", "nNF"]),
@@ -140,14 +188,7 @@ pub fn ler(proc_xml: &str) -> Result<DadosDanfe, ErroPdf> {
         destinatario_nome: dest.map(|d| texto(d, &["xNome"])).unwrap_or_default(),
         destinatario_documento: documento_dest,
         destinatario_endereco: endereco(dest.and_then(|d| achar(d, &["enderDest"]))),
-        item_codigo: texto(det, &["prod", "cProd"]),
-        item_descricao: texto(det, &["prod", "xProd"]),
-        item_ncm: texto(det, &["prod", "NCM"]),
-        item_cfop: texto(det, &["prod", "CFOP"]),
-        item_unidade: texto(det, &["prod", "uCom"]),
-        item_quantidade: texto(det, &["prod", "qCom"]),
-        item_valor_unitario: texto(det, &["prod", "vUnCom"]),
-        item_valor: texto(det, &["prod", "vProd"]),
+        itens,
         total_produtos: texto(inf, &["total", "ICMSTot", "vProd"]),
         total_nota: texto(inf, &["total", "ICMSTot", "vNF"]),
         total_ibs: texto(inf, &["total", "IBSCBSTot", "gIBS", "vIBS"]),
@@ -165,6 +206,121 @@ pub fn chave_formatada(chave: &str) -> String {
         .map(|g| String::from_utf8_lossy(g).into_owned())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Quadro de produtos: largura (cm) e rótulo de cada coluna; somam [`LARGURA`].
+const COLUNAS: [(f32, &str); 8] = [
+    (2.0, "CÓDIGO"),
+    (6.5, "DESCRIÇÃO"),
+    (1.8, "NCM"),
+    (1.2, "CFOP"),
+    (1.2, "UN"),
+    (2.0, "QUANT."),
+    (2.1, "V. UNITÁRIO"),
+    (2.2, "V. TOTAL"),
+];
+/// Corpo do texto das linhas de item, em pontos.
+const TAMANHO_ITEM: f32 = 7.0;
+/// Margem interna de cada lado da célula, em cm.
+const MARGEM_CELULA: f32 = 0.1;
+/// Altura de uma linha de texto do item e o respiro da célula, em cm.
+const ALTURA_TEXTO: f32 = 0.32;
+const RESPIRO: f32 = 0.18;
+/// Linha com os rótulos das colunas, repetida em toda folha.
+const ALTURA_ROTULOS: f32 = 0.45;
+/// Onde começa o quadro de produtos na 1ª folha e nas de continuação, e onde a folha acaba (cm).
+const INICIO_ITENS_PRIMEIRA: f32 = 9.5;
+const INICIO_ITENS_DEMAIS: f32 = 5.15;
+const FIM_DA_FOLHA: f32 = 28.7;
+
+/// Quebra `texto` em linhas que cabem em `largura`, medindo com `medir` (mesma unidade). Quebra nos
+/// espaços; uma palavra mais larga que a coluna é partida entre letras. Nada é cortado: juntar as
+/// linhas (com espaço onde a quebra foi num espaço) devolve as palavras do texto.
+pub(crate) fn quebrar(texto: &str, largura: f32, medir: &impl Fn(&str) -> f32) -> Vec<String> {
+    let mut linhas = Vec::new();
+    let mut atual = String::new();
+    for palavra in texto.split_whitespace() {
+        let candidata = if atual.is_empty() {
+            palavra.to_owned()
+        } else {
+            format!("{atual} {palavra}")
+        };
+        if medir(&candidata) <= largura {
+            atual = candidata;
+            continue;
+        }
+        if !atual.is_empty() {
+            linhas.push(std::mem::take(&mut atual));
+        }
+        // A palavra sozinha: se não cabe, parte entre letras (ao menos uma letra por linha).
+        for c in palavra.chars() {
+            let mut com = atual.clone();
+            com.push(c);
+            if !atual.is_empty() && medir(&com) > largura {
+                linhas.push(std::mem::replace(&mut atual, c.to_string()));
+            } else {
+                atual = com;
+            }
+        }
+    }
+    if !atual.is_empty() || linhas.is_empty() {
+        linhas.push(atual);
+    }
+    linhas
+}
+
+/// Uma linha do quadro de produtos: o texto de cada coluna já quebrado e a altura (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LinhaItem {
+    pub celulas: Vec<Vec<String>>,
+    pub altura: f32,
+}
+
+/// Quebra as células de cada item; `medir` dá a largura em cm no corpo [`TAMANHO_ITEM`].
+pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32) -> Vec<LinhaItem> {
+    itens
+        .iter()
+        .map(|it| {
+            let celulas: Vec<Vec<String>> = COLUNAS
+                .iter()
+                .zip(it.celulas())
+                .map(|((w, _), valor)| quebrar(valor, w - 2.0 * MARGEM_CELULA, medir))
+                .collect();
+            let n = celulas.iter().map(Vec::len).max().unwrap_or(1);
+            LinhaItem {
+                altura: RESPIRO + ALTURA_TEXTO * n as f32,
+                celulas,
+            }
+        })
+        .collect()
+}
+
+/// Distribui as linhas (pelas alturas, em cm) nas folhas: quantas couberem na área de itens da 1ª
+/// folha, depois nas de continuação. Devolve, por folha, o intervalo de itens; sempre ao menos uma
+/// folha, e uma linha mais alta que a área inteira ainda ganha uma folha só para ela.
+pub(crate) fn paginar(alturas: &[f32]) -> Vec<Range<usize>> {
+    let area = |folha: usize| {
+        let inicio = if folha == 0 {
+            INICIO_ITENS_PRIMEIRA
+        } else {
+            INICIO_ITENS_DEMAIS
+        };
+        FIM_DA_FOLHA - inicio - ALTURA_ROTULOS
+    };
+    let mut folhas = Vec::new();
+    let mut inicio = 0;
+    let mut usado = 0.0;
+    for (i, &h) in alturas.iter().enumerate() {
+        // Tolerância para a soma de `f32`: um item que fecha a folha exatamente ainda cabe nela.
+        if i > inicio && usado + h > area(folhas.len()) + 1e-4 {
+            folhas.push(inicio..i);
+            inicio = i;
+            usado = 0.0;
+        }
+        usado += h;
+    }
+    folhas.push(inicio..alturas.len());
+    folhas
 }
 
 struct Pintor<'s> {
@@ -260,7 +416,9 @@ impl Pintor<'_> {
     }
 }
 
-fn desenhar(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8]) {
+/// Cabeçalho de toda folha: marca de homologação, emitente, DANFE com número, série e folha, e a
+/// chave com o código de barras.
+fn cabecalho(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8], folha: usize, total: usize) {
     if d.homologacao {
         p.marca(&f.titulo_negrito, "SEM VALOR FISCAL");
     }
@@ -278,6 +436,13 @@ fn desenhar(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8]) {
     p.texto(ESQ + 7.65, 3.0, &f.conteudo, 7.0, "1 - Saída");
     p.texto(ESQ + 7.65, 3.5, &f.titulo_negrito, 8.0, &format!("Nº {}", d.numero));
     p.texto(ESQ + 7.65, 3.95, &f.titulo_negrito, 8.0, &format!("Série {}", d.serie));
+    p.texto(
+        ESQ + 9.15,
+        3.95,
+        &f.titulo_negrito,
+        8.0,
+        &format!("Folha {folha}/{total}"),
+    );
 
     p.caixa(ESQ + 10.7, 1.0, 8.3, 3.4);
     p.barras(ESQ + 11.1, 1.2, 7.5, 1.2, barras);
@@ -290,7 +455,10 @@ fn desenhar(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8]) {
         6.5,
         "Consulta em www.nfe.fazenda.gov.br/portal",
     );
+}
 
+/// Quadros que só a 1ª folha tem: natureza e protocolo, destinatário e cálculo do imposto.
+fn quadros_da_primeira(p: &mut Pintor, f: &Fontes, d: &DadosDanfe) {
     let mut y = 4.6;
     p.campo(f, ESQ, y, 11.0, "NATUREZA DA OPERAÇÃO", &d.natureza_operacao);
     p.campo(
@@ -317,39 +485,66 @@ fn desenhar(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8]) {
     p.campo(f, ESQ + 9.5, y, 4.75, "VALOR DA CBS", &d.total_cbs);
     p.campo(f, ESQ + 14.25, y, 4.75, "VALOR TOTAL DA NOTA", &d.total_nota);
     y += 1.2;
-    p.texto(ESQ, y, &f.titulo_negrito, 7.0, "DADOS DO PRODUTO");
-    y += 0.15;
-    let colunas: [(f32, &str, &str); 8] = [
-        (2.0, "CÓDIGO", &d.item_codigo),
-        (6.5, "DESCRIÇÃO", &d.item_descricao),
-        (1.8, "NCM", &d.item_ncm),
-        (1.2, "CFOP", &d.item_cfop),
-        (1.2, "UN", &d.item_unidade),
-        (2.0, "QUANT.", &d.item_quantidade),
-        (2.1, "V. UNITÁRIO", &d.item_valor_unitario),
-        (2.2, "V. TOTAL", &d.item_valor),
-    ];
+    debug_assert!((y + 0.15 - INICIO_ITENS_PRIMEIRA).abs() < 0.01);
+}
+
+/// Quadro de produtos a partir de `y`: rótulos das colunas e as linhas, cada uma com a altura do
+/// texto mais longo dela.
+fn itens(p: &mut Pintor, f: &Fontes, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
+    p.texto(ESQ, y - 0.15, &f.titulo_negrito, 7.0, titulo);
     let mut x = ESQ;
-    for (w, rotulo, valor) in colunas {
-        p.campo(f, x, y, w, rotulo, valor);
+    for (w, rotulo) in COLUNAS {
+        p.caixa(x, y, w, ALTURA_ROTULOS);
+        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, 5.5, rotulo);
         x += w;
     }
     debug_assert!((x - ESQ - LARGURA).abs() < 0.01);
+    y += ALTURA_ROTULOS;
+    for linha in linhas {
+        let mut x = ESQ;
+        for ((w, _), texto) in COLUNAS.iter().zip(&linha.celulas) {
+            p.caixa(x, y, *w, linha.altura);
+            for (i, t) in texto.iter().enumerate() {
+                let base = y + RESPIRO / 2.0 + ALTURA_TEXTO * (i as f32 + 1.0) - 0.07;
+                p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, t);
+            }
+            x += w;
+        }
+        y += linha.altura;
+    }
 }
 
 /// Gera o PDF do DANFE a partir do `nfeProc`.
 pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
     let d = ler(proc_xml)?;
     let barras = code128::codificar(&d.chave)?;
+    let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
+    let linhas = linhas_dos_itens(&d.itens, &medir);
+    let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
     let mut documento = Document::new();
-    let mut pagina = documento.start_page_with(PageSettings::from_wh(595.28, 841.89).expect("A4"));
-    {
-        let mut p = Pintor { s: pagina.surface() };
-        p.preto();
-        desenhar(&mut p, fontes, &d, &barras);
-        p.s.finish();
+    for (n, faixa) in folhas.iter().enumerate() {
+        let mut pagina = documento.start_page_with(PageSettings::from_wh(595.28, 841.89).expect("A4"));
+        {
+            let mut p = Pintor { s: pagina.surface() };
+            p.preto();
+            cabecalho(&mut p, fontes, &d, &barras, n + 1, folhas.len());
+            if n == 0 {
+                quadros_da_primeira(&mut p, fontes, &d);
+                itens(
+                    &mut p,
+                    fontes,
+                    "DADOS DO PRODUTO",
+                    INICIO_ITENS_PRIMEIRA,
+                    &linhas[faixa.clone()],
+                );
+            } else {
+                let titulo = "DADOS DO PRODUTO (CONTINUAÇÃO)";
+                itens(&mut p, fontes, titulo, INICIO_ITENS_DEMAIS, &linhas[faixa.clone()]);
+            }
+            p.s.finish();
+        }
+        pagina.finish();
     }
-    pagina.finish();
     documento.finish().map_err(|e| ErroPdf::Pdf(format!("{e:?}")))
 }
 
@@ -404,6 +599,153 @@ mod tests {
         assert!(matches!(ler(&denegada), Err(ErroPdf::NaoAutorizada(c)) if c == "302"));
     }
 
+    const DET: &str = concat!(
+        r#"<det nItem="1"><prod><cProd>001</cProd><xProd>Produto de teste</xProd><NCM>61091000</NCM><CFOP>5102</CFOP>"#,
+        r#"<uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd></prod></det>"#
+    );
+
+    /// Descrição no limite do leiaute (120 caracteres), com palavras.
+    fn descricao_longa() -> String {
+        let d = "Camiseta de algodao penteado manga longa gola careca tamanho GG cor azul marinho com estampa frontal e bolso lateral XYZ";
+        assert_eq!(d.chars().count(), 120);
+        d.to_owned()
+    }
+
+    /// procNFe com `n` itens (código `Cn`); o item `longo` (1 a n) tem a descrição de 120 caracteres.
+    fn proc_com(n: usize, longo: usize) -> String {
+        let dets: String = (1..=n)
+            .map(|i| {
+                let descricao = if i == longo {
+                    descricao_longa()
+                } else {
+                    format!("Produto {i}")
+                };
+                format!(
+                    r#"<det nItem="{i}"><prod><cProd>C{i}</cProd><xProd>{descricao}</xProd><NCM>61091000</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1.00</vUnCom><vProd>1.00</vProd></prod></det>"#
+                )
+            })
+            .collect();
+        PROC.replace(DET, &dets)
+    }
+
+    /// Medida de teste: 0,1 cm por caractere (63 caracteres na descrição, 19 no código).
+    fn medir(t: &str) -> f32 {
+        t.chars().count() as f32 * 0.1
+    }
+
+    #[test]
+    fn le_todos_os_det_na_ordem() {
+        let d = ler(&proc_com(3, 2)).unwrap();
+        let codigos: Vec<&str> = d.itens.iter().map(|i| i.codigo.as_str()).collect();
+        assert_eq!(codigos, ["C1", "C2", "C3"]);
+        assert_eq!(d.itens[1].descricao, descricao_longa());
+        let sem_det = PROC.replace(DET, "");
+        assert!(matches!(ler(&sem_det), Err(ErroPdf::Campo("det"))));
+    }
+
+    #[test]
+    fn quebra_descricao_longa() {
+        let linhas = quebrar(&descricao_longa(), 6.3, &medir);
+        assert!(linhas.len() >= 2, "{linhas:?}");
+        assert!(linhas.iter().all(|l| medir(l) <= 6.3), "{linhas:?}");
+        assert_eq!(linhas.join(" "), descricao_longa());
+        // Palavra maior que a coluna: partida entre letras, sem perder nenhuma.
+        let palavra = "X".repeat(120);
+        let linhas = quebrar(&palavra, 6.3, &medir);
+        assert_eq!(linhas.len(), 2);
+        assert_eq!(linhas.concat(), palavra);
+        assert_eq!(quebrar("", 6.3, &medir), [""]);
+        assert_eq!(quebrar("cabe", 6.3, &medir), ["cabe"]);
+    }
+
+    /// Spec 0004, CA13: 1 item cabe numa folha só.
+    #[test]
+    fn um_item_uma_folha() {
+        let d = ler(PROC).unwrap();
+        let linhas = linhas_dos_itens(&d.itens, &medir);
+        let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
+        assert_eq!(folhas.len(), 1);
+        assert_eq!(folhas[0], 0..1);
+    }
+
+    /// Spec 0004, CA13: itens para 3 folhas aparecem uma vez cada, na ordem, e a descrição longa
+    /// aparece inteira.
+    #[test]
+    fn tres_folhas_em_ordem() {
+        let d = ler(&proc_com(100, 50)).unwrap();
+        let linhas = linhas_dos_itens(&d.itens, &medir);
+        let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
+        assert_eq!(folhas.len(), 3, "{folhas:?}");
+        assert_eq!(folhas[0].start, 0);
+        assert!(folhas.windows(2).all(|f| f[0].end == f[1].start));
+        assert_eq!(folhas[2].end, 100);
+        assert!(folhas.iter().all(|f| !f.is_empty()));
+        let codigos: Vec<String> = folhas
+            .iter()
+            .flat_map(|f| linhas[f.clone()].iter().map(|l| l.celulas[0].concat()))
+            .collect();
+        assert_eq!(codigos, (1..=100).map(|i| format!("C{i}")).collect::<Vec<_>>());
+        let longa = &linhas[49];
+        assert!(longa.celulas[1].len() > 1);
+        assert_eq!(longa.celulas[1].join(" "), descricao_longa());
+        assert!(longa.altura > linhas[0].altura);
+    }
+
+    /// Spec 0004, caso de borda: o item que fecha a área exatamente fica na folha; o seguinte vai
+    /// para a próxima.
+    #[test]
+    fn item_no_fim_da_folha() {
+        let area = FIM_DA_FOLHA - INICIO_ITENS_PRIMEIRA - ALTURA_ROTULOS;
+        let mut alturas = vec![0.5; 36];
+        alturas.push(area - 18.0);
+        alturas.push(0.5);
+        let folhas = paginar(&alturas);
+        assert_eq!(folhas, [0..37, 37..38]);
+        assert_eq!(paginar(&[]).first(), Some(&(0..0)));
+        // Item mais alto que a folha inteira: fica sozinho, sem laço infinito.
+        assert_eq!(paginar(&[0.5, 40.0, 0.5]), [0..1, 1..2, 2..3]);
+    }
+
+    fn fontes_ou_pula() -> Option<Fontes> {
+        match Fontes::do_sistema() {
+            Ok(f) => Some(f),
+            // Fora do Windows as fontes podem faltar (Liberation Sans); no Windows têm de existir.
+            Err(e) if !cfg!(windows) => {
+                eprintln!("teste pulado: {e}");
+                None
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Páginas do PDF pelos objetos `/Type /Page` (o krilla não os comprime).
+    fn paginas(pdf: &[u8]) -> usize {
+        let marca = b"/Type /Page";
+        pdf.windows(marca.len() + 1)
+            .filter(|w| w.starts_with(marca) && w[marca.len()] != b's')
+            .count()
+    }
+
+    #[test]
+    fn gera_pdf_de_varias_folhas() {
+        let Some(fontes) = fontes_ou_pula() else { return };
+        let pdf = gerar_danfe(&proc_com(100, 50), &fontes).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        let d = ler(&proc_com(100, 50)).unwrap();
+        let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
+        let folhas = paginar(
+            &linhas_dos_itens(&d.itens, &medir)
+                .iter()
+                .map(|l| l.altura)
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(folhas.len(), 3);
+        assert_eq!(paginas(&pdf), 3);
+        // 990 itens também saem (limite do leiaute).
+        let pdf = gerar_danfe(&proc_com(990, 1), &fontes).unwrap();
+        assert!(paginas(&pdf) > 3);
+    }
+
     #[test]
     fn gera_pdf() {
         let fontes = match Fontes::do_sistema() {
@@ -418,5 +760,6 @@ mod tests {
         let pdf = gerar_danfe(PROC, &fontes).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
+        assert_eq!(paginas(&pdf), 1);
     }
 }

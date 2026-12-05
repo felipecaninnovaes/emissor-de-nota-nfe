@@ -4,5 +4,5 @@ pub mod code128;
 pub mod danfe;
 pub mod fontes;
 
-pub use danfe::{DadosDanfe, ErroPdf, gerar_danfe};
+pub use danfe::{DadosDanfe, ErroPdf, ItemDanfe, gerar_danfe};
 pub use fontes::{ErroFonte, Fonte, Fontes};
