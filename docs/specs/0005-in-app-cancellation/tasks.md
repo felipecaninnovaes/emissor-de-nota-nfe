@@ -2,7 +2,7 @@
 
 Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
-- [ ] **T1** — `nfe-xml` lê os eventos do `retConsSitNFe`
+- [x] **T1** — `nfe-xml` lê os eventos do `retConsSitNFe`
   - Requisitos: R6
   - Arquivos: `crates/nfe-xml/src/retornos.rs` (campos `ch_nfe`, `tp_evento` e `n_seq_evento` em `RetEvento`; `eventos_da_consulta`; exemplo `ret_cons_sit_com_evento`)
   - Teste: `retornos::tests::le_eventos_da_consulta_e_recorta_os_bytes`, `retornos::tests::consulta_sem_evento_devolve_vazio`

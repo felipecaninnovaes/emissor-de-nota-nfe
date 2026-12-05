@@ -86,6 +86,9 @@ pub struct RetEvento {
     pub situacao: Situacao,
     pub n_prot: Option<String>,
     pub dh_reg_evento: Option<String>,
+    pub ch_nfe: Option<String>,
+    pub tp_evento: Option<String>,
+    pub n_seq_evento: Option<String>,
     /// O elemento `retEvento` exatamente como veio.
     pub xml: String,
 }
@@ -205,23 +208,43 @@ pub fn ler_consulta_protocolo(xml: &str) -> Result<RetornoConsultaProtocolo, Err
     })
 }
 
+fn evento_do_retorno(xml: &str, ret: Node<'_, '_>) -> Result<RetEvento, ErroRetorno> {
+    let inf = filho(ret, "infEvento").ok_or(ErroRetorno::SemElemento("infEvento"))?;
+    Ok(RetEvento {
+        situacao: situacao(inf)?,
+        n_prot: texto(inf, "nProt"),
+        dh_reg_evento: texto(inf, "dhRegEvento"),
+        ch_nfe: texto(inf, "chNFe"),
+        tp_evento: texto(inf, "tpEvento"),
+        n_seq_evento: texto(inf, "nSeqEvento"),
+        xml: recorte(xml, ret),
+    })
+}
+
 pub fn ler_evento(xml: &str) -> Result<RetornoEvento, ErroRetorno> {
     let doc = Document::parse(xml)?;
     let r = primeiro(&doc, "retEnvEvento")?;
-    let mut eventos = Vec::new();
-    for ret in r.children().filter(|n| e_nfe(n, "retEvento")) {
-        let inf = filho(ret, "infEvento").ok_or(ErroRetorno::SemElemento("infEvento"))?;
-        eventos.push(RetEvento {
-            situacao: situacao(inf)?,
-            n_prot: texto(inf, "nProt"),
-            dh_reg_evento: texto(inf, "dhRegEvento"),
-            xml: recorte(xml, ret),
-        });
-    }
+    let eventos = r
+        .children()
+        .filter(|n| e_nfe(n, "retEvento"))
+        .map(|ret| evento_do_retorno(xml, ret))
+        .collect::<Result<_, _>>()?;
     Ok(RetornoEvento {
         situacao: situacao(r)?,
         eventos,
     })
+}
+
+/// Os `retEvento` de cada `procEventoNFe` de um `retConsSitNFe` (101 ou 151 trazem o cancelamento),
+/// recortados byte a byte. Consulta sem evento devolve a lista vazia.
+pub fn eventos_da_consulta(xml: &str) -> Result<Vec<RetEvento>, ErroRetorno> {
+    let doc = Document::parse(xml)?;
+    let r = primeiro(&doc, "retConsSitNFe")?;
+    r.children()
+        .filter(|n| e_nfe(n, "procEventoNFe"))
+        .filter_map(|proc| filho(proc, "retEvento"))
+        .map(|ret| evento_do_retorno(xml, ret))
+        .collect()
 }
 
 pub fn ler_inutilizacao(xml: &str) -> Result<RetornoInutilizacao, ErroRetorno> {
@@ -304,6 +327,22 @@ pub mod exemplos {
         com(
             r#"<retConsSitNFe {NS} versao="4.00"><tpAmb>2</tpAmb><verAplic>SP_NFE_PL009_V4</verAplic><cStat>{C}</cStat><xMotivo>{M}</xMotivo><cUF>35</cUF><dhRecbto>2026-12-01T10:00:04-03:00</dhRecbto><chNFe>{K}</chNFe>{PROT}</retConsSitNFe>"#,
             &[("{C}", c_stat), ("{M}", x_motivo), ("{K}", chave), ("{PROT}", prot)],
+        )
+    }
+
+    /// `retConsSitNFe` com o `protNFe` autorizado e um `procEventoNFe` (a declaração XML, se houver,
+    /// é tirada).
+    pub fn ret_cons_sit_com_evento(chave: &str, c_stat: &str, proc_evento: &str) -> String {
+        let prot = prot_nfe(chave, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+        let proc = match proc_evento.strip_prefix("<?xml") {
+            Some(resto) => &resto[resto.find("?>").map_or(0, |i| i + 2)..],
+            None => proc_evento,
+        };
+        ret_cons_sit(
+            chave,
+            c_stat,
+            "Cancelamento de NF-e homologado",
+            &format!("{prot}{proc}"),
         )
     }
 
@@ -391,6 +430,41 @@ mod tests {
         .unwrap();
         assert!(i.homologada());
         assert!(i.xml.starts_with("<retInutNFe "));
+    }
+
+    #[test]
+    fn le_eventos_da_consulta_e_recorta_os_bytes() {
+        let ret = ret_evento(CHAVE, "135", "Evento registrado", Some("135260000000002"));
+        let ret_evento_xml = &ret[ret.find("<retEvento ").unwrap()..ret.find("</retEnvEvento>").unwrap()];
+        let proc = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><evento versao="1.00"/>{ret_evento_xml}</procEventoNFe>"#
+        );
+        let xml = em_soap(&ret_cons_sit_com_evento(CHAVE, "101", &proc));
+        let eventos = eventos_da_consulta(&xml).unwrap();
+        assert_eq!(eventos.len(), 1);
+        let e = &eventos[0];
+        assert!(e.registrado());
+        assert_eq!(e.ch_nfe.as_deref(), Some(CHAVE));
+        assert_eq!(e.tp_evento.as_deref(), Some("110111"));
+        assert_eq!(e.n_seq_evento.as_deref(), Some("1"));
+        assert_eq!(e.n_prot.as_deref(), Some("135260000000002"));
+        assert_eq!(e.xml, ret_evento_xml);
+        let c = ler_consulta_protocolo(&xml).unwrap();
+        assert_eq!(c.situacao.c_stat, 101);
+        assert!(c.protocolo.is_some());
+    }
+
+    #[test]
+    fn consulta_sem_evento_devolve_vazio() {
+        let prot = prot_nfe(CHAVE, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+        assert!(
+            eventos_da_consulta(&ret_cons_sit(CHAVE, "100", "Autorizado", &prot))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(eventos_da_consulta("<retEnviNFe/>").is_err());
+        let e = ler_evento(&ret_evento(CHAVE, "135", "ok", None)).unwrap();
+        assert_eq!(e.eventos[0].tp_evento.as_deref(), Some("110111"));
     }
 
     #[test]
