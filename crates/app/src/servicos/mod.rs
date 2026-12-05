@@ -2,6 +2,7 @@
 //! que recebem o [`crate::Estado`]; os erros já voltam como texto para o usuário.
 
 pub mod cadastros;
+pub mod cancelamento;
 pub mod certificados;
 pub mod cofre;
 pub mod consultas;

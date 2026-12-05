@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
 use nfe_core::{ChaveAcesso, NumeroNf, gerar_cnf};
+use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::notas::{DadosTentativa, Desfecho, Nota, Situacao, Tentativa, TipoXml};
 use nfe_db::numeracao::Numeracao;
 use nfe_db::{Banco, ErroBanco};
@@ -516,6 +517,12 @@ pub struct DetalheNota {
     pub pode_reenviar: bool,
     pub pode_consultar: bool,
     pub pode_exportar: bool,
+    /// Autorizada sem cancelamento pendente (spec 0005, R1).
+    pub pode_cancelar: bool,
+    /// Cancelamento incerto: só a consulta pela chave resolve (spec 0005, R6).
+    pub pode_consultar_cancelamento: bool,
+    /// Histórico dos pedidos de cancelamento, do primeiro para o último (spec 0005, R8).
+    pub eventos: Vec<Cancelamento>,
 }
 
 pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
@@ -523,12 +530,26 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
     let nota = banco.nota(nota_id).await.map_err(texto)?;
     let tentativas = banco.tentativas(nota_id).await.map_err(texto)?;
     let formulario: Option<FormularioEmissao> = serde_json::from_str(&nota.formulario).ok();
+    let eventos = banco.cancelamentos(nota_id).await.map_err(texto)?;
+    let pendente = eventos.iter().find(|c| {
+        matches!(
+            c.situacao,
+            SituacaoCancelamento::Enviando | SituacaoCancelamento::Incerto
+        )
+    });
     Ok(DetalheNota {
         quantidade_itens: formulario.as_ref().map(|f| f.itens.len()),
         formulario,
         pode_reenviar: nota.situacao == Situacao::Rejeitada && nota.reenviavel,
         pode_consultar: nota.situacao == Situacao::Incerta,
-        pode_exportar: matches!(nota.situacao, Situacao::Autorizada | Situacao::Denegada),
+        pode_exportar: match nota.situacao {
+            Situacao::Autorizada => pendente.is_none(),
+            Situacao::Denegada => true,
+            _ => false,
+        },
+        pode_cancelar: nota.situacao == Situacao::Autorizada && pendente.is_none(),
+        pode_consultar_cancelamento: pendente.is_some_and(|c| c.situacao == SituacaoCancelamento::Incerto),
+        eventos,
         nota,
         tentativas,
     })

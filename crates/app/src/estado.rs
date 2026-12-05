@@ -34,8 +34,8 @@ pub struct Estado {
     /// Arquivos escolhidos no diálogo do sistema nesta sessão. A interface só conhece o índice,
     /// nunca o caminho (spec 0002, invariante "o caminho de arquivo nunca vem da interface").
     pub(crate) arquivos_escolhidos: Mutex<Vec<PathBuf>>,
-    /// Emitentes com uma operação na SEFAZ em andamento (status, emissão ou consulta da nota): uma
-    /// por vez em cada emitente (spec 0002; spec 0003, R13).
+    /// Emitentes com uma operação na SEFAZ em andamento (status, emissão, cancelamento ou consulta da
+    /// nota): uma por vez em cada emitente (spec 0002; spec 0003, R13; spec 0005, R10).
     pub(crate) em_andamento: Mutex<HashSet<i64>>,
 }
 
@@ -98,7 +98,7 @@ impl<'a> EmAndamento<'a> {
         let mut lista = estado.em_andamento.lock().unwrap_or_else(|e| e.into_inner());
         if !lista.insert(empresa_id) {
             return Err(
-                "já há uma consulta de status, emissão ou consulta de nota em andamento para este emitente; aguarde"
+                "já há uma consulta de status, emissão, cancelamento ou consulta de nota em andamento para este emitente; aguarde"
                     .into(),
             );
         }

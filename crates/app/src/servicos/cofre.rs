@@ -114,7 +114,7 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
 pub async fn bloquear(estado: &Estado) -> R<()> {
     if estado.operacao_em_andamento() {
         return Err(
-            "aguarde a consulta de status, a emissão ou a consulta da nota na SEFAZ terminar para bloquear".into(),
+            "aguarde a consulta de status, a emissão, o cancelamento ou a consulta da nota na SEFAZ terminar para bloquear".into(),
         );
     }
     if let Some(sessao) = estado.trocar_sessao(None) {

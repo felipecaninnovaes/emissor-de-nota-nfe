@@ -44,7 +44,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - prazo de 1 h e de 25 h (CA3).
   - Verificar: `just test -p emissor-nfe cancelamento`
 
-- [ ] **T6** — serviço `cancelar` e `preparar`
+- [x] **T6** — serviço `cancelar` e `preparar`
   - Requisitos: R1, R2, R3, R4, R5, R7, R10, R11
   - Arquivos:
     - `crates/app/src/servicos/{cancelamento,notas,mod}.rs`;
@@ -106,3 +106,5 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T3: `DesfechoCancelamento::Registrado` também leva `c_stat`/`x_motivo`, e `Incerto` leva `c_stat` (a 573 fica no histórico); entrou `cancelamento_registrado(nota_id)` para a exportação. O teste da 0007 passou a conferir a última versão em vez de 7.
+- T5 e T6: os testes do desfecho e do serviço foram escritos junto com o código, não antes; todos passaram na primeira execução. O `consultar` do serviço entrou no commit da T6; o teste dele é da T7.

@@ -26,7 +26,8 @@ pub struct SefazSimulada {
     pub pedidos: RefCell<Vec<(Servico, String)>>,
     /// Segura a resposta até o teste liberar (concorrência).
     pub portao: RefCell<Option<tokio::sync::oneshot::Receiver<()>>>,
-    /// Chave da última NF-e enviada; troca `{CHAVE}` nas respostas (o cNF é aleatório).
+    /// Chave da última NF-e enviada (ou, sem NF-e, a do primeiro `<chNFe>` pedido); troca `{CHAVE}`
+    /// nas respostas (o cNF é aleatório).
     pub chave: RefCell<Option<String>>,
 }
 
@@ -47,6 +48,11 @@ impl Sefaz for &SefazSimulada {
     async fn enviar(&self, servico: Servico, pedido: &str) -> Result<String, ErroSefaz> {
         self.pedidos.borrow_mut().push((servico, pedido.to_string()));
         if let Some(i) = pedido.find("Id=\"NFe") {
+            *self.chave.borrow_mut() = Some(pedido[i + 7..i + 51].to_owned());
+        } else if let Some(i) = pedido.find("<chNFe>")
+            && self.chave.borrow().is_none()
+        {
+            // Evento ou consulta sem NF-e enviada antes por esta SEFAZ (spec 0005).
             *self.chave.borrow_mut() = Some(pedido[i + 7..i + 51].to_owned());
         }
         let portao = self.portao.borrow_mut().take();
