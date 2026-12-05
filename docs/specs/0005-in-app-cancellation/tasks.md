@@ -98,7 +98,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - CA7: o `procEventoNFe` guardado passa no `ProcEventoCancelamento`.
   - Verificar: `just test-xml`
 
-- [ ] **T12** — documentação
+- [x] **T12** — documentação
   - Requisitos: R12
   - Arquivos: `docs/roteiro-app-homologacao-sp.md` (emitir, cancelar, exportar; o CA16 é executado pelo usuário), `docs/architecture.md`, `CHANGELOG.md` `[Unreleased]`, `docs/specs/README.md`
   - Teste: —
@@ -111,3 +111,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T8: a exportação também recusa a autorizada com cancelamento pendente de confirmação (R6: nada de exportação), coberto por `cancelamento_incerto_nao_exporta`.
 - T9: a lista de notas não tinha filtro; entrou um `<select>` de situação (R8 pede filtro). A interface não foi aberta nesta sessão: fica para o roteiro manual.
 - T11: o `xmlsec1` não está instalado nesta máquina; `ca4_assinatura_confere_xmlsec1` só roda no job `xml` do CI. O teste de XSD rodou localmente com o `xmllint`.
+- T12: o CA16 (roteiro manual, passos 28–34) fica para o usuário executar e registrar; a spec segue "aprovada" até esse registro, como a 0004.

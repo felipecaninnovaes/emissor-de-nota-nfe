@@ -23,6 +23,9 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Preço unitário com até 4 casas decimais na NF-e.
 - Vários itens por nota no app (de 1 a 990, cada um de um produto cadastrado): a tela de emissão tem linhas de item com o valor de cada uma e o total, a revisão mostra todas as linhas e o IBS e a CBS somados, e o reenvio da rejeitada aceita adicionar, editar e remover linhas.
 - DANFE com folhas de continuação: cabeçalho e chave repetidos, "Folha X/Y" em toda folha e descrição longa quebrada em linhas, sem corte.
+- Cancelamento de NF-e no app (evento 110111, homologação SP): "Cancelar nota" na nota autorizada, com justificativa de 15 a 255 caracteres e aviso quando a autorização tem mais de 24 horas; o evento assinado fica no banco cifrado antes do envio.
+- Nota "Cancelada" na lista (com filtro de situação) e no detalhe, com o histórico dos pedidos de cancelamento; um pedido rejeitado pode ser refeito, e o que fica sem resposta é resolvido com "Consultar na SEFAZ" (o app nunca reenvia sozinho e a emissão de outras notas continua liberada).
+- Exportação da nota cancelada: `procNFe`, `procEventoNFe` e o DANFE com a marca "CANCELADA" em todas as folhas.
 
 ### Changed
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.

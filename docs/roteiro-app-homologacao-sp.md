@@ -1,6 +1,6 @@
-# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14)
+# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14; spec 0005 CA16)
 
-Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003).
+Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003); 23–27, de vários itens (spec 0004); 28–34, do cancelamento (spec 0005).
 
 ## Antes de começar
 1. **Pasta de dados limpa:** o app guarda tudo em `%APPDATA%\br.emissor-nfe.app`. Para testar a primeira abertura, a pasta não pode ter `emissor-nfe.db` nem `emissor-nfe.cofre` (renomeie a pasta se ela existir).
@@ -44,12 +44,20 @@ just app
 | 25 | **Revisar** | A revisão lista as 3 linhas na ordem, com código, descrição, NCM, quantidade, preço e valor; o total e o IBS e a CBS totais |
 | 26 | **Confirmar e emitir** | "Autorizada" (cStat **100**); o detalhe da nota mostra 3 itens |
 | 27 | **Exportar XML e DANFE…** numa pasta vazia → abra o PDF | O `procNFe` tem 3 `det`; o DANFE mostra os 3 itens e "Folha 1/1", com a descrição longa inteira, quebrada em linhas |
+| 28 | Emita uma nota nova (como no passo 16 e 18) e abra-a | "Autorizada", com o botão **Cancelar nota** |
+| 29 | **Cancelar nota** | O diálogo mostra série, número, chave, destinatário, valor e data da autorização, sem aviso de prazo (autorizada agora); o botão "Cancelar nota" fica desabilitado |
+| 30 | Digite uma justificativa de 14 caracteres; depois complete até 15 ou mais (ex.: "Nota emitida com dados errados") | O contador mostra a contagem; o botão só habilita a partir de 15 |
+| 31 | **Voltar** | Nada muda: a nota continua "Autorizada" e sem pedidos de cancelamento |
+| 32 | **Cancelar nota** de novo → justificativa → **Cancelar nota** (um clique) | O botão trava durante o envio; mensagem "Cancelamento registrado" e a nota "Cancelada" (cStat **135**), com o pedido no histórico, com o protocolo do evento; só sobra **Exportar** |
+| 33 | **Notas** → filtro **Canceladas** | Só a nota cancelada aparece, com o selo "Cancelada" |
+| 34 | Abra a nota → **Exportar XMLs e DANFE…** numa pasta vazia → abra o PDF | Na pasta: `<chave>-procNFe.xml`, `<chave>-110111-01-procEventoNFe.xml` e `<chave>-danfe.pdf`; o DANFE tem "CANCELADA" e "SEM VALOR FISCAL" em todas as folhas. Exportar de novo para a mesma pasta avisa e não sobrescreve |
 
 Regras durante o roteiro:
 - Emita uma nota por vez e só repita depois de ver o resultado. Se a nota ficar em "Situação incerta" (falha de rede depois do envio, cStat 204 ou 539), não emita outra: abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho.
 - Rejeitada com 539 que vira "rejeitada sem reenvio": o número já tinha sido usado fora do app (passo 13 com um número baixo demais). A próxima emissão segue com o número seguinte.
 - Rejeitada com vários itens (ex.: 5xx de totais): anote o `cStat` e o `xMotivo`; **Corrigir e reenviar** abre as mesmas linhas, que podem ser editadas, removidas ou acrescidas.
 - Rejeitada (cStat 2xx ou 6xx): anote o `cStat` e o `xMotivo` do detalhe da nota; **Corrigir e reenviar** usa a mesma série e o mesmo número.
+- Cancelamento rejeitado (ex.: 501, prazo): anote o `cStat` e o `xMotivo` do histórico; a nota continua "Autorizada" e pode ser cancelada de novo com outra justificativa. Cancelamento "pendente de confirmação": não peça outro; use **Consultar na SEFAZ** na nota.
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora, e o app mostra essa orientação.
 - Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem e a AC que emitiu o certificado do servidor. O app já soma ao Windows as ACs raiz ICP-Brasil v5, v10 e v11 ([ADR 0008](adr/0008-embedded-icp-brasil-roots.md)); se faltar uma intermediária, ela entra em `crates/app/raizes/` por PR.
 
