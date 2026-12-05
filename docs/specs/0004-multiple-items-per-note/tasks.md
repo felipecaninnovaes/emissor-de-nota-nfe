@@ -52,5 +52,5 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T1, T2: num commit só; gerar um `det` por item já exige os valores por item, então separar deixaria um passo intermediário artificial.
 - T3: o CA12 no app é coberto por `montagem::tests::formulario_migrado_le_como_lista`, que lê a mesma fixture (`nfe-db/tests/fixtures/formulario-migrado.json`) que o teste da migração confere como saída do SQL, e não por um reenvio de ponta a ponta, porque os testes do app não têm como gravar uma nota no formato antigo antes da 0007. Entre T3 e T5 a tela ainda manda o formulário antigo.
-- T7: o status da spec continua "aprovada" até o usuário executar o CA14 (passos 23–27 do roteiro).
+- T7: o CA14 (passos 23–27 do roteiro) foi executado pelo usuário em 2026-12-05 e a spec passou a "implementada".
 - Revisão: o teste do DANFE confere os textos desenhados em cada folha (cabeçalho, chave e "Folha X/Y"), não só a quantidade de páginas.

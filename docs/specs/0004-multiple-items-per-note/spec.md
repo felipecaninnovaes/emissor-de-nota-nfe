@@ -1,6 +1,6 @@
 # 0004 — Vários itens por nota
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-05
 - **ADRs relacionados:** [0004](../../adr/0004-repositorio-separado-com-crates-copiados.md), [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0009](../../adr/0009-notes-in-db-and-app-idempotency.md)
