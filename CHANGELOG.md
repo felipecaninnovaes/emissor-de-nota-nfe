@@ -21,6 +21,12 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Tela de notas no app: situação, chave, protocolo e histórico de tentativas; "Corrigir e reenviar" a rejeitada com o mesmo número e "Consultar na SEFAZ" a nota em situação incerta (o app nunca reenvia sozinho).
 - Exportação do `procNFe` e do DANFE pelo app, sem sobrescrever arquivos (a denegada exporta só o XML).
 - Preço unitário com até 4 casas decimais na NF-e.
+- Vários itens por nota no app (de 1 a 990, cada um de um produto cadastrado): a tela de emissão tem linhas de item com o valor de cada uma e o total, a revisão mostra todas as linhas e o IBS e a CBS somados, e o reenvio da rejeitada aceita adicionar, editar e remover linhas.
+- DANFE com folhas de continuação: cabeçalho e chave repetidos, "Folha X/Y" em toda folha e descrição longa quebrada em linhas, sem corte.
+
+### Changed
+- IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
+- As notas já gravadas no app passam a guardar o formulário como lista de itens (migração automática na abertura do cofre).
 
 ### Fixed
 - NF-e com forma de pagamento 90 (sem pagamento) sai com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige.

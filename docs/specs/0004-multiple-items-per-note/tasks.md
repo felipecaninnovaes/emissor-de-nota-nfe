@@ -42,7 +42,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p nfe-pdf`
   - Não depende de T3 a T5 e pode ser feita antes delas.
 
-- [ ] **T7** — Documentação: CHANGELOG, architecture e o passo de vários itens no roteiro (o CA14 fica com o usuário)
+- [x] **T7** — Documentação: CHANGELOG, architecture e o passo de vários itens no roteiro (o CA14 fica com o usuário)
   - Requisitos: R9
   - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`, `docs/specs/0004-multiple-items-per-note/spec.md` (status)
   - Teste: —
@@ -52,3 +52,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T1, T2: num commit só; gerar um `det` por item já exige os valores por item, então separar deixaria um passo intermediário artificial.
 - T3: o CA12 no app é coberto por `montagem::tests::formulario_migrado_le_como_lista` (o JSON exato que a migração produz), e não por um reenvio de ponta a ponta, porque os testes do app não têm como gravar uma nota no formato antigo antes da 0007. Entre T3 e T5 a tela ainda manda o formulário antigo.
+- T7: o status da spec continua "aprovada" até o usuário executar o CA14 (passos 23–27 do roteiro).

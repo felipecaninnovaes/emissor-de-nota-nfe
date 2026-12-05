@@ -1,4 +1,4 @@
-# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20)
+# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14)
 
 Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003).
 
@@ -6,7 +6,7 @@ Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa d
 1. **Pasta de dados limpa:** o app guarda tudo em `%APPDATA%\br.emissor-nfe.app`. Para testar a primeira abertura, a pasta não pode ter `emissor-nfe.db` nem `emissor-nfe.cofre` (renomeie a pasta se ela existir).
 2. **Dados da empresa de teste:** CNPJ, IE de SP, CRT, endereço com CEP e código IBGE do município. A consulta de CNPJ e de CEP no app preenche boa parte.
 3. **Certificado:** o `.pfx` A1 da empresa e a senha dele.
-4. **Para a emissão (passos 11–22):** o `xmllint` no PATH (`xmllint --version` responde no PowerShell); o último número de NF-e já usado pela empresa na série 1 da homologação, inclusive pela CLI `nfe-poc` (o app não sabe dele); um destinatário de teste (CPF ou CNPJ válido, endereço em SP) e um produto (NCM de 8 dígitos).
+4. **Para a emissão (passos 11–27):** o `xmllint` no PATH (`xmllint --version` responde no PowerShell); o último número de NF-e já usado pela empresa na série 1 da homologação, inclusive pela CLI `nfe-poc` (o app não sabe dele); um destinatário de teste (CPF ou CNPJ válido, endereço em SP) e um produto (NCM de 8 dígitos).
 
 Abra o app em modo de desenvolvimento (a primeira compilação demora alguns minutos):
 ```powershell
@@ -39,10 +39,16 @@ just app
 | 20 | Abra a nota → **Exportar XML e DANFE…** → escolha uma pasta vazia | Na pasta: `<chave>-procNFe.xml` e `<chave>-danfe.pdf` |
 | 21 | Exporte de novo para a mesma pasta | Aviso "já existe na pasta… nada foi sobrescrito"; os arquivos continuam como estavam |
 | 22 | Abra o PDF | DANFE com a chave, o código de barras e o protocolo; destinatário com o nome de homologação exigido pela SEFAZ |
+| 23 | **Produtos** → cadastre mais 2 produtos (um deles com descrição longa, perto de 120 caracteres) | Os 3 produtos aparecem na lista |
+| 24 | **Emitir** → **Adicionar item** até ter 3 linhas, uma por produto; numa delas, quantidade com casas (ex.: 2,5) | Cada linha mostra o valor e o rodapé mostra o total; escolher o mesmo produto em duas linhas marca a segunda |
+| 25 | **Revisar** | A revisão lista as 3 linhas na ordem, com código, descrição, NCM, quantidade, preço e valor; o total e o IBS e a CBS totais |
+| 26 | **Confirmar e emitir** | "Autorizada" (cStat **100**); o detalhe da nota mostra 3 itens |
+| 27 | **Exportar XML e DANFE…** numa pasta vazia → abra o PDF | O `procNFe` tem 3 `det`; o DANFE mostra os 3 itens e "Folha 1/1", com a descrição longa inteira, quebrada em linhas |
 
 Regras durante o roteiro:
 - Emita uma nota por vez e só repita depois de ver o resultado. Se a nota ficar em "Situação incerta" (falha de rede depois do envio, cStat 204 ou 539), não emita outra: abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho.
 - Rejeitada com 539 que vira "rejeitada sem reenvio": o número já tinha sido usado fora do app (passo 13 com um número baixo demais). A próxima emissão segue com o número seguinte.
+- Rejeitada com vários itens (ex.: 5xx de totais): anote o `cStat` e o `xMotivo`; **Corrigir e reenviar** abre as mesmas linhas, que podem ser editadas, removidas ou acrescidas.
 - Rejeitada (cStat 2xx ou 6xx): anote o `cStat` e o `xMotivo` do detalhe da nota; **Corrigir e reenviar** usa a mesma série e o mesmo número.
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora, e o app mostra essa orientação.
 - Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem e a AC que emitiu o certificado do servidor. O app já soma ao Windows as ACs raiz ICP-Brasil v5, v10 e v11 ([ADR 0008](adr/0008-embedded-icp-brasil-roots.md)); se faltar uma intermediária, ela entra em `crates/app/raizes/` por PR.
