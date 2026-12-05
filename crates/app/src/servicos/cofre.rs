@@ -94,6 +94,14 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
             "notas em envio quando o app fechou ficaram em situação incerta"
         );
     }
+    // O mesmo para o cancelamento: fica incerto até a consulta pela chave (spec 0005, R10; ADR 0010).
+    let cancelamentos = banco.marcar_cancelamentos_interrompidos().await.map_err(texto)?;
+    if cancelamentos > 0 {
+        tracing::warn!(
+            cancelamentos,
+            "cancelamentos em envio quando o app fechou ficaram pendentes de confirmação"
+        );
+    }
     let anterior = estado.trocar_sessao(Some(Sessao {
         banco,
         cofre: Arc::new(cofre),

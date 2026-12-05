@@ -60,7 +60,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - a concorrência do CA14.
   - Verificar: `just test -p emissor-nfe --test cancelamento`
 
-- [ ] **T7** — consultar o cancelamento incerto e recuperar na abertura do cofre
+- [x] **T7** — consultar o cancelamento incerto e recuperar na abertura do cofre
   - Requisitos: R6, R10
   - Arquivos: `crates/app/src/servicos/cancelamento.rs`, `crates/app/src/servicos/cofre.rs`, `crates/app/tests/cancelamento.rs`
   - Teste:

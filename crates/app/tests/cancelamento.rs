@@ -371,3 +371,123 @@ async fn ca14_concorrencia_recusada() {
         emissor_nfe::COFRE_BLOQUEADO
     );
 }
+
+/// Consulta do cancelamento incerto, com a resposta dada.
+async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<Cancelamento, String> {
+    cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(sefaz)).await
+}
+
+/// `retConsSitNFe` 101 com o `procEventoNFe` do cancelamento da chave (como a SEFAZ devolve).
+fn consulta_101(chave: &str) -> Result<String, ErroSefaz> {
+    let ret = ret_evento(chave, "135", "Evento registrado", Some("135260000000002"));
+    let ret = &ret[ret.find("<retEvento ").unwrap()..ret.find("</retEnvEvento>").unwrap()];
+    let proc = format!(
+        r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><evento versao="1.00"/>{ret}</procEventoNFe>"#
+    );
+    Ok(ret_cons_sit_com_evento(chave, "101", &proc))
+}
+
+/// CA10: a falha depois do envio deixa o cancelamento incerto, sem reenvio, e a nota só oferece
+/// "Consultar na SEFAZ"; a consulta com 101 e o evento deixa a nota cancelada, com o proc montado
+/// sobre o evento guardado.
+#[tokio::test]
+async fn ca10_incerto_e_consulta_101() {
+    let c = cenario("cancelamento-ca10").await;
+    let nota = autorizada(&c).await;
+    let (r, sefaz) = cancelar(&c, &nota, Err(ErroSefaz::Incerto("tempo esgotado".into()))).await;
+    assert_eq!(r.situacao, SituacaoCancelamento::Incerto);
+    assert_eq!(sefaz.pedidos.borrow().len(), 1);
+    let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert_eq!(d.nota.situacao, Situacao::Autorizada);
+    assert!(d.pode_consultar_cancelamento);
+    assert!(!d.pode_cancelar && !d.pode_exportar);
+    // Novo pedido é recusado enquanto o incerto não se resolve.
+    let outra = SefazSimulada::default();
+    let erro = cancelar_com(&c, &nota, JUSTIFICATIVA, &outra).await.unwrap_err();
+    assert!(erro.contains("Consultar na SEFAZ"), "{erro}");
+    assert!(outra.pedidos.borrow().is_empty());
+
+    let sefaz = SefazSimulada::com(vec![consulta_101(&nota.chave)]);
+    let r = consultar(&c, &nota, &sefaz).await.unwrap();
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+    assert_eq!(sefaz.servicos(), [Servico::ConsultaProtocolo]);
+    assert_eq!(situacao(&c, &nota).await, Situacao::Cancelada);
+    let banco = c.estado.sessao().unwrap().banco;
+    let evento = banco
+        .xml_do_cancelamento(r.id, TipoXmlCancelamento::Evento)
+        .await
+        .unwrap()
+        .unwrap();
+    let proc = banco
+        .xml_do_cancelamento(r.id, TipoXmlCancelamento::ProcEvento)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(proc.contains(&evento[evento.find("<evento").unwrap()..]));
+    assert!(!proc.contains(r#"<evento versao="1.00"/>"#));
+    assert!(
+        banco
+            .xml_do_cancelamento(r.id, TipoXmlCancelamento::ConsultaRet)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // Já resolvido, não há o que consultar.
+    let sefaz = SefazSimulada::default();
+    assert!(consultar(&c, &nota, &sefaz).await.is_err());
+    assert!(sefaz.pedidos.borrow().is_empty());
+}
+
+/// CA11: consulta com 100 sem o evento vira rejeitado e a nota volta a ser cancelável; falha na
+/// consulta mantém incerto.
+#[tokio::test]
+async fn ca11_consulta_100_e_falha() {
+    let c = cenario("cancelamento-ca11").await;
+    let nota = autorizada(&c).await;
+    cancelar(&c, &nota, Err(ErroSefaz::SoapFault("<Fault/>".into()))).await;
+
+    let sefaz = SefazSimulada::com(vec![Err(ErroSefaz::Incerto("tempo esgotado".into()))]);
+    let r = consultar(&c, &nota, &sefaz).await.unwrap();
+    assert_eq!(r.situacao, SituacaoCancelamento::Incerto);
+    assert!(
+        notas::detalhe(&c.estado, nota.id)
+            .await
+            .unwrap()
+            .pode_consultar_cancelamento
+    );
+
+    let prot = prot_nfe(&nota.chave, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+    let sefaz = SefazSimulada::com(vec![Ok(ret_cons_sit(
+        &nota.chave,
+        "100",
+        "Autorizado o uso da NF-e",
+        &prot,
+    ))]);
+    let r = consultar(&c, &nota, &sefaz).await.unwrap();
+    assert_eq!(r.situacao, SituacaoCancelamento::Rejeitado);
+    assert!(r.x_motivo.unwrap().contains("não foi registrado"));
+    assert_eq!(situacao(&c, &nota).await, Situacao::Autorizada);
+    let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert!(d.pode_cancelar && !d.pode_consultar_cancelamento);
+    let (r, _) = cancelar(&c, &nota, ret_cancelamento("135", "Evento registrado")).await;
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+}
+
+/// CA14: um cancelamento gravado em "enviando" (o app fechou no envio) fica incerto quando o cofre
+/// abre de novo.
+#[tokio::test]
+async fn ca14_enviando_vira_incerto_na_abertura() {
+    let c = cenario("cancelamento-ca14-abertura").await;
+    let nota = autorizada(&c).await;
+    let banco = c.estado.sessao().unwrap().banco;
+    banco
+        .registrar_pedido_cancelamento(nota.id, JUSTIFICATIVA, "<evento/>")
+        .await
+        .unwrap();
+    drop(banco);
+    cofre::bloquear(&c.estado).await.unwrap();
+    cofre::abrir(&c.estado, SENHA.into()).await.unwrap();
+    let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert_eq!(d.eventos[0].situacao, SituacaoCancelamento::Incerto);
+    assert!(d.pode_consultar_cancelamento);
+}
