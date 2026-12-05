@@ -84,7 +84,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: a regra é coberta pelos testes de serviço do T6 e do T7; a interface entra no roteiro manual.
   - Verificar: `just check` e abrir o app
 
-- [ ] **T10** — auditoria e log do fluxo completo
+- [x] **T10** — auditoria e log do fluxo completo
   - Requisitos: R11
   - Arquivos: `crates/app/tests/fluxo_cancelamento.rs`, num processo próprio porque o log é global
   - Teste: CA15. Percorre rejeitado, incerto, consultado, registrado e exportado, e confere que a auditoria e o log não têm a justificativa, `<`, a senha nem os bytes do `.pfx`.
