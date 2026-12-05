@@ -9,8 +9,8 @@ use emissor_nfe::servicos::{cancelamento, cofre, empresas, notas, status};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento, TipoXmlCancelamento};
 use nfe_db::notas::{Nota, Situacao};
 use nfe_sefaz::{ErroSefaz, Servico};
-use nfe_xml::Xmllint;
 use nfe_xml::retornos::exemplos::*;
+use nfe_xml::{Esquema, ValidadorXsd, Xmllint};
 
 const JUSTIFICATIVA: &str = "Nota emitida com o destinatario errado & <teste>";
 /// `dhRecbto` do protocolo dos exemplos.
@@ -492,4 +492,55 @@ async fn ca14_enviando_vira_incerto_na_abertura() {
     let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
     assert_eq!(d.eventos[0].situacao, SituacaoCancelamento::Incerto);
     assert!(d.pode_consultar_cancelamento);
+}
+
+/// Cancela com o validador de verdade (XSD embutido e `xmllint` do PATH) e uma SEFAZ que responde
+/// 135; devolve o lote enviado e o `procEventoNFe` guardado.
+async fn cancelar_com_xmllint(nome: &str) -> (Cenario, String, String) {
+    let c = cenario(nome).await;
+    let nota = autorizada(&c).await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    let sefaz = SefazSimulada::com(vec![ret_cancelamento("135", "Evento registrado e vinculado a NF-e")]);
+    let r = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &validador, |_| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+    let lote = sefaz.pedidos.borrow()[0].1.clone();
+    let proc = c
+        .estado
+        .sessao()
+        .unwrap()
+        .banco
+        .xml_do_cancelamento(r.id, TipoXmlCancelamento::ProcEvento)
+        .await
+        .unwrap()
+        .unwrap();
+    (c, lote, proc)
+}
+
+/// CA4 e CA7: o lote enviado passa no XSD de `envEventoCancNFe`, e o `procEventoNFe` guardado, no de
+/// `procEventoCancNFe`.
+#[tokio::test]
+#[ignore = "precisa do xmllint no PATH (just test-xml)"]
+async fn ca4_ca7_lote_e_proc_validam_no_xsd() {
+    let (c, lote, proc) = cancelar_com_xmllint("cancelamento-ca4-xsd").await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    validador.validar(&lote, Esquema::EnvEventoCancelamento).unwrap();
+    validador.validar(&proc, Esquema::ProcEventoCancelamento).unwrap();
+}
+
+/// CA4: a assinatura do evento enviado confere com o `xmlsec1`.
+#[tokio::test]
+#[ignore = "precisa do xmllint e do xmlsec1 no PATH (just test-xml)"]
+async fn ca4_assinatura_confere_xmlsec1() {
+    let (c, lote, _) = cancelar_com_xmllint("cancelamento-ca4-xmlsec1").await;
+    let arquivo = c.estado.dados.join("lote-evento.xml");
+    std::fs::write(&arquivo, &lote).unwrap();
+    let saida = std::process::Command::new("xmlsec1")
+        .args(["--verify", "--insecure", "--id-attr:Id"])
+        .arg("http://www.portalfiscal.inf.br/nfe:infEvento")
+        .arg(&arquivo)
+        .output()
+        .expect("xmlsec1 no PATH");
+    assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
 }

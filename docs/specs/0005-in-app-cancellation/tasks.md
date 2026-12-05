@@ -90,7 +90,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA15. Percorre rejeitado, incerto, consultado, registrado e exportado, e confere que a auditoria e o log não têm a justificativa, `<`, a senha nem os bytes do `.pfx`.
   - Verificar: `just test -p emissor-nfe --test fluxo_cancelamento`
 
-- [ ] **T11** — XSD e assinatura reais
+- [x] **T11** — XSD e assinatura reais
   - Requisitos: R3
   - Arquivos: `crates/app/tests/cancelamento.rs`, com `#[ignore = "precisa do xmllint no PATH (just test-xml)"]`
   - Teste:
@@ -110,3 +110,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T5 e T6: os testes do desfecho e do serviço foram escritos junto com o código, não antes; todos passaram na primeira execução. O `consultar` do serviço entrou no commit da T6; o teste dele é da T7.
 - T8: a exportação também recusa a autorizada com cancelamento pendente de confirmação (R6: nada de exportação), coberto por `cancelamento_incerto_nao_exporta`.
 - T9: a lista de notas não tinha filtro; entrou um `<select>` de situação (R8 pede filtro). A interface não foi aberta nesta sessão: fica para o roteiro manual.
+- T11: o `xmlsec1` não está instalado nesta máquina; `ca4_assinatura_confere_xmlsec1` só roda no job `xml` do CI. O teste de XSD rodou localmente com o `xmllint`.
