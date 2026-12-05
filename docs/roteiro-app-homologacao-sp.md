@@ -54,4 +54,4 @@ Preencha depois de executar.
 | Data | Versão (commit) | Passos | Resultado | Observações |
 |---|---|---|---|---|
 | 2026-12-02 | `ce35d59` | 1–10 | Todos os passos com o resultado esperado, incluindo cStat 107 no status (relatado pelo usuário) | — |
-| | | 11–22 | | |
+| 2026-12-05 | `685c6c7` | 11–22 | Todos os passos com o resultado esperado: NF-e autorizada com PIX, exportação do `procNFe` e do DANFE e recusa ao exportar de novo (relatado pelo usuário) | Antes da correção do grupo `card`, o PIX voltava cStat 391; o reenvio deu 539 com chave alheia porque o número 1 já tinha sido usado na homologação, e a nota ficou "rejeitada sem reenvio", como previsto |
