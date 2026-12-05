@@ -66,6 +66,9 @@ pub struct DadosDanfe {
     pub total_cbs: String,
     pub protocolo: String,
     pub data_autorizacao: String,
+    /// Nota com cancelamento registrado: o DANFE leva a marca "CANCELADA" (spec 0005, R9). Não vem
+    /// do `nfeProc`; quem gera decide.
+    pub cancelada: bool,
 }
 
 /// Campos de um `det/prod` que vão para o quadro de produtos.
@@ -195,6 +198,7 @@ pub fn ler(proc_xml: &str) -> Result<DadosDanfe, ErroPdf> {
         total_cbs: texto(inf, &["total", "IBSCBSTot", "gCBS", "vCBS"]),
         protocolo: texto(prot, &["nProt"]),
         data_autorizacao: texto(prot, &["dhRecbto"]),
+        cancelada: false,
     })
 }
 
@@ -400,11 +404,12 @@ impl Pintor<'_> {
         }
     }
 
-    fn marca(&mut self, fonte: &Fonte, texto: &str) {
+    /// Marca d'água inclinada, centrada em (10,5 cm; `centro_y` cm).
+    fn marca(&mut self, fonte: &Fonte, texto: &str, centro_y: f32) {
         self.textos.push(texto.to_owned());
         let tamanho = 60.0;
         let largura = fonte.largura(texto, tamanho);
-        let (cx, cy) = (10.5 * CM, 16.0 * CM);
+        let (cx, cy) = (10.5 * CM, centro_y * CM);
         self.preencher(luma::Color::new(190).into());
         self.s.push_transform(&Transform::from_rotate_at(-35.0, cx, cy));
         self.s.draw_text(
@@ -424,7 +429,10 @@ impl Pintor<'_> {
 /// chave com o código de barras.
 fn cabecalho(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8], folha: usize, total: usize) {
     if d.homologacao {
-        p.marca(&f.titulo_negrito, "SEM VALOR FISCAL");
+        p.marca(&f.titulo_negrito, "SEM VALOR FISCAL", 16.0);
+    }
+    if d.cancelada {
+        p.marca(&f.titulo_negrito, "CANCELADA", 22.0);
     }
     // Cabeçalho: emitente à esquerda, DANFE no meio, código de barras à direita.
     p.caixa(ESQ, 1.0, 7.5, 3.4);
@@ -520,12 +528,21 @@ fn itens(p: &mut Pintor, f: &Fontes, titulo: &str, mut y: f32, linhas: &[LinhaIt
 
 /// Gera o PDF do DANFE a partir do `nfeProc`.
 pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
-    gerar_com_textos(proc_xml, fontes).map(|(pdf, _)| pdf)
+    gerar_com_textos(proc_xml, fontes, false).map(|(pdf, _)| pdf)
+}
+
+/// Gera o PDF do DANFE de uma nota cancelada: o mesmo da [`gerar_danfe`], com a marca "CANCELADA"
+/// em todas as folhas (spec 0005, R9).
+pub fn gerar_danfe_cancelada(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
+    gerar_com_textos(proc_xml, fontes, true).map(|(pdf, _)| pdf)
 }
 
 /// Gera o PDF e devolve também os textos desenhados em cada folha.
-fn gerar_com_textos(proc_xml: &str, fontes: &Fontes) -> Result<(Vec<u8>, Vec<Vec<String>>), ErroPdf> {
-    let d = ler(proc_xml)?;
+fn gerar_com_textos(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Result<(Vec<u8>, Vec<Vec<String>>), ErroPdf> {
+    let d = DadosDanfe {
+        cancelada,
+        ..ler(proc_xml)?
+    };
     let barras = code128::codificar(&d.chave)?;
     let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
     let linhas = linhas_dos_itens(&d.itens, &medir);
@@ -744,7 +761,7 @@ mod tests {
     #[test]
     fn gera_pdf_de_varias_folhas() {
         let Some(fontes) = fontes_ou_pula() else { return };
-        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes).unwrap();
+        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, false).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         // Toda folha tem o cabeçalho completo e "Folha X/3"; só a 1ª tem os quadros da nota.
         assert_eq!(textos.len(), 3);
@@ -810,6 +827,27 @@ mod tests {
         assert!(paginas(&pdf) > 3);
     }
 
+    /// Spec 0005, R9: a cancelada tem "CANCELADA" em todas as folhas, além de "SEM VALOR FISCAL".
+    #[test]
+    fn cancelada_tem_a_marca_em_todas_as_folhas() {
+        let Some(fontes) = fontes_ou_pula() else { return };
+        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, true).unwrap();
+        assert_eq!(paginas(&pdf), 3);
+        for (i, folha) in textos.iter().enumerate() {
+            assert!(folha.contains(&"CANCELADA".to_owned()), "folha {}", i + 1);
+            assert!(folha.contains(&"SEM VALOR FISCAL".to_owned()), "folha {}", i + 1);
+        }
+        assert!(gerar_danfe_cancelada(PROC, &fontes).unwrap().starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn autorizada_nao_tem_marca_de_cancelada() {
+        let Some(fontes) = fontes_ou_pula() else { return };
+        let (_, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, false).unwrap();
+        assert!(textos.iter().flatten().all(|t| t != "CANCELADA"));
+        assert!(!ler(PROC).unwrap().cancelada);
+    }
+
     #[test]
     fn gera_pdf() {
         let fontes = match Fontes::do_sistema() {
@@ -821,7 +859,7 @@ mod tests {
             }
             Err(e) => panic!("{e}"),
         };
-        let (pdf, textos) = gerar_com_textos(PROC, &fontes).unwrap();
+        let (pdf, textos) = gerar_com_textos(PROC, &fontes, false).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
         assert_eq!(paginas(&pdf), 1);

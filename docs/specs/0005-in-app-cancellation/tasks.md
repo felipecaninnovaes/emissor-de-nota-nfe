@@ -8,7 +8,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `retornos::tests::le_eventos_da_consulta_e_recorta_os_bytes`, `retornos::tests::consulta_sem_evento_devolve_vazio`
   - Verificar: `just test -p nfe-xml retornos`
 
-- [ ] **T2** — DANFE com a marca "CANCELADA"
+- [x] **T2** — DANFE com a marca "CANCELADA"
   - Requisitos: R9
   - Arquivos: `crates/nfe-pdf/src/danfe.rs`, `crates/nfe-pdf/src/lib.rs`
   - Teste: `danfe::tests::cancelada_tem_a_marca_em_todas_as_folhas` (3 folhas), `danfe::tests::autorizada_nao_tem_marca_de_cancelada`
