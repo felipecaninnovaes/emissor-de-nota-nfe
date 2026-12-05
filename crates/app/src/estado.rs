@@ -34,8 +34,9 @@ pub struct Estado {
     /// Arquivos escolhidos no diálogo do sistema nesta sessão. A interface só conhece o índice,
     /// nunca o caminho (spec 0002, invariante "o caminho de arquivo nunca vem da interface").
     pub(crate) arquivos_escolhidos: Mutex<Vec<PathBuf>>,
-    /// Emitentes com "Status da SEFAZ" em andamento: uma consulta por vez (spec 0002).
-    pub(crate) status_em_andamento: Mutex<HashSet<i64>>,
+    /// Emitentes com uma operação na SEFAZ em andamento (status, emissão ou consulta da nota): uma
+    /// por vez em cada emitente (spec 0002; spec 0003, R13).
+    pub(crate) em_andamento: Mutex<HashSet<i64>>,
 }
 
 impl Estado {
@@ -44,7 +45,7 @@ impl Estado {
             dados,
             sessao: RwLock::new(None),
             arquivos_escolhidos: Mutex::new(Vec::new()),
-            status_em_andamento: Mutex::new(HashSet::new()),
+            em_andamento: Mutex::new(HashSet::new()),
         }
     }
 
@@ -57,13 +58,9 @@ impl Estado {
         self.dados.join(NOME_SENHAS_ERRADAS)
     }
 
-    /// Há alguma consulta de "Status da SEFAZ" em andamento?
-    pub fn status_em_andamento(&self) -> bool {
-        !self
-            .status_em_andamento
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty()
+    /// Há alguma operação na SEFAZ (status, emissão ou consulta) em andamento?
+    pub fn operacao_em_andamento(&self) -> bool {
+        !self.em_andamento.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
     /// A sessão aberta, ou "cofre bloqueado".
@@ -85,5 +82,61 @@ impl Estado {
             .write()
             .ok()
             .and_then(|mut s| std::mem::replace(&mut *s, nova))
+    }
+}
+
+/// Marca o emitente com uma operação na SEFAZ em andamento e desmarca ao sair, mesmo com erro.
+pub(crate) struct EmAndamento<'a> {
+    estado: &'a Estado,
+    empresa_id: i64,
+}
+
+impl<'a> EmAndamento<'a> {
+    /// Recusa se o emitente já tem uma operação em andamento. Marcar antes do primeiro `await`:
+    /// assim "Bloquear" já vê a operação e não fecha o banco no meio.
+    pub(crate) fn marcar(estado: &'a Estado, empresa_id: i64) -> R<Self> {
+        let mut lista = estado.em_andamento.lock().unwrap_or_else(|e| e.into_inner());
+        if !lista.insert(empresa_id) {
+            return Err(
+                "já há uma consulta de status, emissão ou consulta de nota em andamento para este emitente; aguarde"
+                    .into(),
+            );
+        }
+        Ok(Self { estado, empresa_id })
+    }
+}
+
+impl Drop for EmAndamento<'_> {
+    fn drop(&mut self) {
+        // Mesmo com o mutex envenenado: senão o emitente ficaria "em andamento" até reiniciar.
+        self.estado
+            .em_andamento
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.empresa_id);
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    /// Um pânico com o mutex preso não deixa o emitente "em andamento" para sempre.
+    #[test]
+    fn mutex_envenenado_ainda_libera_o_emitente() {
+        let estado = Estado::novo(std::env::temp_dir());
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _lista = estado.em_andamento.lock().unwrap();
+                panic!("envenena o mutex");
+            })
+            .join()
+        });
+        assert!(estado.em_andamento.is_poisoned());
+        drop(EmAndamento::marcar(&estado, 1).unwrap());
+        assert!(!estado.operacao_em_andamento());
+        let marcado = EmAndamento::marcar(&estado, 1).unwrap();
+        assert!(EmAndamento::marcar(&estado, 1).is_err());
+        drop(marcado);
     }
 }

@@ -4,8 +4,12 @@
 
 import { $, invoke, mostrarErro } from "./js/util.js";
 import { iniciarTrava } from "./js/trava.js";
+import "./js/navegacao.js";
 import "./js/empresas.js";
 import "./js/detalhe.js";
+import "./js/cadastros.js";
+import "./js/emitir.js";
+import "./js/notas.js";
 
 invoke("versao_app")
   .then((v) => {

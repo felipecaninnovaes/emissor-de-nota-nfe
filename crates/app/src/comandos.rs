@@ -6,13 +6,21 @@ use tauri_plugin_dialog::DialogExt;
 
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
+use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
+use emissor_nfe::servicos::exportar::{self, Exportacao};
+use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
-use emissor_nfe::servicos::{consultas, empresas};
-use emissor_nfe::{Estado, R, raizes, texto};
+use emissor_nfe::servicos::{cadastros, consultas, empresas};
+use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_db::certificados::EmpresaNaLista;
+use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
+use nfe_db::notas::Nota;
+use nfe_db::numeracao::Numeracao;
+use nfe_db::produtos::{FormularioProduto, Produto};
+use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
 use nfe_sefaz::ClienteSefaz;
 
 /// Roda o trabalho numa thread bloqueante. As migrações do sqlx usam `&mut conexão`, e o rustc não
@@ -125,6 +133,88 @@ pub async fn ativar_certificado(estado: State<'_, Estado>, empresa_id: i64, cert
     certificados::ativar(&estado, empresa_id, certificado_id).await
 }
 
+#[tauri::command]
+pub async fn responsavel_tecnico(estado: State<'_, Estado>) -> R<Option<ResumoResponsavel>> {
+    cadastros::responsavel_tecnico(&estado).await
+}
+
+#[tauri::command]
+pub async fn salvar_responsavel_tecnico(
+    estado: State<'_, Estado>,
+    formulario: FormularioResponsavel,
+) -> R<ResumoResponsavel> {
+    cadastros::salvar_responsavel_tecnico(&estado, formulario).await
+}
+
+#[tauri::command]
+pub async fn numeracao(estado: State<'_, Estado>, empresa_id: i64) -> R<Numeracao> {
+    cadastros::numeracao(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn alterar_numeracao(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    serie: u16,
+    proximo_numero: u32,
+) -> R<Numeracao> {
+    cadastros::alterar_numeracao(&estado, empresa_id, Numeracao { serie, proximo_numero }).await
+}
+
+#[tauri::command]
+pub async fn listar_destinatarios(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    incluir_desativados: bool,
+) -> R<Vec<Destinatario>> {
+    cadastros::listar_destinatarios(&estado, empresa_id, incluir_desativados).await
+}
+
+#[tauri::command]
+pub async fn salvar_destinatario(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    id: Option<i64>,
+    formulario: FormularioDestinatario,
+) -> R<Destinatario> {
+    cadastros::salvar_destinatario(&estado, empresa_id, id, formulario).await
+}
+
+#[tauri::command]
+pub async fn desativar_destinatario(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::desativar_destinatario(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn reativar_destinatario(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::reativar_destinatario(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn listar_produtos(estado: State<'_, Estado>, empresa_id: i64, incluir_desativados: bool) -> R<Vec<Produto>> {
+    cadastros::listar_produtos(&estado, empresa_id, incluir_desativados).await
+}
+
+#[tauri::command]
+pub async fn salvar_produto(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    id: Option<i64>,
+    formulario: FormularioProduto,
+) -> R<Produto> {
+    cadastros::salvar_produto(&estado, empresa_id, id, formulario).await
+}
+
+#[tauri::command]
+pub async fn desativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::desativar_produto(&estado, id).await
+}
+
+#[tauri::command]
+pub async fn reativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
+    cadastros::reativar_produto(&estado, id).await
+}
+
 /// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP. O servidor é validado
 /// pelo repositório do sistema e pelas raízes ICP-Brasil embutidas (ADR 0008).
 #[tauri::command]
@@ -133,4 +223,116 @@ pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<Resul
         ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
     })
     .await
+}
+
+/// Formas de pagamento oferecidas na emissão e a natureza sugerida.
+#[tauri::command]
+pub fn opcoes_emissao() -> serde_json::Value {
+    serde_json::json!({
+        "formasPagamento": montagem::FORMAS_DE_PAGAMENTO
+            .iter()
+            .map(|(codigo, texto)| serde_json::json!({ "codigo": codigo, "texto": texto }))
+            .collect::<Vec<_>>(),
+        "naturezaPadrao": montagem::NATUREZA_PADRAO,
+    })
+}
+
+#[tauri::command]
+pub async fn disponibilidade_emissao(estado: State<'_, Estado>, empresa_id: i64) -> R<Disponibilidade> {
+    notas::disponibilidade(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn preparar_emissao(estado: State<'_, Estado>, empresa_id: i64, formulario: FormularioEmissao) -> R<Revisao> {
+    notas::preparar(&estado, empresa_id, formulario).await
+}
+
+/// Confirma a emissão revisada: reserva o número, envia à homologação SP e grava o desfecho.
+#[tauri::command]
+pub async fn confirmar_emissao(
+    app: AppHandle,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    numero_esperado: u32,
+) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        notas::confirmar(
+            &app.state::<Estado>(),
+            empresa_id,
+            formulario,
+            numero_esperado,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+#[tauri::command]
+pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64) -> R<Vec<Nota>> {
+    notas::listar(&estado, empresa_id).await
+}
+
+#[tauri::command]
+pub async fn detalhe_nota(estado: State<'_, Estado>, nota_id: i64) -> R<DetalheNota> {
+    notas::detalhe(&estado, nota_id).await
+}
+
+/// Reenvia a nota rejeitada com o formulário corrigido, com a mesma série e o mesmo número.
+#[tauri::command]
+pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formulario: FormularioEmissao) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        notas::reenviar(
+            &app.state::<Estado>(),
+            empresa_id,
+            nota_id,
+            formulario,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// "Consultar na SEFAZ" da nota incerta.
+#[tauri::command]
+pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Nota> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
+            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+        })
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// Exporta a nota: o usuário escolhe a pasta no seletor do sistema e o caminho fica no lado Rust.
+/// `None` se cancelar.
+#[tauri::command]
+pub async fn exportar_nota(
+    app: AppHandle,
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    nota_id: i64,
+) -> R<Option<Exportacao>> {
+    let (envio, recebimento) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Escolher a pasta para exportar a NF-e")
+        .pick_folder(move |pasta| {
+            let _ = envio.send(pasta);
+        });
+    let Some(pasta) = recebimento.await.map_err(texto)? else {
+        return Ok(None);
+    };
+    let pasta = pasta.into_path().map_err(texto)?;
+    exportar::exportar(&estado, empresa_id, nota_id, &pasta).await.map(Some)
 }

@@ -1,4 +1,5 @@
-// Detalhe do emitente: certificado ativo, histórico, importação (R7, R8) e Status da SEFAZ (R10).
+// Detalhe do emitente: certificado ativo, histórico, importação (R7, R8), Status da SEFAZ (R10) e
+// série e numeração da NF-e (spec 0003, R2).
 
 import { $, chamar, data, esc, invoke, mostrarErro, toast } from "./util.js";
 import { abrirFormulario, carregarEmpresas, celulaCertificado } from "./empresas.js";
@@ -14,6 +15,7 @@ async function abrirDetalhe(id) {
   atual = await invoke("detalhe_empresa", { id });
   renderizar();
   $("#status-resultado").innerHTML = "";
+  await carregarNumeracao();
   if (!$("#dlg-detalhe").open) $("#dlg-detalhe").showModal();
 }
 
@@ -153,5 +155,31 @@ $("#consultar-status").addEventListener("click", async () => {
   } finally {
     botao.textContent = "Status da SEFAZ";
     botao.disabled = !podeConsultar();
+  }
+});
+
+// ---------------------------------------------------------------- numeração (spec 0003, R2)
+
+async function carregarNumeracao() {
+  $("#erro-numeracao").hidden = true;
+  const n = await invoke("numeracao", { empresaId: atual.id });
+  $("#numeracao-serie").value = n.serie;
+  $("#numeracao-proximo").value = n.proximoNumero;
+}
+
+$("#salvar-numeracao").addEventListener("click", async () => {
+  const erro = $("#erro-numeracao");
+  erro.hidden = true;
+  const serie = Number($("#numeracao-serie").value.trim());
+  const proximoNumero = Number($("#numeracao-proximo").value.trim());
+  if (!Number.isInteger(serie) || !Number.isInteger(proximoNumero)) {
+    return mostrarErro(erro, "Série e próximo número são números inteiros.");
+  }
+  try {
+    await chamar("alterar_numeracao", { empresaId: atual.id, serie, proximoNumero });
+    toast("Numeração salva.");
+    await carregarNumeracao();
+  } catch (e) {
+    mostrarErro(erro, e);
   }
 });

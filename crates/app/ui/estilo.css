@@ -393,6 +393,7 @@ tbody tr.detalhe:hover { background: var(--papel); }
 }
 .selo.autorizada { background: var(--verde-claro); color: var(--verde); }
 .selo.rejeitada { background: var(--vermelho-claro); color: var(--vermelho); }
+.selo.denegada { background: var(--vermelho-claro); color: var(--vermelho); }
 .selo.cancelada { background: var(--vermelho-claro); color: var(--vermelho); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .selo.incerta, .selo.enviando { background: var(--amarelo-claro); color: var(--amarelo); border-style: dashed; }
 .selo.pendente { background: var(--caneta-claro); color: var(--caneta); border-style: dashed; }

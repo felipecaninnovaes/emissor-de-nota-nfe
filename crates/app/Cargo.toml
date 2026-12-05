@@ -21,6 +21,7 @@ chrono = "0.4.45"
 nfe-cert = { version = "0.1.0", path = "../nfe-cert" }
 nfe-core = { version = "0.1.0", path = "../nfe-core" }
 nfe-db = { version = "0.1.0", path = "../nfe-db" }
+nfe-pdf = { version = "0.1.0", path = "../nfe-pdf" }
 nfe-sefaz = { version = "0.1.0", path = "../nfe-sefaz" }
 nfe-xml = { version = "0.1.0", path = "../nfe-xml" }
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json"] }

@@ -12,9 +12,18 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Código de saída 2 quando a SEFAZ recusa, denega ou deixa a situação incerta.
 - Opção `xsd` no `nfe-poc.toml`; caminhos relativos da configuração valem a partir da pasta do arquivo.
 - Tratamento de NF-e denegada (110, 301–303): `procNFe` gravado, número consumido, sem DANFE.
-- App desktop `emissor-nfe` (só homologação da SEFAZ-SP, ainda sem emissão): senha mestra com o banco inteiro cifrado (SQLCipher), botão "Bloquear" e uma instância por vez.
+- App desktop `emissor-nfe` (só homologação da SEFAZ-SP): senha mestra com o banco inteiro cifrado (SQLCipher), botão "Bloquear" e uma instância por vez.
 - Cadastro de emitentes no app: CNPJ numérico ou alfanumérico, IE de SP, CRT, endereço com código IBGE, consulta de CNPJ (BrasilAPI) e de CEP (ViaCEP); emitente é desativado e reativado, nunca apagado.
 - Certificado A1 por emitente no app, guardado cifrado, com histórico, um ativo por vez e aviso quando vence em 30 dias ou menos.
 - "Status da SEFAZ" no app, com o certificado ativo do emitente.
+- Emissão de NF-e no app (homologação SP, um item, Simples Nacional): revisão antes do envio, número reservado só na confirmação e nota guardada no banco cifrado antes de ir à SEFAZ.
+- Responsável técnico (com CSRT opcional, guardado cifrado), série e próximo número por emitente, destinatários e produtos por emitente no app; nada é apagado, só desativado.
+- Tela de notas no app: situação, chave, protocolo e histórico de tentativas; "Corrigir e reenviar" a rejeitada com o mesmo número e "Consultar na SEFAZ" a nota em situação incerta (o app nunca reenvia sozinho).
+- Exportação do `procNFe` e do DANFE pelo app, sem sobrescrever arquivos (a denegada exporta só o XML).
+- Preço unitário com até 4 casas decimais na NF-e.
+
+### Fixed
+- NF-e com forma de pagamento 90 (sem pagamento) sai com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige.
+- NF-e com cartão de crédito, de débito ou PIX sai com o grupo `card` (`tpIntegra` 2); sem ele a SEFAZ rejeitava com cStat 391.
 
 <!-- Seções possíveis: Added, Changed, Deprecated, Removed, Fixed, Security -->

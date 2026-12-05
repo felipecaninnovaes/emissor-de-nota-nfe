@@ -200,9 +200,172 @@ impl fmt::Display for Crt {
     }
 }
 
+/// NCM com 8 dígitos (aceita `6109.10.00`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Ncm(String);
+
+impl Ncm {
+    pub fn parse(entrada: &str) -> Result<Self, ErroCadastro> {
+        so_digitos(entrada)
+            .filter(|c| c.len() == 8)
+            .map(Self)
+            .ok_or_else(|| erro("NCM", "são 8 dígitos"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Documento do destinatário: CNPJ (numérico ou alfanumérico) ou CPF, conforme o tamanho depois de
+/// tirar a máscara.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DocumentoPessoa {
+    Cnpj(crate::Cnpj),
+    Cpf(crate::Cpf),
+}
+
+impl DocumentoPessoa {
+    pub fn parse(entrada: &str) -> Result<Self, ErroCadastro> {
+        const CAMPO: &str = "CPF/CNPJ";
+        let limpo: String = entrada
+            .chars()
+            .filter(|c| !matches!(c, '.' | '-' | '/' | ' '))
+            .collect();
+        let motivo = |e: crate::DocumentoInvalido| erro(CAMPO, e.to_string());
+        match limpo.len() {
+            11 => crate::Cpf::parse(&limpo).map(Self::Cpf).map_err(motivo),
+            14 => crate::Cnpj::parse(&limpo).map(Self::Cnpj).map_err(motivo),
+            n => Err(erro(CAMPO, format!("o CPF tem 11 e o CNPJ 14 caracteres; vieram {n}"))),
+        }
+    }
+
+    /// `"cpf"` ou `"cnpj"`.
+    pub fn tipo(&self) -> &'static str {
+        match self {
+            Self::Cnpj(_) => "cnpj",
+            Self::Cpf(_) => "cpf",
+        }
+    }
+
+    /// Sem máscara, com letras em maiúsculas.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Cnpj(c) => c.as_str(),
+            Self::Cpf(c) => c.as_str(),
+        }
+    }
+}
+
+/// `indIEDest` com a IE do destinatário: 1 exige IE de SP válida; 2 (isento) e 9 (não contribuinte)
+/// não aceitam IE. Devolve a IE normalizada, quando houver.
+pub fn ie_do_destinatario(ind_ie_dest: u8, ie: Option<&str>) -> Result<Option<InscricaoEstadual>, ErroCadastro> {
+    let ie = ie.map(str::trim).filter(|s| !s.is_empty());
+    match (ind_ie_dest, ie) {
+        (1, None) => Err(erro("IE", "obrigatória para contribuinte do ICMS (indIEDest 1)")),
+        (1, Some(ie)) => {
+            let ie = InscricaoEstadual::parse_sp(ie)?;
+            if ie.as_str() == InscricaoEstadual::ISENTO {
+                return Err(erro("IE", "contribuinte isento usa indIEDest 2, sem IE"));
+            }
+            Ok(Some(ie))
+        }
+        (2 | 9, None) => Ok(None),
+        (2, Some(_)) => Err(erro("IE", "não informe IE para contribuinte isento (indIEDest 2)")),
+        (9, Some(_)) => Err(erro("IE", "não informe IE para não contribuinte (indIEDest 9)")),
+        (outro, _) => Err(erro("indIEDest", format!("{outro} não existe; use 1, 2 ou 9"))),
+    }
+}
+
+/// Decimal positivo com vírgula ou ponto e até `casas` casas (no máximo 4), em décimos de
+/// milésimo (`"12,5"` → `125000`). Recusa zero, sinal, separador de milhar e casas a mais.
+pub fn decimal_e4(campo: &'static str, entrada: &str, casas: usize) -> Result<u64, ErroCadastro> {
+    debug_assert!(casas <= 4);
+    let t = entrada.trim().replace(',', ".");
+    let (inteira, fracao) = t.split_once('.').unwrap_or((&t, ""));
+    if inteira.is_empty() || !inteira.chars().all(|c| c.is_ascii_digit()) || !fracao.chars().all(|c| c.is_ascii_digit())
+    {
+        return Err(erro(campo, "use só números, com vírgula para as casas decimais"));
+    }
+    if fracao.len() > casas {
+        return Err(erro(campo, format!("no máximo {casas} casas decimais")));
+    }
+    if inteira.len() > 11 {
+        return Err(erro(campo, "valor grande demais"));
+    }
+    let inteira: u64 = inteira.parse().map_err(|_| erro(campo, "valor grande demais"))?;
+    let fracao: u64 = format!("{fracao:0<4}").parse().unwrap_or(0);
+    let valor = inteira * 10_000 + fracao;
+    if valor == 0 {
+        return Err(erro(campo, "deve ser maior que zero"));
+    }
+    Ok(valor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ncm_com_8_digitos() {
+        assert_eq!(Ncm::parse("6109.10.00").unwrap().as_str(), "61091000");
+        assert_eq!(Ncm::parse("6109100").unwrap_err().campo, "NCM");
+        assert_eq!(Ncm::parse("6109100a").unwrap_err().campo, "NCM");
+    }
+
+    #[test]
+    fn documento_do_destinatario() {
+        let cpf = DocumentoPessoa::parse("529.982.247-25").unwrap();
+        assert_eq!((cpf.tipo(), cpf.as_str()), ("cpf", "52998224725"));
+        let cnpj = DocumentoPessoa::parse("12.abc.345/01de-35").unwrap();
+        assert_eq!((cnpj.tipo(), cnpj.as_str()), ("cnpj", "12ABC34501DE35"));
+        for doc in ["529.982.247-24", "11222333000182", "123"] {
+            assert_eq!(DocumentoPessoa::parse(doc).unwrap_err().campo, "CPF/CNPJ", "{doc}");
+        }
+    }
+
+    #[test]
+    fn regra_do_ind_ie_dest() {
+        assert_eq!(
+            ie_do_destinatario(1, Some("110.042.490.114"))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "110042490114"
+        );
+        assert_eq!(ie_do_destinatario(2, None).unwrap(), None);
+        assert_eq!(ie_do_destinatario(9, Some("  ")).unwrap(), None);
+        for (ind, ie, campo) in [
+            (1, None, "IE"),
+            (1, Some("ISENTO"), "IE"),
+            (1, Some("110042490115"), "IE"),
+            (2, Some("110042490114"), "IE"),
+            (9, Some("110042490114"), "IE"),
+            (3, None, "indIEDest"),
+        ] {
+            assert_eq!(ie_do_destinatario(ind, ie).unwrap_err().campo, campo, "{ind} {ie:?}");
+        }
+    }
+
+    #[test]
+    fn decimal_com_ate_4_casas() {
+        assert_eq!(decimal_e4("Quantidade", "1", 4).unwrap(), 10_000);
+        assert_eq!(decimal_e4("Quantidade", "1,5", 4).unwrap(), 15_000);
+        assert_eq!(decimal_e4("Preço", "12.3456", 4).unwrap(), 123_456);
+        for (entrada, trecho) in [
+            ("0", "maior que zero"),
+            ("0,0000", "maior que zero"),
+            ("1,23456", "4 casas"),
+            ("-1", "só números"),
+            ("1.000,00", "só números"),
+            ("", "só números"),
+            ("123456789012", "grande demais"),
+        ] {
+            let e = decimal_e4("Preço", entrada, 4).unwrap_err();
+            assert!(e.motivo.contains(trecho), "{entrada:?}: {e}");
+        }
+        assert!(decimal_e4("Preço", "1,234", 2).unwrap_err().motivo.contains("2 casas"));
+    }
 
     #[test]
     fn ie_sp_valida_com_e_sem_mascara() {

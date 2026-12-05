@@ -98,8 +98,8 @@ pub struct Item {
     pub unidade: String,
     /// Quantidade em décimos de milésimo (1,5 = 15000).
     pub quantidade_e4: u64,
-    /// Valor unitário em centavos.
-    pub valor_unitario_centavos: u64,
+    /// Valor unitário em décimos de milésimo (12,3456 = 123456). Sai no XML com 2 a 4 casas.
+    pub valor_unitario_e4: u64,
 }
 
 /// Alíquotas do IBS e da CBS em décimos de milésimo de ponto percentual (0,9% = 9000).
@@ -192,24 +192,39 @@ fn decimal_e4(v: u64) -> String {
     format!("{}.{:04}", v / 10_000, v % 10_000)
 }
 
+/// Valor com 4 casas escrito com 2 a 4: corta os zeros à direita depois da 2ª casa.
+fn decimal_2_a_4_casas(v: u64) -> String {
+    let mut s = decimal_e4(v);
+    while s.len() - s.find('.').unwrap_or(0) > 3 && s.ends_with('0') {
+        s.pop();
+    }
+    s
+}
+
 /// Teto de `vProd` e dos totais (`TDec_1302`: 13 dígitos inteiros e 2 decimais), em centavos.
 const MAX_VALOR_CENTAVOS: u64 = 10u64.pow(15) - 1;
 /// Teto de `qCom` (`TDec_1104v`: 11 dígitos inteiros), em décimos de milésimo.
 const MAX_QUANTIDADE_E4: u64 = 10u64.pow(15) - 1;
-/// Teto de `vUnCom` com 2 casas (`TDec_1110v`: 11 dígitos inteiros), em centavos.
-const MAX_VALOR_UNITARIO_CENTAVOS: u64 = 10u64.pow(13) - 1;
+/// Teto de `vUnCom` com 4 casas (`TDec_1110v`: 11 dígitos inteiros), em décimos de milésimo.
+const MAX_VALOR_UNITARIO_E4: u64 = 10u64.pow(15) - 1;
+/// `tPag` 90: sem pagamento.
+pub const TPAG_SEM_PAGAMENTO: &str = "90";
+
+/// `tPag` que exigem o grupo `card`: 03 cartão de crédito, 04 cartão de débito, 17 PIX dinâmico.
+pub const TPAG_COM_CARTAO: &[&str] = &["03", "04", "17"];
 /// Alíquota de no máximo 100% (`TDec_0302_04`), com 4 casas.
 const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
 
 /// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
-fn valor_do_item(quantidade_e4: u64, valor_unitario_centavos: u64) -> Result<u64, NfeInvalida> {
+pub fn valor_do_item(quantidade_e4: u64, valor_unitario_e4: u64) -> Result<u64, NfeInvalida> {
     if quantidade_e4 > MAX_QUANTIDADE_E4 {
         return Err(NfeInvalida::ValorGrandeDemais("qCom"));
     }
-    if valor_unitario_centavos > MAX_VALOR_UNITARIO_CENTAVOS {
+    if valor_unitario_e4 > MAX_VALOR_UNITARIO_E4 {
         return Err(NfeInvalida::ValorGrandeDemais("vUnCom"));
     }
-    let v = (u128::from(quantidade_e4) * u128::from(valor_unitario_centavos) + 5_000) / 10_000;
+    // e4 × e4 = e8; para centavos, divide por 10^6 arredondando meio para cima.
+    let v = (u128::from(quantidade_e4) * u128::from(valor_unitario_e4) + 500_000) / 1_000_000;
     match u64::try_from(v) {
         Ok(v) if v <= MAX_VALOR_CENTAVOS => Ok(v),
         _ => Err(NfeInvalida::ValorGrandeDemais("vProd")),
@@ -363,7 +378,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
             return Err(NfeInvalida::ValorGrandeDemais(campo));
         }
     }
-    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_centavos)?;
+    let v_prod = valor_do_item(d.item.quantidade_e4, d.item.valor_unitario_e4)?;
     if v_prod == 0 {
         return Err(NfeInvalida::ValorZero);
     }
@@ -433,12 +448,12 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.campo("CFOP", "5102");
     x.campo("uCom", &it.unidade);
     x.campo("qCom", decimal_e4(it.quantidade_e4));
-    x.campo("vUnCom", centavos(it.valor_unitario_centavos));
+    x.campo("vUnCom", decimal_2_a_4_casas(it.valor_unitario_e4));
     x.campo("vProd", centavos(v_prod));
     x.campo("cEANTrib", "SEM GTIN");
     x.campo("uTrib", &it.unidade);
     x.campo("qTrib", decimal_e4(it.quantidade_e4));
-    x.campo("vUnTrib", centavos(it.valor_unitario_centavos));
+    x.campo("vUnTrib", decimal_2_a_4_casas(it.valor_unitario_e4));
     x.campo("indTot", "1");
     x.fechar("prod");
 
@@ -554,9 +569,20 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
 
     x.abrir("pag");
     x.abrir("detPag");
-    x.campo("indPag", "0");
+    // "Sem pagamento" (90) não tem forma nem valor: a SEFAZ exige `vPag` zero e não há `indPag`.
+    let sem_pagamento = d.forma_pagamento == TPAG_SEM_PAGAMENTO;
+    if !sem_pagamento {
+        x.campo("indPag", "0");
+    }
     x.campo("tPag", &d.forma_pagamento);
-    x.campo("vPag", centavos(v_prod));
+    x.campo("vPag", centavos(if sem_pagamento { 0 } else { v_prod }));
+    // Cartão de crédito, de débito e PIX exigem o grupo `card` (rejeição 391). Sem integração com
+    // a automação da empresa (POS avulso, PIX recebido fora do sistema), basta `tpIntegra` 2.
+    if TPAG_COM_CARTAO.contains(&d.forma_pagamento.as_str()) {
+        x.abrir("card");
+        x.campo("tpIntegra", "2");
+        x.fechar("card");
+    }
     x.fechar("detPag");
     x.fechar("pag");
 
@@ -613,7 +639,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
             ncm: "61091000".into(),
             unidade: "UN".into(),
             quantidade_e4: 20_000,
-            valor_unitario_centavos: 5_000,
+            valor_unitario_e4: 500_000,
         },
         ibs_cbs: IbsCbs::ano_teste_2026(),
         responsavel_tecnico: ResponsavelTecnico {
@@ -666,25 +692,105 @@ mod tests {
         d.item.quantidade_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("qCom"))));
         let mut d = dados_de_exemplo();
-        d.item.valor_unitario_centavos = u64::MAX;
+        d.item.valor_unitario_e4 = u64::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vUnCom"))));
         // Os dois no limite: o produto passa de 13 dígitos inteiros.
         let mut d = dados_de_exemplo();
         d.item.quantidade_e4 = MAX_QUANTIDADE_E4;
-        d.item.valor_unitario_centavos = MAX_VALOR_UNITARIO_CENTAVOS;
+        d.item.valor_unitario_e4 = MAX_VALOR_UNITARIO_E4;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vProd"))));
         let mut d = dados_de_exemplo();
         d.ibs_cbs.p_cbs_e4 = u32::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBS"))));
         // Maior valor aceito: 9.999.999.999.999,99 com alíquota de 100%.
         assert_eq!(
-            valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100).unwrap(),
+            valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100 * 100).unwrap(),
             MAX_VALOR_CENTAVOS / 100
         );
         assert_eq!(
             aplicar_aliquota(MAX_VALOR_CENTAVOS, MAX_ALIQUOTA_E4),
             MAX_VALOR_CENTAVOS
         );
+    }
+
+    #[test]
+    fn xml_da_fase_0_nao_muda() {
+        // Gerado antes do preço com 4 casas: o XML de um mesmo `DadosNfe` não muda (spec 0003).
+        // O arquivo termina com uma quebra de linha (hook `end-of-file-fixer`), que o XML não tem.
+        let esperado = include_str!("../tests/fixtures/nfe-fase0.xml");
+        let esperado = esperado.strip_suffix('\n').unwrap_or(esperado);
+        assert_eq!(gerar_nfe(&dados_de_exemplo()).unwrap().xml, esperado);
+    }
+
+    #[test]
+    fn preco_unitario_com_ate_4_casas() {
+        let mut d = dados_de_exemplo();
+        // 3 × 12,3456 = 37,0368 → 37,04.
+        d.item.quantidade_e4 = 30_000;
+        d.item.valor_unitario_e4 = 123_456;
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(xml.contains("<vUnCom>12.3456</vUnCom>"));
+        assert!(xml.contains("<vUnTrib>12.3456</vUnTrib>"));
+        assert!(xml.contains("<vProd>37.04</vProd>"));
+        // 1 × 0,125 = 0,125 → 0,13 (meio para cima); 3ª casa sem zero à direita.
+        d.item.quantidade_e4 = 10_000;
+        d.item.valor_unitario_e4 = 1_250;
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(xml.contains("<vUnCom>0.125</vUnCom>"));
+        assert!(xml.contains("<vProd>0.13</vProd>"));
+        // Zeros depois da 2ª casa são cortados.
+        d.item.valor_unitario_e4 = 105_000;
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<vUnCom>10.50</vUnCom>"));
+    }
+
+    #[test]
+    fn sem_pagamento_tem_vpag_zero() {
+        let mut d = dados_de_exemplo();
+        d.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(
+            xml.contains("<detPag><tPag>90</tPag><vPag>0.00</vPag></detPag>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<vNF>100.00</vNF>"));
+        // As outras formas seguem com o valor da nota.
+        d.forma_pagamento = "01".into();
+        assert!(
+            gerar_nfe(&d)
+                .unwrap()
+                .xml
+                .contains("<detPag><indPag>0</indPag><tPag>01</tPag><vPag>100.00</vPag></detPag>")
+        );
+    }
+
+    /// Cartão de crédito (03), de débito (04) e PIX (17) exigem o grupo `card` (rejeição 391); sem
+    /// integração com a automação da empresa, `tpIntegra` 2 basta. Dinheiro e boleto não têm.
+    #[test]
+    fn cartao_e_pix_tem_o_grupo_card() {
+        let mut d = dados_de_exemplo();
+        for tpag in ["03", "04", "17"] {
+            d.forma_pagamento = tpag.into();
+            let xml = gerar_nfe(&d).unwrap().xml;
+            assert!(
+                xml.contains(&format!(
+                    "<detPag><indPag>0</indPag><tPag>{tpag}</tPag><vPag>100.00</vPag><card><tpIntegra>2</tpIntegra></card></detPag>"
+                )),
+                "{tpag}: {xml}"
+            );
+        }
+        for tpag in ["01", "15", "90"] {
+            d.forma_pagamento = tpag.into();
+            assert!(!gerar_nfe(&d).unwrap().xml.contains("<card>"), "{tpag}");
+        }
+    }
+
+    #[test]
+    fn decimal_de_2_a_4_casas() {
+        assert_eq!(decimal_2_a_4_casas(0), "0.00");
+        assert_eq!(decimal_2_a_4_casas(10_000), "1.00");
+        assert_eq!(decimal_2_a_4_casas(10_100), "1.01");
+        assert_eq!(decimal_2_a_4_casas(10_010), "1.001");
+        assert_eq!(decimal_2_a_4_casas(10_001), "1.0001");
     }
 
     #[test]
@@ -763,7 +869,13 @@ mod tests {
             id: "01".into(),
             csrt: "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO".into(),
         });
-        for dados in [dados_de_exemplo(), d] {
+        let mut quatro_casas = dados_de_exemplo();
+        quatro_casas.item.valor_unitario_e4 = 123_456;
+        let mut sem_pagamento = dados_de_exemplo();
+        sem_pagamento.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
+        let mut pix = dados_de_exemplo();
+        pix.forma_pagamento = "17".into();
+        for dados in [dados_de_exemplo(), d, quatro_casas, sem_pagamento, pix] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }

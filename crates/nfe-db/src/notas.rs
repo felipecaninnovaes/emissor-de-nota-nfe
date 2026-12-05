@@ -1,0 +1,521 @@
+//! Notas emitidas no app, as tentativas de cada uma e os XMLs, só no banco cifrado (spec 0003,
+//! R2, R7 a R11; ADR 0009).
+//!
+//! O banco não interpreta XML: quem emite decide o desfecho e manda gravar. As regras que ficam
+//! aqui são as de estado: a reserva do número com compare-and-swap, o reenvio só da rejeitada
+//! reenviável, nenhuma emissão nova com nota pendente e a nota interrompida que vira incerta.
+
+use serde::Serialize;
+use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
+
+use crate::numeracao::NUMERO_MAXIMO;
+use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Situacao {
+    Enviando,
+    Autorizada,
+    Denegada,
+    Rejeitada,
+    Incerta,
+}
+
+impl Situacao {
+    pub fn texto(self) -> &'static str {
+        match self {
+            Self::Enviando => "enviando",
+            Self::Autorizada => "autorizada",
+            Self::Denegada => "denegada",
+            Self::Rejeitada => "rejeitada",
+            Self::Incerta => "incerta",
+        }
+    }
+
+    fn de(s: &str) -> Resultado<Self> {
+        Ok(match s {
+            "enviando" => Self::Enviando,
+            "autorizada" => Self::Autorizada,
+            "denegada" => Self::Denegada,
+            "rejeitada" => Self::Rejeitada,
+            "incerta" => Self::Incerta,
+            outro => return Err(ErroBanco::DadoInvalido(format!("situação {outro:?}"))),
+        })
+    }
+}
+
+/// Tipo de XML guardado de uma tentativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoXml {
+    /// NF-e assinada, exatamente como foi enviada.
+    Nfe,
+    AutorizacaoRet,
+    ReciboRet,
+    ConsultaRet,
+    ProcNfe,
+}
+
+impl TipoXml {
+    fn texto(self) -> &'static str {
+        match self {
+            Self::Nfe => "nfe",
+            Self::AutorizacaoRet => "autorizacao-ret",
+            Self::ReciboRet => "recibo-ret",
+            Self::ConsultaRet => "consulta-ret",
+            Self::ProcNfe => "procNFe",
+        }
+    }
+}
+
+/// O que se grava junto com a reserva do número ou com uma tentativa nova.
+#[derive(Debug, Clone)]
+pub struct DadosTentativa<'a> {
+    pub chave: &'a str,
+    pub nfe_assinada: &'a str,
+    pub destinatario_nome: &'a str,
+    pub valor_total_centavos: u64,
+    /// `dhEmi` (RFC 3339).
+    pub emitida_em: &'a str,
+    /// Formulário da emissão em JSON.
+    pub formulario: &'a str,
+}
+
+/// Desfecho de um envio ou de uma consulta, já interpretado por quem emite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Desfecho {
+    /// `procNFe` montado com a NF-e da tentativa de `chave` (pode ser uma tentativa anterior da
+    /// mesma nota, na 539).
+    Autorizada {
+        chave: String,
+        protocolo: String,
+        c_stat: u16,
+        x_motivo: String,
+        proc_nfe: String,
+    },
+    Denegada {
+        chave: String,
+        protocolo: String,
+        c_stat: u16,
+        x_motivo: String,
+        proc_nfe: String,
+    },
+    Rejeitada {
+        c_stat: Option<u16>,
+        x_motivo: String,
+        /// `false` quando o número foi consumido fora do app (539 com chave alheia).
+        reenviavel: bool,
+        falha: Option<String>,
+    },
+    Incerta {
+        c_stat: Option<u16>,
+        x_motivo: String,
+        falha: Option<String>,
+    },
+}
+
+impl Desfecho {
+    pub fn situacao(&self) -> Situacao {
+        match self {
+            Self::Autorizada { .. } => Situacao::Autorizada,
+            Self::Denegada { .. } => Situacao::Denegada,
+            Self::Rejeitada { .. } => Situacao::Rejeitada,
+            Self::Incerta { .. } => Situacao::Incerta,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Nota {
+    pub id: i64,
+    pub empresa_id: i64,
+    pub serie: u16,
+    pub numero: u32,
+    pub situacao: Situacao,
+    pub reenviavel: bool,
+    pub destinatario_nome: String,
+    pub valor_total_centavos: u64,
+    pub emitida_em: String,
+    pub chave: String,
+    pub protocolo: Option<String>,
+    pub c_stat: Option<u16>,
+    pub x_motivo: Option<String>,
+    #[serde(skip)]
+    pub formulario: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tentativa {
+    pub id: i64,
+    pub chave: String,
+    pub criada_em: String,
+    pub c_stat: Option<u16>,
+    pub x_motivo: Option<String>,
+    pub falha: Option<String>,
+}
+
+const SELECT_NOTA: &str = "SELECT id, empresa_id, serie, numero, situacao, reenviavel, destinatario_nome,
+    valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario FROM nota";
+
+fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
+    Ok(Nota {
+        id: r.get(0),
+        empresa_id: r.get(1),
+        serie: r.get(2),
+        numero: r.get(3),
+        situacao: Situacao::de(&r.get::<String, _>(4))?,
+        reenviavel: r.get(5),
+        destinatario_nome: r.get(6),
+        valor_total_centavos: u64::try_from(r.get::<i64, _>(7)).map_err(|e| ErroBanco::DadoInvalido(e.to_string()))?,
+        emitida_em: r.get(8),
+        chave: r.get(9),
+        protocolo: r.get(10),
+        c_stat: r.get(11),
+        x_motivo: r.get(12),
+        formulario: r.get(13),
+    })
+}
+
+fn centavos(v: u64) -> Resultado<i64> {
+    i64::try_from(v).map_err(|_| ErroBanco::Regra("valor grande demais".into()))
+}
+
+/// Nota incerta ou em envio no emitente impede emissão nova (R10).
+async fn exigir_sem_pendente(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, empresa_id: i64) -> Resultado<()> {
+    let pendente = sqlx::query(
+        "SELECT serie, numero FROM nota WHERE empresa_id = ? AND situacao IN ('incerta', 'enviando') LIMIT 1",
+    )
+    .bind(empresa_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match pendente {
+        Some(r) => Err(ErroBanco::Regra(format!(
+            "a nota série {} número {} está em situação incerta: use \"Consultar na SEFAZ\" antes de emitir outra",
+            r.get::<i64, _>(0),
+            r.get::<i64, _>(1)
+        ))),
+        None => Ok(()),
+    }
+}
+
+async fn inserir_tentativa(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    nota_id: i64,
+    dados: &DadosTentativa<'_>,
+) -> Resultado<i64> {
+    let id: i64 = sqlx::query("INSERT INTO tentativa (nota_id, chave, criada_em) VALUES (?, ?, ?) RETURNING id")
+        .bind(nota_id)
+        .bind(dados.chave)
+        .bind(agora())
+        .fetch_one(&mut **tx)
+        .await?
+        .get(0);
+    inserir_xml(tx, id, TipoXml::Nfe, dados.nfe_assinada).await?;
+    Ok(id)
+}
+
+async fn inserir_xml(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    tentativa_id: i64,
+    tipo: TipoXml,
+    xml: &str,
+) -> Resultado<()> {
+    sqlx::query("INSERT INTO nota_xml (tentativa_id, tipo, xml, gravado_em) VALUES (?, ?, ?, ?)")
+        .bind(tentativa_id)
+        .bind(tipo.texto())
+        .bind(xml)
+        .bind(agora())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+impl Banco {
+    /// Reserva o número e grava a NF-e assinada numa transação só, antes do envio (R2, R7). O
+    /// número esperado tem de ser o próximo do emitente, na série esperada: se outra mudança passou
+    /// na frente, nada é gravado. Devolve `(nota_id, tentativa_id)`.
+    pub async fn reservar_numero(
+        &self,
+        empresa_id: i64,
+        serie: u16,
+        numero: u32,
+        dados: &DadosTentativa<'_>,
+    ) -> Resultado<(i64, i64)> {
+        let mut tx = self.transacao().await?;
+        let r = sqlx::query("SELECT serie, proximo_numero FROM empresa WHERE id = ?")
+            .bind(empresa_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ErroBanco::NaoEncontrado("empresa"))?;
+        let (serie_atual, proximo): (u16, u32) = (r.get(0), r.get(1));
+        if (serie_atual, proximo) != (serie, numero) {
+            return Err(ErroBanco::Regra(format!(
+                "a numeração mudou (agora série {serie_atual}, número {proximo}); revise a nota de novo"
+            )));
+        }
+        if numero >= NUMERO_MAXIMO {
+            return Err(ErroBanco::Regra("a numeração desta série chegou ao fim".into()));
+        }
+        exigir_sem_pendente(&mut tx, empresa_id).await?;
+        let agora = agora();
+        let nota_id: i64 = sqlx::query(
+            "INSERT INTO nota (empresa_id, serie, numero, situacao, destinatario_nome, valor_total_centavos,
+                 emitida_em, chave, formulario, atualizada_em)
+             VALUES (?, ?, ?, 'enviando', ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(empresa_id)
+        .bind(serie)
+        .bind(numero)
+        .bind(dados.destinatario_nome)
+        .bind(centavos(dados.valor_total_centavos)?)
+        .bind(dados.emitida_em)
+        .bind(dados.chave)
+        .bind(dados.formulario)
+        .bind(&agora)
+        .fetch_one(&mut *tx)
+        .await?
+        .get(0);
+        let tentativa_id = inserir_tentativa(&mut tx, nota_id, dados).await?;
+        sqlx::query("UPDATE empresa SET proximo_numero = ? WHERE id = ?")
+            .bind(numero + 1)
+            .bind(empresa_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok((nota_id, tentativa_id))
+    }
+
+    /// Nova tentativa de uma nota rejeitada reenviável, com o mesmo número e outra chave (R9). A
+    /// nota volta a `enviando`. Devolve o id da tentativa.
+    pub async fn nova_tentativa(&self, nota_id: i64, dados: &DadosTentativa<'_>) -> Resultado<i64> {
+        let mut tx = self.transacao().await?;
+        let r = sqlx::query("SELECT empresa_id, situacao, reenviavel FROM nota WHERE id = ?")
+            .bind(nota_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ErroBanco::NaoEncontrado("nota"))?;
+        let empresa_id: i64 = r.get(0);
+        if Situacao::de(&r.get::<String, _>(1))? != Situacao::Rejeitada || !r.get::<bool, _>(2) {
+            return Err(ErroBanco::Regra(
+                "só a nota rejeitada pode ser corrigida e reenviada".into(),
+            ));
+        }
+        exigir_sem_pendente(&mut tx, empresa_id).await?;
+        let tentativa_id = inserir_tentativa(&mut tx, nota_id, dados).await?;
+        sqlx::query(
+            "UPDATE nota SET situacao = 'enviando', reenviavel = 0, destinatario_nome = ?, valor_total_centavos = ?,
+                 emitida_em = ?, chave = ?, formulario = ?, c_stat = NULL, x_motivo = NULL, atualizada_em = ?
+             WHERE id = ?",
+        )
+        .bind(dados.destinatario_nome)
+        .bind(centavos(dados.valor_total_centavos)?)
+        .bind(dados.emitida_em)
+        .bind(dados.chave)
+        .bind(dados.formulario)
+        .bind(agora())
+        .bind(nota_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(tentativa_id)
+    }
+
+    /// Grava os retornos na tentativa e o desfecho na nota, com a auditoria (`acao` é
+    /// `nfe_enviada` ou `nfe_consultada`). Na autorizada e na denegada, o `procNFe` vai para a
+    /// tentativa da chave do desfecho, que precisa ser desta nota.
+    pub async fn registrar_desfecho(
+        &self,
+        nota_id: i64,
+        tentativa_id: i64,
+        retornos: &[(TipoXml, &str)],
+        desfecho: &Desfecho,
+        acao: &str,
+    ) -> Resultado<Nota> {
+        let nota = self.nota(nota_id).await?;
+        let mut tx = self.transacao().await?;
+        for (tipo, xml) in retornos {
+            inserir_xml(&mut tx, tentativa_id, *tipo, xml).await?;
+        }
+        let (c_stat, x_motivo, falha) = match desfecho {
+            Desfecho::Autorizada { c_stat, x_motivo, .. } | Desfecho::Denegada { c_stat, x_motivo, .. } => {
+                (Some(*c_stat), x_motivo.clone(), None)
+            }
+            Desfecho::Rejeitada {
+                c_stat,
+                x_motivo,
+                falha,
+                ..
+            }
+            | Desfecho::Incerta {
+                c_stat,
+                x_motivo,
+                falha,
+            } => (*c_stat, x_motivo.clone(), falha.clone()),
+        };
+        sqlx::query("UPDATE tentativa SET c_stat = ?, x_motivo = ?, falha = ? WHERE id = ? AND nota_id = ?")
+            .bind(c_stat)
+            .bind(&x_motivo)
+            .bind(&falha)
+            .bind(tentativa_id)
+            .bind(nota_id)
+            .execute(&mut *tx)
+            .await?;
+        let mut chave = nota.chave.clone();
+        let mut protocolo = None;
+        let mut reenviavel = false;
+        match desfecho {
+            Desfecho::Autorizada {
+                chave: c,
+                protocolo: p,
+                proc_nfe,
+                ..
+            }
+            | Desfecho::Denegada {
+                chave: c,
+                protocolo: p,
+                proc_nfe,
+                ..
+            } => {
+                let da_chave: i64 = sqlx::query("SELECT id FROM tentativa WHERE nota_id = ? AND chave = ?")
+                    .bind(nota_id)
+                    .bind(c)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or_else(|| ErroBanco::Regra("a chave autorizada não é de uma tentativa desta nota".into()))?
+                    .get(0);
+                inserir_xml(&mut tx, da_chave, TipoXml::ProcNfe, proc_nfe).await?;
+                chave = c.clone();
+                protocolo = Some(p.clone());
+            }
+            Desfecho::Rejeitada { reenviavel: r, .. } => reenviavel = *r,
+            Desfecho::Incerta { .. } => {}
+        }
+        sqlx::query(
+            "UPDATE nota SET situacao = ?, reenviavel = ?, chave = ?, protocolo = ?, c_stat = ?, x_motivo = ?,
+                 atualizada_em = ?
+             WHERE id = ?",
+        )
+        .bind(desfecho.situacao().texto())
+        .bind(reenviavel)
+        .bind(&chave)
+        .bind(&protocolo)
+        .bind(c_stat)
+        .bind(&x_motivo)
+        .bind(agora())
+        .bind(nota_id)
+        .execute(&mut *tx)
+        .await?;
+        let resultado = match (c_stat, &falha) {
+            (Some(c), _) => format!("cStat {c}"),
+            (None, Some(f)) => format!("falha: {f}"),
+            (None, None) => "sem retorno".into(),
+        };
+        let detalhe = format!(
+            "série {}, número {}, chave {chave}, {resultado}, {}",
+            nota.serie,
+            nota.numero,
+            desfecho.situacao().texto()
+        );
+        auditar_em(&mut tx, acao, nota.empresa_id, &detalhe).await?;
+        tx.commit().await?;
+        self.nota(nota_id).await
+    }
+
+    pub async fn nota(&self, id: i64) -> Resultado<Nota> {
+        let r = sqlx::query(&format!("{SELECT_NOTA} WHERE id = ?"))
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(ErroBanco::NaoEncontrado("nota"))?;
+        nota_de(&r)
+    }
+
+    /// Notas do emitente, da mais recente para a mais antiga (R11).
+    pub async fn notas(&self, empresa_id: i64) -> Resultado<Vec<Nota>> {
+        sqlx::query(&format!("{SELECT_NOTA} WHERE empresa_id = ? ORDER BY id DESC"))
+            .bind(empresa_id)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(nota_de)
+            .collect()
+    }
+
+    /// Histórico de tentativas da nota, da primeira para a última.
+    pub async fn tentativas(&self, nota_id: i64) -> Resultado<Vec<Tentativa>> {
+        Ok(sqlx::query(
+            "SELECT id, chave, criada_em, c_stat, x_motivo, falha FROM tentativa WHERE nota_id = ? ORDER BY id",
+        )
+        .bind(nota_id)
+        .fetch_all(self.pool())
+        .await?
+        .iter()
+        .map(|r| Tentativa {
+            id: r.get(0),
+            chave: r.get(1),
+            criada_em: r.get(2),
+            c_stat: r.get(3),
+            x_motivo: r.get(4),
+            falha: r.get(5),
+        })
+        .collect())
+    }
+
+    /// Último XML de um tipo guardado para a tentativa de `chave` desta nota.
+    pub async fn xml_da_nota(&self, nota_id: i64, chave: &str, tipo: TipoXml) -> Resultado<Option<String>> {
+        Ok(sqlx::query(
+            "SELECT x.xml FROM nota_xml x JOIN tentativa t ON t.id = x.tentativa_id
+             WHERE t.nota_id = ? AND t.chave = ? AND x.tipo = ? ORDER BY x.id DESC LIMIT 1",
+        )
+        .bind(nota_id)
+        .bind(chave)
+        .bind(tipo.texto())
+        .fetch_optional(self.pool())
+        .await?
+        .map(|r| r.get(0)))
+    }
+
+    /// Há nota incerta (ou em envio) no emitente?
+    pub async fn nota_pendente(&self, empresa_id: i64) -> Resultado<Option<Nota>> {
+        sqlx::query(&format!(
+            "{SELECT_NOTA} WHERE empresa_id = ? AND situacao IN ('incerta', 'enviando') ORDER BY id LIMIT 1"
+        ))
+        .bind(empresa_id)
+        .fetch_optional(self.pool())
+        .await?
+        .as_ref()
+        .map(nota_de)
+        .transpose()
+    }
+
+    /// Notas que ficaram em `enviando` (o app fechou durante o envio) viram incertas. Chamar só na
+    /// abertura do cofre, antes de qualquer emissão. Devolve quantas mudaram.
+    pub async fn marcar_envios_interrompidos(&self) -> Resultado<u64> {
+        let mut tx = self.transacao().await?;
+        let interrompidas =
+            sqlx::query("SELECT id, empresa_id, serie, numero, chave FROM nota WHERE situacao = 'enviando'")
+                .fetch_all(&mut *tx)
+                .await?;
+        for r in &interrompidas {
+            sqlx::query(
+                "UPDATE nota SET situacao = 'incerta', x_motivo = 'envio interrompido: o app fechou durante o envio',
+                     atualizada_em = ? WHERE id = ?",
+            )
+            .bind(agora())
+            .bind(r.get::<i64, _>(0))
+            .execute(&mut *tx)
+            .await?;
+            let detalhe = format!(
+                "série {}, número {}, chave {}",
+                r.get::<i64, _>(2),
+                r.get::<i64, _>(3),
+                r.get::<String, _>(4)
+            );
+            auditar_em(&mut tx, "nfe_envio_interrompido", r.get(1), &detalhe).await?;
+        }
+        tx.commit().await?;
+        Ok(interrompidas.len() as u64)
+    }
+}
