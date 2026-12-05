@@ -14,7 +14,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_xml::nfe::tests::{totais_sao_soma_dos_itens, soma_acima_do_teto_recusada, valida_no_xsd_oficial}`
   - Verificar: `just test -p nfe-xml`, `just test-xml`
 
-- [ ] **T3** — Formulário em lista no app e migração `0007_formulario_itens.sql`
+- [x] **T3** — Formulário em lista no app e migração `0007_formulario_itens.sql`
   - Escopo: `FormularioEmissao.itens`; montagem por linha com a mensagem da linha; `Revisao.itens` com os tributos de `calcular_valores`; `DetalheNota.quantidade_itens`
   - Requisitos: R3, R4, R5, R6, R7 (backend)
   - Arquivos: `crates/app/src/emissao/montagem.rs`, `crates/app/src/servicos/notas.rs`, `crates/nfe-db/migrations/0007_formulario_itens.sql`, construtores de formulário em `crates/app/tests/*`
@@ -51,3 +51,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T1, T2: num commit só; gerar um `det` por item já exige os valores por item, então separar deixaria um passo intermediário artificial.
+- T3: o CA12 no app é coberto por `montagem::tests::formulario_migrado_le_como_lista` (o JSON exato que a migração produz), e não por um reenvio de ponta a ponta, porque os testes do app não têm como gravar uma nota no formato antigo antes da 0007. Entre T3 e T5 a tela ainda manda o formulário antigo.

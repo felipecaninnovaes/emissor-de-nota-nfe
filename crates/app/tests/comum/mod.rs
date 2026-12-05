@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use emissor_nfe::Estado;
+use emissor_nfe::emissao::montagem::LinhaEmissao;
 use emissor_nfe::servicos::{cadastros, certificados, cofre, empresas};
 use nfe_db::destinatarios::FormularioDestinatario;
 use nfe_db::empresas::FormularioEmpresa;
@@ -191,4 +192,33 @@ pub async fn cenario_com(nome: &str, com_certificado: bool, com_responsavel: boo
         destinatario,
         produto,
     }
+}
+
+/// Uma linha de item da emissão.
+pub fn linha(produto_id: i64, quantidade: &str, preco_unitario: &str) -> LinhaEmissao {
+    LinhaEmissao {
+        produto_id,
+        quantidade: quantidade.into(),
+        preco_unitario: preco_unitario.into(),
+    }
+}
+
+/// Cadastra `n` produtos a mais no emitente do cenário (códigos `P1`…`Pn`, R$ 1,00) e devolve os ids.
+pub async fn produtos_extras(c: &Cenario, n: usize) -> Vec<i64> {
+    let mut ids = Vec::with_capacity(n);
+    for i in 1..=n {
+        let f = FormularioProduto {
+            codigo: format!("P{i}"),
+            descricao: format!("Produto {i}"),
+            preco: "1,00".into(),
+            ..formulario_produto()
+        };
+        ids.push(
+            cadastros::salvar_produto(&c.estado, c.empresa, None, f)
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    ids
 }

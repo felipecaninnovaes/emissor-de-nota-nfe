@@ -14,9 +14,7 @@ use nfe_xml::{Esquema, ValidadorXsd};
 fn formulario(c: &Cenario) -> FormularioEmissao {
     FormularioEmissao {
         destinatario_id: c.destinatario,
-        produto_id: c.produto,
-        quantidade: "2".into(),
-        preco_unitario: "50,00".into(),
+        itens: vec![linha(c.produto, "2", "50,00")],
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
@@ -83,9 +81,9 @@ async fn revisao_recusa_valores_invalidos() {
     for (campo, mudar) in [
         (
             "quantidade",
-            (|f: &mut FormularioEmissao| f.quantidade = "0".into()) as fn(&mut FormularioEmissao),
+            (|f: &mut FormularioEmissao| f.itens[0].quantidade = "0".into()) as fn(&mut FormularioEmissao),
         ),
-        ("preço unitário", |f| f.preco_unitario = "0,00".into()),
+        ("preço unitário", |f| f.itens[0].preco_unitario = "0,00".into()),
         ("natureza da operação", |f| f.natureza_operacao = "  ".into()),
         ("forma de pagamento", |f| f.forma_pagamento = "99".into()),
         ("consumidor final", |f| f.consumidor_final = false),
@@ -123,11 +121,119 @@ async fn revisao_nao_grava() {
 async fn revisao_com_quatro_casas() {
     let c = cenario("emissao-4casas").await;
     let mut f = formulario(&c);
-    f.quantidade = "3".into();
-    f.preco_unitario = "0,3333".into();
+    f.itens[0].quantidade = "3".into();
+    f.itens[0].preco_unitario = "0,3333".into();
     let r = notas::preparar(&c.estado, c.empresa, f).await.unwrap();
-    assert_eq!(r.item.preco_unitario_e4, 3_333);
+    assert_eq!(r.itens[0].preco_unitario_e4, 3_333);
+    assert_eq!(r.itens[0].valor_centavos, 100);
     assert_eq!(r.valor_total_centavos, 100);
+}
+
+/// Spec 0004, CA7: sem linha, linha de quantidade 0, o mesmo produto em duas linhas, linha que dá
+/// R$ 0,00 ou 991 linhas são recusados com a mensagem da linha, sem reservar número.
+#[tokio::test]
+async fn linhas_invalidas_recusadas_sem_reservar() {
+    let c = cenario("emissao-0004-ca7").await;
+    let extras = produtos_extras(&c, 2).await;
+    let casos: Vec<(Vec<emissor_nfe::emissao::montagem::LinhaEmissao>, &str)> = vec![
+        (vec![], "adicione pelo menos um item"),
+        (
+            vec![linha(c.produto, "1", "50,00"), linha(extras[0], "0", "1,00")],
+            "linha 2: quantidade",
+        ),
+        (
+            vec![
+                linha(c.produto, "1", "50,00"),
+                linha(extras[0], "1", "1,00"),
+                linha(c.produto, "2", "50,00"),
+            ],
+            "linha 3: o produto 001 já está na linha 1",
+        ),
+        (
+            vec![linha(extras[1], "0,0001", "0,0001")],
+            "linha 1: o valor da linha dá R$ 0,00",
+        ),
+        (
+            vec![linha(extras[0], "1", "1,00"), linha(extras[1], "1", "1,00001")],
+            "linha 2: preço unitário",
+        ),
+        (
+            vec![linha(c.produto, "1", "50,00"), linha(9_999, "1", "1,00")],
+            "linha 2: o produto não existe mais",
+        ),
+        (
+            (0..991).map(|_| linha(c.produto, "1", "1,00")).collect(),
+            "no máximo 990 itens",
+        ),
+    ];
+    for (itens, esperado) in casos {
+        let f = emissor_nfe::emissao::montagem::FormularioEmissao {
+            itens,
+            ..formulario(&c)
+        };
+        let erro = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap_err();
+        assert!(erro.contains(esperado), "{esperado}: {erro}");
+        let sefaz = SefazSimulada::default();
+        let erro = notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz)).await;
+        assert!(erro.is_err());
+        assert!(sefaz.pedidos.borrow().is_empty());
+    }
+    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// Três linhas de R$ 0,33 e mais uma: IBS e CBS da revisão são a soma dos itens, iguais aos do XML.
+fn tres_linhas(c: &Cenario, extras: &[i64]) -> FormularioEmissao {
+    FormularioEmissao {
+        itens: vec![
+            linha(extras[0], "1", "0,33"),
+            linha(c.produto, "2,5", "50,00"),
+            linha(extras[1], "3", "0,3333"),
+        ],
+        ..formulario(c)
+    }
+}
+
+/// Spec 0004, CA8: a revisão traz as 3 linhas na ordem, o valor de cada uma, o total e o IBS e a
+/// CBS totais iguais aos do XML gerado.
+#[tokio::test]
+async fn revisao_com_tres_linhas() {
+    let c = cenario("emissao-0004-ca8").await;
+    let extras = produtos_extras(&c, 2).await;
+    let r = notas::preparar(&c.estado, c.empresa, tres_linhas(&c, &extras))
+        .await
+        .unwrap();
+    let codigos: Vec<&str> = r.itens.iter().map(|i| i.codigo.as_str()).collect();
+    assert_eq!(codigos, ["P1", "001", "P2"]);
+    let valores: Vec<u64> = r.itens.iter().map(|i| i.valor_centavos).collect();
+    assert_eq!(valores, [33, 12_500, 100]);
+    assert_eq!(r.valor_total_centavos, 12_633);
+    // CBS 0,9% por item: 0,00 + 1,13 (1,125) + 0,01 (0,009); IBS estadual 0,1%: 0,00 + 0,13 + 0,00.
+    assert_eq!(r.cbs_centavos, 114);
+    assert_eq!(r.ibs_centavos, 13);
+    assert!(r.tributos.iter().any(|t| t == "CBS 0,9%: R$ 1,14"), "{:?}", r.tributos);
+
+    // O XML enviado traz os mesmos totais.
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        tres_linhas(&c, &extras),
+        1,
+        &ValidadorAceita,
+        |_| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.valor_total_centavos, 12_633);
+    let lote = sefaz.pedidos.borrow()[0].1.clone();
+    for trecho in [
+        "<vNF>126.33</vNF>",
+        "<vCBS>1.14</vCBS><vCredPres>",
+        "<vIBS>0.13</vIBS><vCredPres>",
+    ] {
+        assert!(lote.contains(trecho), "{trecho}");
+    }
 }
 
 /// CA11: NF-e recusada no XSD não vai à SEFAZ nem consome número.

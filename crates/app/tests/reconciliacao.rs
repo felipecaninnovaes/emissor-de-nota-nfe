@@ -16,9 +16,7 @@ const ALHEIA: &str = "35261211222333000181550010000001231876543214";
 fn formulario(c: &Cenario) -> FormularioEmissao {
     FormularioEmissao {
         destinatario_id: c.destinatario,
-        produto_id: c.produto,
-        quantidade: "2".into(),
-        preco_unitario: "50,00".into(),
+        itens: vec![linha(c.produto, "2", "50,00")],
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
@@ -75,7 +73,7 @@ async fn reenvio_usa_o_mesmo_numero() {
     assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
 
     let mut corrigido = formulario(&c);
-    corrigido.quantidade = "3".into();
+    corrigido.itens[0].quantidade = "3".into();
     let nota = reenviar(
         &c,
         &rejeitada,

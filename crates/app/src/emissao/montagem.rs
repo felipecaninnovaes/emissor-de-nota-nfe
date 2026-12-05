@@ -1,5 +1,6 @@
 //! Do formulário da emissão e dos cadastros até o `DadosNfe` do `nfe-xml` e a revisão que o usuário
-//! confere antes do envio (spec 0003, R5 e R6). Nada aqui grava: o número é só lido.
+//! confere antes do envio (spec 0003, R5 e R6; spec 0004, R3 e R4). Nada aqui grava: o número é só
+//! lido.
 
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
     Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item,
-    ResponsavelTecnico,
+    MAX_ITENS, ResponsavelTecnico, calcular_valores,
 };
 
 /// Formas de pagamento oferecidas (`tPag`) e o texto da tela.
@@ -27,16 +28,25 @@ pub const FORMAS_DE_PAGAMENTO: &[(&str, &str)] = &[
 
 pub const NATUREZA_PADRAO: &str = "Venda de mercadoria";
 
-/// O que a tela de emissão manda. Também fica guardado na nota (JSON) para corrigir e reenviar.
+/// Uma linha de item da emissão (spec 0004, R3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FormularioEmissao {
-    pub destinatario_id: i64,
+pub struct LinhaEmissao {
     pub produto_id: i64,
     /// Com vírgula ou ponto, até 4 casas.
     pub quantidade: String,
     /// Sugerido pelo produto; com vírgula ou ponto, até 4 casas.
     pub preco_unitario: String,
+}
+
+/// O que a tela de emissão manda. Também fica guardado na nota (JSON) para corrigir e reenviar; a
+/// migração 0007 do `nfe-db` converteu os formulários de um item para este formato.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormularioEmissao {
+    pub destinatario_id: i64,
+    /// De 1 a 990 linhas, na ordem de inclusão; cada produto aparece uma vez só.
+    pub itens: Vec<LinhaEmissao>,
     pub natureza_operacao: String,
     /// `tPag`, um de [`FORMAS_DE_PAGAMENTO`].
     pub forma_pagamento: String,
@@ -52,6 +62,8 @@ pub struct ItemRevisao {
     pub unidade: String,
     pub quantidade_e4: u64,
     pub preco_unitario_e4: u64,
+    /// `vProd` da linha.
+    pub valor_centavos: u64,
 }
 
 /// Tudo o que vai na nota, para o usuário conferir antes do envio (R6).
@@ -62,8 +74,12 @@ pub struct Revisao {
     pub emitente_cnpj: String,
     pub destinatario: String,
     pub destinatario_documento: String,
-    pub item: ItemRevisao,
+    pub itens: Vec<ItemRevisao>,
     pub valor_total_centavos: u64,
+    /// Soma do IBS (estadual e municipal) dos itens.
+    pub ibs_centavos: u64,
+    /// Soma da CBS dos itens.
+    pub cbs_centavos: u64,
     pub serie: u16,
     pub numero: u32,
     pub natureza_operacao: String,
@@ -99,12 +115,6 @@ pub fn reais(centavos: u64) -> String {
     format!("{},{:02}", centavos / 100, centavos % 100)
 }
 
-/// `base × alíquota` com a alíquota em décimos de milésimo de ponto percentual, meio para cima
-/// (mesma conta do `nfe-xml`).
-fn tributo(base_centavos: u64, aliquota_e4: u32) -> u64 {
-    ((u128::from(base_centavos) * u128::from(aliquota_e4) + 500_000) / 1_000_000) as u64
-}
-
 fn percentual(aliquota_e4: u32) -> String {
     let s = format!("{},{:04}", aliquota_e4 / 10_000, aliquota_e4 % 10_000);
     let s = s.trim_end_matches('0');
@@ -123,12 +133,61 @@ fn natureza(texto: &str) -> Result<String, String> {
     Ok(t.to_owned())
 }
 
-/// Monta a NF-e com `serie`, `numero` e `cnf`. Erro é o texto para o usuário, com o campo.
+/// Confere as linhas do formulário contra os produtos (na mesma ordem) e devolve os itens do
+/// gerador. Erro é o texto para o usuário, com o número da linha.
+fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Result<Vec<Item>, String> {
+    if linhas.is_empty() {
+        return Err("adicione pelo menos um item".into());
+    }
+    if linhas.len() > MAX_ITENS {
+        return Err(format!("a nota aceita no máximo {MAX_ITENS} itens"));
+    }
+    if linhas.len() != produtos.len() {
+        return Err("os produtos das linhas não foram carregados".into());
+    }
+    let mut itens = Vec::with_capacity(linhas.len());
+    for (i, (linha, produto)) in linhas.iter().zip(produtos).enumerate() {
+        let n = i + 1;
+        if produto.id != linha.produto_id || produto.empresa_id != empresa.id || !produto.ativo {
+            return Err(format!(
+                "linha {n}: o produto está desativado ou é de outro emitente; troque o produto ou remova a linha"
+            ));
+        }
+        if let Some(anterior) = linhas[..i].iter().position(|l| l.produto_id == linha.produto_id) {
+            return Err(format!(
+                "linha {n}: o produto {} já está na linha {}; ajuste a quantidade lá",
+                produto.codigo,
+                anterior + 1
+            ));
+        }
+        let linha_erro = |e: nfe_core::ErroCadastro| format!("linha {n}: {e}");
+        let quantidade_e4 = decimal_e4("quantidade", &linha.quantidade, 4).map_err(linha_erro)?;
+        let preco_e4 = decimal_e4("preço unitário", &linha.preco_unitario, 4).map_err(linha_erro)?;
+        let valor = valor_do_item(quantidade_e4, preco_e4).map_err(|e| format!("linha {n}: {e}"))?;
+        if valor == 0 {
+            return Err(format!(
+                "linha {n}: o valor da linha dá R$ 0,00; confira a quantidade e o preço"
+            ));
+        }
+        itens.push(Item {
+            codigo: produto.codigo.clone(),
+            descricao: produto.descricao.clone(),
+            ncm: produto.ncm.as_str().to_owned(),
+            unidade: produto.unidade.clone(),
+            quantidade_e4,
+            valor_unitario_e4: preco_e4,
+        });
+    }
+    Ok(itens)
+}
+
+/// Monta a NF-e com `serie`, `numero` e `cnf`. `produtos` vem na ordem das linhas do formulário.
+/// Erro é o texto para o usuário, com o campo e, nos itens, a linha.
 #[allow(clippy::too_many_arguments)]
 pub fn montar(
     empresa: &Empresa,
     destinatario: &Destinatario,
-    produto: &Produto,
+    produtos: &[Produto],
     responsavel: &ResponsavelDb,
     formulario: &FormularioEmissao,
     serie: u16,
@@ -139,11 +198,7 @@ pub fn montar(
     if destinatario.empresa_id != empresa.id || !destinatario.ativo {
         return Err("escolha um destinatário ativo deste emitente".into());
     }
-    if produto.empresa_id != empresa.id || !produto.ativo {
-        return Err("escolha um produto ativo deste emitente".into());
-    }
-    let quantidade_e4 = decimal_e4("quantidade", &formulario.quantidade, 4).map_err(|e| e.to_string())?;
-    let preco_e4 = decimal_e4("preço unitário", &formulario.preco_unitario, 4).map_err(|e| e.to_string())?;
+    let itens = itens(empresa, &formulario.itens, produtos)?;
     let natureza_operacao = natureza(&formulario.natureza_operacao)?;
     let (_, forma) = FORMAS_DE_PAGAMENTO
         .iter()
@@ -152,35 +207,12 @@ pub fn montar(
     if destinatario.ind_ie_dest == 9 && !formulario.consumidor_final {
         return Err("consumidor final: a venda a não contribuinte (indIEDest 9) é sempre a consumidor final".into());
     }
-    let valor_total = valor_do_item(quantidade_e4, preco_e4).map_err(|e| e.to_string())?;
-    if valor_total == 0 {
-        return Err("o valor total da nota dá zero; confira a quantidade e o preço".into());
-    }
     let documento = DocumentoPessoa::parse(&destinatario.documento).map_err(|e| e.to_string())?;
     let documento_xml = match &documento {
         DocumentoPessoa::Cnpj(c) => DocumentoDestinatario::Cnpj(c.clone()),
         DocumentoPessoa::Cpf(c) => DocumentoDestinatario::Cpf(c.clone()),
     };
     let ibs_cbs = IbsCbs::ano_teste_2026();
-    let tributos = vec![
-        "ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned(),
-        format!(
-            "IBS estadual {}: R$ {}",
-            percentual(ibs_cbs.p_ibs_uf_e4),
-            reais(tributo(valor_total, ibs_cbs.p_ibs_uf_e4))
-        ),
-        format!(
-            "IBS municipal {}: R$ {}",
-            percentual(ibs_cbs.p_ibs_mun_e4),
-            reais(tributo(valor_total, ibs_cbs.p_ibs_mun_e4))
-        ),
-        format!(
-            "CBS {}: R$ {}",
-            percentual(ibs_cbs.p_cbs_e4),
-            reais(tributo(valor_total, ibs_cbs.p_cbs_e4))
-        ),
-        "PIS e COFINS: CST 49; CFOP 5102".to_owned(),
-    ];
     let dados = DadosNfe {
         emitente: Emitente {
             cnpj: empresa.cnpj.clone(),
@@ -197,14 +229,7 @@ pub fn montar(
             ie: destinatario.ie.as_ref().map(|ie| ie.as_str().to_owned()),
             email: destinatario.email.clone(),
         },
-        itens: vec![Item {
-            codigo: produto.codigo.clone(),
-            descricao: produto.descricao.clone(),
-            ncm: produto.ncm.as_str().to_owned(),
-            unidade: produto.unidade.clone(),
-            quantidade_e4,
-            valor_unitario_e4: preco_e4,
-        }],
+        itens,
         ibs_cbs,
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: responsavel.cnpj.clone(),
@@ -227,21 +252,48 @@ pub fn montar(
     };
     // O gerador confere o resto do leiaute; erro aqui não reserva número.
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
+    // Os mesmos valores do XML: a revisão nunca diverge do que vai para a SEFAZ (spec 0004, CA8).
+    let valores = calcular_valores(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
+    let ib = &dados.ibs_cbs;
+    let tributos = vec![
+        "ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned(),
+        format!(
+            "IBS estadual {}: R$ {}",
+            percentual(ib.p_ibs_uf_e4),
+            reais(valores.v_ibs_uf)
+        ),
+        format!(
+            "IBS municipal {}: R$ {}",
+            percentual(ib.p_ibs_mun_e4),
+            reais(valores.v_ibs_mun)
+        ),
+        format!("CBS {}: R$ {}", percentual(ib.p_cbs_e4), reais(valores.v_cbs)),
+        "PIS e COFINS: CST 49; CFOP 5102".to_owned(),
+    ];
+    let itens_revisao = dados
+        .itens
+        .iter()
+        .zip(&valores.itens)
+        .map(|(it, v)| ItemRevisao {
+            codigo: it.codigo.clone(),
+            descricao: it.descricao.clone(),
+            ncm: it.ncm.clone(),
+            unidade: it.unidade.clone(),
+            quantidade_e4: it.quantidade_e4,
+            preco_unitario_e4: it.valor_unitario_e4,
+            valor_centavos: v.v_prod,
+        })
+        .collect();
     Ok(Montada {
         revisao: Revisao {
             emitente: empresa.razao_social.clone(),
             emitente_cnpj: empresa.cnpj.to_string(),
             destinatario: destinatario.nome.clone(),
             destinatario_documento: documento.as_str().to_owned(),
-            item: ItemRevisao {
-                codigo: produto.codigo.clone(),
-                descricao: produto.descricao.clone(),
-                ncm: produto.ncm.as_str().to_owned(),
-                unidade: produto.unidade.clone(),
-                quantidade_e4,
-                preco_unitario_e4: preco_e4,
-            },
-            valor_total_centavos: valor_total,
+            itens: itens_revisao,
+            valor_total_centavos: valores.v_prod,
+            ibs_centavos: valores.v_ibs,
+            cbs_centavos: valores.v_cbs,
             serie,
             numero,
             natureza_operacao,
@@ -265,7 +317,30 @@ mod tests {
         assert_eq!(percentual(100_000), "10%");
         assert_eq!(reais(10_000), "100,00");
         assert_eq!(reais(5), "0,05");
-        assert_eq!(tributo(10_000, 9_000), 90);
+    }
+
+    /// Spec 0004, CA12: o JSON que a migração 0007 do `nfe-db` produz a partir de um formulário de
+    /// um item (copiado do teste `nfe-db/tests/migracao_formulario.rs`) é lido como lista de 1 linha.
+    #[test]
+    fn formulario_migrado_le_como_lista() {
+        let migrado = r#"{"destinatarioId":3,"naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true,"itens":[{"produtoId":7,"quantidade":"2,5","precoUnitario":"50,00"}]}"#;
+        let f: FormularioEmissao = serde_json::from_str(migrado).unwrap();
+        assert_eq!(
+            f,
+            FormularioEmissao {
+                destinatario_id: 3,
+                itens: vec![LinhaEmissao {
+                    produto_id: 7,
+                    quantidade: "2,5".into(),
+                    preco_unitario: "50,00".into(),
+                }],
+                natureza_operacao: "Venda de mercadoria".into(),
+                forma_pagamento: "17".into(),
+                consumidor_final: true,
+            }
+        );
+        // O formato antigo, sem `itens`, não é mais aceito: só a migração o converte.
+        assert!(serde_json::from_str::<FormularioEmissao>(r#"{"destinatarioId":3,"produtoId":7,"quantidade":"1","precoUnitario":"1,00","naturezaOperacao":"Venda","formaPagamento":"17","consumidorFinal":true}"#).is_err());
     }
 
     #[test]

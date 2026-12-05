@@ -25,9 +25,7 @@ fn contem(palheiro: &[u8], agulha: &[u8]) -> bool {
 fn formulario(destinatario_id: i64, produto_id: i64) -> FormularioEmissao {
     FormularioEmissao {
         destinatario_id,
-        produto_id,
-        quantidade: "2".into(),
-        preco_unitario: "50,00".into(),
+        itens: vec![linha(produto_id, "2", "50,00")],
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,

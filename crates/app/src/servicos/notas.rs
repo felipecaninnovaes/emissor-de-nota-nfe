@@ -86,7 +86,21 @@ async fn montar(
 ) -> R<Montada> {
     let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
     let destinatario = banco.destinatario(formulario.destinatario_id).await.map_err(texto)?;
-    let produto = banco.produto(formulario.produto_id).await.map_err(texto)?;
+    // Cada linha com o cadastro atual do produto (spec 0004, R5). Linha cujo produto não existe vira
+    // a mensagem da linha, como a de produto desativado ou de outro emitente.
+    let mut produtos = Vec::with_capacity(formulario.itens.len().min(nfe_xml::MAX_ITENS));
+    for (i, linha) in formulario.itens.iter().take(nfe_xml::MAX_ITENS).enumerate() {
+        match banco.produto(linha.produto_id).await {
+            Ok(p) => produtos.push(p),
+            Err(ErroBanco::NaoEncontrado(_)) => {
+                return Err(format!(
+                    "linha {}: o produto não existe mais; troque o produto ou remova a linha",
+                    i + 1
+                ));
+            }
+            Err(e) => return Err(texto(e)),
+        }
+    }
     let responsavel = banco
         .responsavel_tecnico()
         .await
@@ -95,7 +109,7 @@ async fn montar(
     montagem::montar(
         &empresa,
         &destinatario,
-        &produto,
+        &produtos,
         &responsavel,
         formulario,
         serie,
@@ -497,6 +511,8 @@ pub struct DetalheNota {
     pub tentativas: Vec<Tentativa>,
     /// Formulário da última tentativa, para corrigir a rejeitada.
     pub formulario: Option<FormularioEmissao>,
+    /// Quantidade de itens da nota (spec 0004, R7).
+    pub quantidade_itens: Option<usize>,
     pub pode_reenviar: bool,
     pub pode_consultar: bool,
     pub pode_exportar: bool,
@@ -506,8 +522,10 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
     let banco = estado.sessao()?.banco;
     let nota = banco.nota(nota_id).await.map_err(texto)?;
     let tentativas = banco.tentativas(nota_id).await.map_err(texto)?;
+    let formulario: Option<FormularioEmissao> = serde_json::from_str(&nota.formulario).ok();
     Ok(DetalheNota {
-        formulario: serde_json::from_str(&nota.formulario).ok(),
+        quantidade_itens: formulario.as_ref().map(|f| f.itens.len()),
+        formulario,
         pode_reenviar: nota.situacao == Situacao::Rejeitada && nota.reenviavel,
         pode_consultar: nota.situacao == Situacao::Incerta,
         pode_exportar: matches!(nota.situacao, Situacao::Autorizada | Situacao::Denegada),

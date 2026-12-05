@@ -15,9 +15,7 @@ use nfe_xml::retornos::exemplos::*;
 async fn emitir(c: &Cenario, c_stat: &str, x_motivo: &str) -> Nota {
     let f = FormularioEmissao {
         destinatario_id: c.destinatario,
-        produto_id: c.produto,
-        quantidade: "2".into(),
-        preco_unitario: "50,00".into(),
+        itens: vec![linha(c.produto, "2", "50,00")],
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
@@ -134,9 +132,7 @@ async fn so_autorizada_ou_denegada_do_emitente() {
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML"))]);
     let f = FormularioEmissao {
         destinatario_id: c.destinatario,
-        produto_id: c.produto,
-        quantidade: "1".into(),
-        preco_unitario: "50,00".into(),
+        itens: vec![linha(c.produto, "1", "50,00")],
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
