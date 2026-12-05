@@ -89,12 +89,17 @@
         <form class="cartao" id="form-emitir" novalidate>
           <div class="grade">
             <div class="c6"><label for="emitir-destinatario">Destinatário</label><select id="emitir-destinatario" name="destinatarioId" required></select></div>
-            <div class="c6"><label for="emitir-produto">Produto</label><select id="emitir-produto" name="produtoId" required></select></div>
-            <div class="c3"><label for="emitir-quantidade">Quantidade</label><input id="emitir-quantidade" name="quantidade" inputmode="decimal" required value="1" autocomplete="off">
-              <p class="ajuda">Até 4 casas decimais.</p></div>
-            <div class="c3"><label for="emitir-preco">Preço unitário (R$)</label><input id="emitir-preco" name="precoUnitario" inputmode="decimal" required autocomplete="off">
-              <p class="ajuda">Sugerido pelo produto; até 4 casas.</p></div>
             <div class="c6"><label for="emitir-natureza">Natureza da operação</label><input id="emitir-natureza" name="naturezaOperacao" required maxlength="60"></div>
+            <fieldset class="c12 itens-nota">
+              <legend>Itens</legend>
+              <table class="linhas-itens">
+                <thead><tr><th scope="col">Produto</th><th scope="col" class="w-qtd">Quantidade</th><th scope="col" class="w-preco">Preço unitário (R$)</th><th scope="col" class="num w-valor">Valor (R$)</th><th scope="col" class="w-remover"><span class="sr-only">Remover</span></th></tr></thead>
+                <tbody id="emitir-linhas"></tbody>
+                <tfoot><tr><th scope="row" colspan="3">Total da nota</th><td class="num dado" id="emitir-total">0,00</td><td></td></tr></tfoot>
+              </table>
+              <p class="ajuda">Quantidade e preço com até 4 casas; o preço vem do produto e pode ser mudado. Cada produto entra uma vez só, até 990 itens. Os valores aqui são uma prévia: a revisão confere tudo.</p>
+              <div class="celula-botoes linha-campo"><button type="button" class="botao" id="emitir-adicionar">Adicionar item</button><span class="ajuda" id="emitir-contagem" aria-live="polite"></span></div>
+            </fieldset>
             <div class="c6"><label for="emitir-pagamento">Forma de pagamento</label><select id="emitir-pagamento" name="formaPagamento"></select></div>
             <div class="c6"><label class="linha-check"><input type="checkbox" id="emitir-consumidor" name="consumidorFinal" checked> Venda a consumidor final</label>
               <p class="ajuda" id="emitir-consumidor-ajuda"></p></div>

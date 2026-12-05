@@ -438,6 +438,22 @@ section.soltando .soltar-aqui { display: block; padding: var(--espaco-3); margin
 /* ---------- revisão ---------- */
 .revisao .quadro { margin-top: var(--espaco-3); }
 
+/* ---------- linhas de item da emissão (spec 0004) ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.itens-nota { min-width: 0; }
+.linhas-itens th, .linhas-itens td { padding-inline: var(--espaco-2); vertical-align: top; }
+.linhas-itens td.num { padding-top: calc(var(--espaco-2) + 0.5rem); }
+.linhas-itens .w-qtd { width: 6.5rem; }
+.linhas-itens .w-preco { width: 8rem; }
+.linhas-itens .w-valor { width: 7rem; }
+.linhas-itens .w-remover { width: 5.75rem; }
+.linhas-itens tfoot th, .linhas-itens tfoot td { font-weight: 600; border-bottom: 0; }
+.linhas-itens tr.linha-invalida { background: var(--vermelho-claro); }
+.celula-botoes .ajuda { align-self: center; margin: 0; }
+.itens-revisao { grid-column: span 12; max-height: 22rem; overflow: auto; border-right: 1px solid var(--fio-forte); border-bottom: 1px solid var(--fio-forte); }
+.itens-revisao table { font-size: 0.8125rem; }
+.itens-revisao td.texto { white-space: normal; overflow-wrap: anywhere; }
+
 /* ---------- chave de acesso ---------- */
 .chave { display: flex; align-items: flex-start; gap: var(--espaco-3); padding: var(--espaco-3); border: 1px dashed var(--fio-forte); border-radius: var(--raio-fino); background: var(--papel); }
 .chave .digitos { flex: 1; display: flex; flex-wrap: wrap; gap: 2px 0.625rem; font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.25rem; font-weight: 500; letter-spacing: 0.04em; }

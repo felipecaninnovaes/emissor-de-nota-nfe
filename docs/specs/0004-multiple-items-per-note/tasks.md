@@ -27,7 +27,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `autorizada_com_tres_itens`, `reenvio_troca_itens`, `reenvio_com_produto_desativado`, `rejeitada_antiga_reenviada`
   - Verificar: `just check`
 
-- [ ] **T5** — Interface
+- [x] **T5** — Interface
   - Escopo: tabela de linhas com o total; revisão com todas as linhas; reenvio com a linha marcada; quantidade de itens no detalhe
   - Requisitos: R3, R4, R5, R7
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/emitir.js`, `crates/app/ui/js/notas.js`, `crates/app/ui/estilo.css`

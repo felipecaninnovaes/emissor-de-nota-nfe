@@ -88,6 +88,7 @@ function renderizar() {
   const linhas = [
     ["Chave de acesso", `<span class="dado">${esc(n.chave)}</span>`],
     ["Protocolo", n.protocolo ? `<span class="dado">${esc(n.protocolo)}</span>` : "—"],
+    ["Itens", atual.quantidadeItens != null ? esc(atual.quantidadeItens) : "—"],
     ["Último retorno", n.cStat != null ? `cStat ${esc(n.cStat)} — ${esc(n.xMotivo ?? "")}` : esc(n.xMotivo ?? "—")],
   ];
   $("#nota-dados").innerHTML = `<div class="quadro">${linhas

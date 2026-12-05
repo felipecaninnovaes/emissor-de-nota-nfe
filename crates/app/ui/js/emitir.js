@@ -1,5 +1,6 @@
-// Emissão (spec 0003, R5 a R9): formulário, revisão sem gravar nada e confirmação, que reserva o
-// número e envia à homologação SP. Também serve para corrigir e reenviar a nota rejeitada.
+// Emissão (spec 0003, R5 a R9; spec 0004, R3 a R5): formulário com linhas de item, revisão sem
+// gravar nada e confirmação, que reserva o número e envia à homologação SP. Também serve para
+// corrigir e reenviar a nota rejeitada.
 
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, reais, toast } from "./util.js";
 import { emitenteAtual, irPara } from "./navegacao.js";
@@ -15,6 +16,10 @@ let produtos = [];
 let revisada = null;
 /** Corrigindo uma rejeitada: `{ notaId, serie, numero }`; null numa emissão nova. */
 let reenvio = null;
+
+/** Máximo de linhas (`nItem` de 1 a 990). */
+const MAX_ITENS = 990;
+const corpoLinhas = $("#emitir-linhas");
 
 quandoEntrar(async () => {
   opcoes = await invoke("opcoes_emissao");
@@ -64,23 +69,153 @@ async function carregar() {
 
 function preencherEscolhas() {
   const destAnterior = campo("destinatarioId").value;
-  const prodAnterior = campo("produtoId").value;
   campo("destinatarioId").innerHTML = destinatarios
     .map((d) => `<option value="${d.id}">${esc(d.nome)} — ${esc(documento(d.documento))}</option>`)
     .join("");
-  campo("produtoId").innerHTML = produtos
-    .map((p) => `<option value="${p.id}">${esc(p.codigo)} — ${esc(p.descricao)}</option>`)
-    .join("");
   if (destinatarios.some((d) => String(d.id) === destAnterior)) campo("destinatarioId").value = destAnterior;
-  if (produtos.some((p) => String(p.id) === prodAnterior)) campo("produtoId").value = prodAnterior;
-  else sugerirPreco();
+  // Cada linha guarda o produto escolhido; as opções são refeitas com os ativos de agora.
+  for (const tr of linhas()) opcoesProduto(tr, tr.querySelector("select").value);
+  if (!linhas().length && produtos.length) adicionarLinha();
   ajustarConsumidor();
+  recalcular();
 }
 
-function sugerirPreco() {
-  const p = produtos.find((x) => String(x.id) === campo("produtoId").value);
-  if (p) campo("precoUnitario").value = decimalE4(p.precoE4).replace(/\./g, "");
+// ---------------------------------------------------------------- linhas de item (spec 0004, R3)
+
+const linhas = () => [...corpoLinhas.querySelectorAll("tr")];
+
+/** Preço do produto como a tela mostra: vírgula, sem separador de milhar. */
+const precoDoProduto = (p) => decimalE4(p.precoE4).replace(/\./g, "");
+
+/**
+ * Opções de produto da linha: os ativos do emitente. Um produto que não está entre eles (reenvio de
+ * uma rejeitada cujo produto foi desativado) fica escolhido como "indisponível" e a linha marcada.
+ */
+function opcoesProduto(tr, escolhido) {
+  const select = tr.querySelector("select");
+  const ativo = produtos.some((p) => String(p.id) === String(escolhido));
+  const indisponivel =
+    escolhido && !ativo
+      ? `<option value="${esc(escolhido)}">Produto indisponível (desativado ou de outro emitente)</option>`
+      : "";
+  select.innerHTML =
+    indisponivel + produtos.map((p) => `<option value="${p.id}">${esc(p.codigo)} — ${esc(p.descricao)}</option>`).join("");
+  if (escolhido) select.value = String(escolhido);
 }
+
+/** Acrescenta uma linha; sem `dados`, com o primeiro produto ativo que ainda não está na nota. */
+function adicionarLinha(dados = null) {
+  if (linhas().length >= MAX_ITENS) return null;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><select required></select><p class="erro-campo" hidden></p></td>
+    <td><input inputmode="decimal" required autocomplete="off" data-campo="quantidade"></td>
+    <td><input inputmode="decimal" required autocomplete="off" data-campo="preco"></td>
+    <td class="num dado" data-campo="valor">—</td>
+    <td><button type="button" class="botao pequeno perigo" data-remover>Remover</button></td>`;
+  corpoLinhas.append(tr);
+  const usados = new Set(linhas().map((l) => l.querySelector("select").value));
+  const produto = dados ? dados.produtoId : produtos.find((p) => !usados.has(String(p.id)))?.id ?? produtos[0]?.id;
+  opcoesProduto(tr, produto ?? "");
+  tr.querySelector('[data-campo="quantidade"]').value = dados ? dados.quantidade : "1";
+  const p = produtos.find((x) => String(x.id) === String(produto));
+  tr.querySelector('[data-campo="preco"]').value = dados ? dados.precoUnitario : p ? precoDoProduto(p) : "";
+  rotular();
+  recalcular();
+  return tr;
+}
+
+/** Rótulos acessíveis com o número da linha, refeitos quando uma linha sai. */
+function rotular() {
+  linhas().forEach((tr, i) => {
+    const n = i + 1;
+    tr.querySelector("select").setAttribute("aria-label", `Produto da linha ${n}`);
+    tr.querySelector('[data-campo="quantidade"]').setAttribute("aria-label", `Quantidade da linha ${n}`);
+    tr.querySelector('[data-campo="preco"]').setAttribute("aria-label", `Preço unitário da linha ${n}`);
+    tr.querySelector("[data-remover]").setAttribute("aria-label", `Remover a linha ${n}`);
+  });
+}
+
+/** Valor com até 4 casas em décimos de milésimo (BigInt); null se não for um número válido. */
+function e4(texto) {
+  const m = /^(\d+)(?:[.,](\d{1,4}))?$/.exec(texto.trim());
+  return m ? BigInt(m[1]) * 10000n + BigInt((m[2] ?? "").padEnd(4, "0")) : null;
+}
+
+/**
+ * Valor de cada linha e total, com a mesma conta do `nfe-xml` (quantidade × preço, meio para cima
+ * ao centavo). Só uma prévia: a revisão é que vale. Marca produto indisponível e produto repetido.
+ */
+function recalcular() {
+  let total = 0n;
+  let completo = true;
+  const vistos = new Map();
+  linhas().forEach((tr, i) => {
+    const select = tr.querySelector("select");
+    const q = e4(tr.querySelector('[data-campo="quantidade"]').value);
+    const p = e4(tr.querySelector('[data-campo="preco"]').value);
+    const valor = q !== null && p !== null ? (q * p + 500000n) / 1000000n : null;
+    tr.querySelector('[data-campo="valor"]').textContent = valor === null ? "—" : reais(Number(valor));
+    if (valor === null) completo = false;
+    else total += valor;
+    let aviso = "";
+    if (!produtos.some((x) => String(x.id) === select.value)) {
+      aviso = "Produto desativado ou de outro emitente: troque o produto ou remova a linha.";
+    } else if (vistos.has(select.value)) {
+      aviso = `Este produto já está na linha ${vistos.get(select.value)}: ajuste a quantidade lá.`;
+    } else {
+      vistos.set(select.value, i + 1);
+    }
+    const erro = tr.querySelector(".erro-campo");
+    erro.textContent = aviso;
+    erro.hidden = !aviso;
+    tr.classList.toggle("linha-invalida", Boolean(aviso));
+  });
+  const n = linhas().length;
+  $("#emitir-total").textContent = completo && n ? reais(Number(total)) : "—";
+  $("#emitir-adicionar").disabled = n >= MAX_ITENS || !produtos.length;
+  $("#emitir-contagem").textContent =
+    n >= MAX_ITENS ? `${n} itens: é o máximo de uma NF-e.` : `${n} ${n === 1 ? "item" : "itens"}`;
+}
+
+/** Marca a linha citada numa mensagem do Rust ("linha N: …"). */
+function marcarLinhaDoErro(mensagem) {
+  const m = /linha (\d+):/.exec(String(mensagem));
+  const tr = m ? linhas()[Number(m[1]) - 1] : null;
+  if (tr) {
+    tr.classList.add("linha-invalida");
+    tr.querySelector("select").focus();
+  }
+}
+
+$("#emitir-adicionar").addEventListener("click", () => {
+  adicionarLinha()?.querySelector("select").focus();
+});
+
+corpoLinhas.addEventListener("click", (ev) => {
+  const botao = ev.target.closest("[data-remover]");
+  if (!botao) return;
+  const tr = botao.closest("tr");
+  const seguinte = tr.nextElementSibling ?? tr.previousElementSibling;
+  tr.remove();
+  rotular();
+  recalcular();
+  (seguinte?.querySelector("[data-remover]") ?? $("#emitir-adicionar")).focus();
+});
+
+corpoLinhas.addEventListener("change", (ev) => {
+  if (ev.target.tagName !== "SELECT") return;
+  const tr = ev.target.closest("tr");
+  // Trocar o produto sugere o preço dele e tira a opção "indisponível".
+  opcoesProduto(tr, ev.target.value);
+  const p = produtos.find((x) => String(x.id) === ev.target.value);
+  if (p) tr.querySelector('[data-campo="preco"]').value = precoDoProduto(p);
+  recalcular();
+});
+
+corpoLinhas.addEventListener("input", (ev) => {
+  if (ev.target.tagName === "INPUT") recalcular();
+});
 
 /** Venda a não contribuinte (indIEDest 9) é sempre a consumidor final (regra 696). */
 function ajustarConsumidor() {
@@ -93,7 +228,6 @@ function ajustarConsumidor() {
     : "";
 }
 
-campo("produtoId").addEventListener("change", sugerirPreco);
 campo("destinatarioId").addEventListener("change", ajustarConsumidor);
 
 function limpar() {
@@ -102,8 +236,8 @@ function limpar() {
   $("#erro-emitir").hidden = true;
   campo("naturezaOperacao").value = opcoes?.naturezaPadrao ?? "";
   campo("formaPagamento").value = "17";
+  corpoLinhas.replaceChildren();
   preencherEscolhas();
-  sugerirPreco();
   mostrarReenvio();
 }
 $("#emitir-limpar").addEventListener("click", limpar);
@@ -121,14 +255,14 @@ function mostrarReenvio() {
 /** Chamado pelo detalhe da nota rejeitada: abre o formulário com os dados da última tentativa. */
 export async function corrigirEReenviar(nota, formulario) {
   irPara("emitir");
-  // As listas de escolha precisam estar carregadas antes de marcar o destinatário e o produto.
+  // As listas de escolha precisam estar carregadas antes de marcar o destinatário e os produtos.
   await carregar();
   reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero };
   if (formulario) {
     campo("destinatarioId").value = String(formulario.destinatarioId);
-    campo("produtoId").value = String(formulario.produtoId);
-    campo("quantidade").value = formulario.quantidade;
-    campo("precoUnitario").value = formulario.precoUnitario;
+    // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5).
+    corpoLinhas.replaceChildren();
+    for (const l of formulario.itens) adicionarLinha(l);
     campo("naturezaOperacao").value = formulario.naturezaOperacao;
     campo("formaPagamento").value = formulario.formaPagamento;
     campo("consumidorFinal").checked = formulario.consumidorFinal;
@@ -140,9 +274,11 @@ export async function corrigirEReenviar(nota, formulario) {
 function lerFormulario() {
   return {
     destinatarioId: Number(campo("destinatarioId").value),
-    produtoId: Number(campo("produtoId").value),
-    quantidade: campo("quantidade").value.trim(),
-    precoUnitario: campo("precoUnitario").value.trim(),
+    itens: linhas().map((tr) => ({
+      produtoId: Number(tr.querySelector("select").value),
+      quantidade: tr.querySelector('[data-campo="quantidade"]').value.trim(),
+      precoUnitario: tr.querySelector('[data-campo="preco"]').value.trim(),
+    })),
     naturezaOperacao: campo("naturezaOperacao").value.trim(),
     formaPagamento: campo("formaPagamento").value,
     consumidorFinal: campo("consumidorFinal").checked,
@@ -162,6 +298,7 @@ form.addEventListener("submit", async (ev) => {
     mostrarRevisao(r);
   } catch (e) {
     mostrarErro(erro, e);
+    marcarLinhaDoErro(e);
   }
 });
 
@@ -171,7 +308,6 @@ const caixa = (legenda, valor, colunas = 3, classe = "") =>
 function mostrarRevisao(r) {
   const serie = reenvio ? reenvio.serie : r.serie;
   const numero = reenvio ? reenvio.numero : r.numero;
-  const it = r.item;
   $("#revisao-quadro").innerHTML = `
     <div class="quadro">
       <div class="titulo-quadro">NF-e modelo 55 · homologação SP</div>
@@ -181,17 +317,26 @@ function mostrarRevisao(r) {
       ${caixa("Destinatário", `${esc(r.destinatario)}<br><span class="dado">${esc(documento(r.destinatarioDocumento))}</span>`, 6)}
     </div>
     <div class="quadro">
-      <div class="titulo-quadro">Item</div>
-      ${caixa("Código", esc(it.codigo), 2)}${caixa("Descrição", esc(it.descricao), 4)}
-      ${caixa("NCM", `<span class="dado">${esc(it.ncm)}</span>`, 2)}
-      ${caixa("Quantidade", `<span class="dado">${esc(decimalE4(it.quantidadeE4))} ${esc(it.unidade)}</span>`, 2)}
-      ${caixa("Preço unitário", `<span class="dado">R$ ${esc(decimalE4(it.precoUnitarioE4))}</span>`, 2)}
+      <div class="titulo-quadro">Itens (${r.itens.length})</div>
+      <div class="itens-revisao"><table>
+        <thead><tr><th scope="col" class="num">Nº</th><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th>
+          <th scope="col" class="num">Quantidade</th><th scope="col" class="num">Preço unitário</th><th scope="col" class="num">Valor</th></tr></thead>
+        <tbody>${r.itens
+          .map(
+            (it, i) => `<tr><td class="num dado">${i + 1}</td><td class="texto">${esc(it.codigo)}</td><td class="texto">${esc(it.descricao)}</td>
+              <td class="dado">${esc(it.ncm)}</td><td class="num dado">${esc(decimalE4(it.quantidadeE4))} ${esc(it.unidade)}</td>
+              <td class="num dado">R$ ${esc(decimalE4(it.precoUnitarioE4))}</td><td class="num dado">R$ ${esc(reais(it.valorCentavos))}</td></tr>`,
+          )
+          .join("")}</tbody>
+      </table></div>
     </div>
     <div class="quadro">
       <div class="titulo-quadro">Pagamento e tributos</div>
       ${caixa("Forma de pagamento", esc(r.formaPagamento), 4)}
       ${caixa("Consumidor final", r.consumidorFinal ? "Sim" : "Não", 2)}
       ${caixa("Valor total", `R$ ${esc(reais(r.valorTotalCentavos))}`, 6, "total")}
+      ${caixa("IBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.ibsCentavos))}</span>`, 6)}
+      ${caixa("CBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.cbsCentavos))}</span>`, 6)}
       ${caixa("Tributos", `<ul>${r.tributos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`, 12)}
     </div>`;
   $("#erro-revisao").hidden = true;
