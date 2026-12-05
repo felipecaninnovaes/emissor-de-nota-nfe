@@ -112,6 +112,15 @@
       <!-- ---------- notas ---------- -->
       <section data-tela="notas" hidden>
         <h1 tabindex="-1">Notas</h1>
+        <div class="linha-campo"><label for="notas-filtro">Situação</label>
+          <select id="notas-filtro">
+            <option value="">Todas</option>
+            <option value="autorizada">Autorizadas</option>
+            <option value="cancelada">Canceladas</option>
+            <option value="denegada">Denegadas</option>
+            <option value="rejeitada">Rejeitadas</option>
+            <option value="incerta">Situação incerta</option>
+          </select></div>
         <div class="cartao tabela">
           <div class="rolagem">
           <table>
@@ -398,14 +407,45 @@
           </table>
         </div>
       </fieldset>
+      <fieldset class="bloco" id="nota-bloco-eventos" hidden>
+        <legend>Pedidos de cancelamento</legend>
+        <div class="cartao tabela">
+          <table>
+            <caption class="sr">Histórico de eventos de cancelamento</caption>
+            <thead><tr><th scope="col">Quando</th><th scope="col">Justificativa</th><th scope="col">Situação</th><th scope="col">Retorno</th><th scope="col">Protocolo</th></tr></thead>
+            <tbody id="nota-eventos"></tbody>
+          </table>
+        </div>
+      </fieldset>
     </div>
     <div class="acoes">
       <button type="button" class="botao" id="nota-reenviar" hidden>Corrigir e reenviar</button>
       <button type="button" class="botao" id="nota-consultar" hidden>Consultar na SEFAZ</button>
+      <button type="button" class="botao" id="nota-consultar-cancelamento" hidden>Consultar na SEFAZ</button>
+      <button type="button" class="botao perigo" id="nota-cancelar" hidden>Cancelar nota</button>
       <span class="espaco"></span>
       <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
       <button class="botao primario" value="fechar">Fechar</button>
     </div>
+  </form>
+</dialog>
+
+<!-- ======================= cancelar nota (spec 0005) ======================= -->
+<dialog id="dlg-cancelar" class="largo" aria-labelledby="titulo-cancelar">
+  <form method="dialog" id="form-cancelar">
+    <header class="dialogo-topo">
+      <h2 id="titulo-cancelar">Cancelar nota</h2>
+      <p class="ajuda">O pedido de cancelamento (evento 110111) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
+    </header>
+    <div class="dialogo-corpo">
+      <div id="cancelar-quadro"></div>
+      <div id="cancelar-prazo" class="aviso atencao" role="note" hidden></div>
+      <label for="cancelar-justificativa">Justificativa (15 a 255 caracteres)</label>
+      <textarea id="cancelar-justificativa" maxlength="300" rows="3" required aria-describedby="cancelar-contador"></textarea>
+      <span class="contador" id="cancelar-contador" aria-live="polite"></span>
+      <div id="erro-cancelar" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="voltar" formnovalidate>Voltar</button><button type="button" class="botao primario perigo" id="cancelar-confirmar" disabled>Cancelar nota</button></div>
   </form>
 </dialog>
 

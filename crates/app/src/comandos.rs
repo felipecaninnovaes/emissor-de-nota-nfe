@@ -7,6 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
+use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::exportar::{self, Exportacao};
@@ -14,6 +15,7 @@ use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
+use nfe_db::cancelamentos::Cancelamento;
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
@@ -306,6 +308,45 @@ pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
+            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+        })
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// Dados do diálogo "Cancelar nota", com o aviso de prazo. Não grava nada.
+#[tauri::command]
+pub async fn preparar_cancelamento(estado: State<'_, Estado>, empresa_id: i64, nota_id: i64) -> R<PreparoCancelamento> {
+    cancelamento::preparar(&estado, empresa_id, nota_id).await
+}
+
+/// Pede o cancelamento da nota autorizada (evento 110111) com a justificativa.
+#[tauri::command]
+pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justificativa: String) -> R<Cancelamento> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        cancelamento::cancelar(
+            &app.state::<Estado>(),
+            empresa_id,
+            nota_id,
+            &justificativa,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// "Consultar na SEFAZ" do cancelamento incerto.
+#[tauri::command]
+pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Cancelamento> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
             ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
         })
         .await

@@ -78,7 +78,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - o caso `sem_fontes`.
   - Verificar: `just test -p emissor-nfe --test exportar`
 
-- [ ] **T9** — comandos Tauri e interface
+- [x] **T9** — comandos Tauri e interface
   - Requisitos: R1, R2, R8
   - Arquivos: `crates/app/src/{comandos,main}.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/notas.js`
   - Teste: a regra é coberta pelos testes de serviço do T6 e do T7; a interface entra no roteiro manual.
@@ -109,3 +109,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T3: `DesfechoCancelamento::Registrado` também leva `c_stat`/`x_motivo`, e `Incerto` leva `c_stat` (a 573 fica no histórico); entrou `cancelamento_registrado(nota_id)` para a exportação. O teste da 0007 passou a conferir a última versão em vez de 7.
 - T5 e T6: os testes do desfecho e do serviço foram escritos junto com o código, não antes; todos passaram na primeira execução. O `consultar` do serviço entrou no commit da T6; o teste dele é da T7.
 - T8: a exportação também recusa a autorizada com cancelamento pendente de confirmação (R6: nada de exportação), coberto por `cancelamento_incerto_nao_exporta`.
+- T9: a lista de notas não tinha filtro; entrou um `<select>` de situação (R8 pede filtro). A interface não foi aberta nesta sessão: fica para o roteiro manual.
