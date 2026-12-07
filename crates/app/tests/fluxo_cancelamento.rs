@@ -162,6 +162,18 @@ async fn cancelamento_sem_justificativa_xml_nem_segredo_em_auditoria_ou_log() {
     }
     assert!(log.contains("cancelamento da NF-e enviado"), "log incompleto:\n{log}");
     assert!(log.contains("cancelamento da NF-e consultado"));
+    // R11: o log identifica a nota por série, número e chave.
+    for linha in log
+        .lines()
+        .filter(|l| l.contains("cancelamento da NF-e") || l.contains("NF-e exportada"))
+    {
+        assert!(
+            linha.contains(&format!("chave={}", nota.chave))
+                && linha.contains(&format!("serie={}", nota.serie))
+                && linha.contains(&format!("numero={}", nota.numero)),
+            "log sem série, número e chave: {linha}"
+        );
+    }
     for marca in [
         "<evento",
         "<infEvento",

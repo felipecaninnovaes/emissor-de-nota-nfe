@@ -58,6 +58,8 @@ pub async fn exportar_com(
         .ok_or("o procNFe desta nota não está guardado")?;
     // Tudo em memória antes de gravar: erro no DANFE não deixa arquivo pela metade.
     let mut arquivos: Vec<(String, Vec<u8>)> = vec![(format!("{}-procNFe.xml", nota.chave), proc.clone().into_bytes())];
+    // `cStat` do evento registrado, para a auditoria (R11).
+    let mut c_stat_evento = None;
     if nota.situacao == Situacao::Cancelada {
         let pedido = banco
             .cancelamento_registrado(nota_id)
@@ -73,6 +75,7 @@ pub async fn exportar_com(
             format!("{}-110111-{:02}-procEventoNFe.xml", nota.chave, pedido.n_seq_evento),
             proc_evento.into_bytes(),
         ));
+        c_stat_evento = pedido.c_stat;
     }
     if matches!(nota.situacao, Situacao::Autorizada | Situacao::Cancelada) {
         let fontes = fontes().map_err(|e| format!("DANFE: {e}"))?;
@@ -117,9 +120,15 @@ pub async fn exportar_com(
     }
     let nomes: Vec<String> = arquivos.into_iter().map(|(nome, _)| nome).collect();
     let (acao, conteudo) = match (nota.situacao, nomes.len()) {
-        (Situacao::Cancelada, _) => ("nfe_cancelada_exportada", "XML, evento de cancelamento e DANFE"),
-        (_, 2) => ("nfe_exportada", "XML e DANFE"),
-        _ => ("nfe_exportada", "XML"),
+        (Situacao::Cancelada, _) => (
+            "nfe_cancelada_exportada",
+            format!(
+                "XML, evento de cancelamento (cStat {}) e DANFE",
+                c_stat_evento.map_or_else(|| "?".to_owned(), |c| c.to_string())
+            ),
+        ),
+        (_, 2) => ("nfe_exportada", "XML e DANFE".to_owned()),
+        _ => ("nfe_exportada", "XML".to_owned()),
     };
     banco
         .auditar(
@@ -132,6 +141,13 @@ pub async fn exportar_com(
         )
         .await
         .map_err(texto)?;
-    tracing::info!(nota_id, arquivos = nomes.len(), "NF-e exportada");
+    tracing::info!(
+        nota_id,
+        serie = nota.serie,
+        numero = nota.numero,
+        chave = %nota.chave,
+        arquivos = nomes.len(),
+        "NF-e exportada"
+    );
     Ok(Exportacao { arquivos: nomes })
 }

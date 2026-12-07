@@ -218,6 +218,9 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        serie = nota.serie,
+        numero = nota.numero,
+        chave = %nota.chave,
         situacao = c.situacao.texto(),
         c_stat = c.c_stat,
         "cancelamento da NF-e enviado"
@@ -276,6 +279,9 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        serie = nota.serie,
+        numero = nota.numero,
+        chave = %nota.chave,
         situacao = c.situacao.texto(),
         c_stat = c.c_stat,
         "cancelamento da NF-e consultado"

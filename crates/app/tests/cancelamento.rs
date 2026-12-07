@@ -7,7 +7,7 @@ use comum::*;
 use emissor_nfe::emissao::montagem::FormularioEmissao;
 use emissor_nfe::servicos::{cancelamento, cofre, empresas, notas, status};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento, TipoXmlCancelamento};
-use nfe_db::notas::{Nota, Situacao};
+use nfe_db::notas::{DadosTentativa, Desfecho, Nota, Situacao};
 use nfe_sefaz::{ErroSefaz, Servico};
 use nfe_xml::retornos::exemplos::*;
 use nfe_xml::{Esquema, ValidadorXsd, Xmllint};
@@ -187,6 +187,56 @@ async fn ca5_recusa_antes_de_gravar() {
     .unwrap_err();
     assert!(erro.contains("xmllint"), "{erro}");
 
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(banco.cancelamentos(nota.id).await.unwrap().is_empty());
+    assert_eq!(situacao(&c, &nota).await, Situacao::Autorizada);
+}
+
+/// CA5: emitente sem certificado ativo recusa sem gravar nem enviar. A nota autorizada entra direto
+/// pelo banco, porque a emissão já exige o certificado.
+#[tokio::test]
+async fn ca5_sem_certificado_ativo() {
+    let c = cenario_com("cancelamento-ca5-sem-cert", false, true).await;
+    let banco = c.estado.sessao().unwrap().banco;
+    let chave = "35261211222333000181550010000000011000000011";
+    let (nota_id, tentativa) = banco
+        .reservar_numero(
+            c.empresa,
+            1,
+            1,
+            &DadosTentativa {
+                chave,
+                nfe_assinada: "<NFe/>",
+                destinatario_nome: "Cliente",
+                valor_total_centavos: 10_000,
+                emitida_em: AUTORIZADA_EM,
+                formulario: "{}",
+            },
+        )
+        .await
+        .unwrap();
+    banco
+        .registrar_desfecho(
+            nota_id,
+            tentativa,
+            &[],
+            &Desfecho::Autorizada {
+                chave: chave.into(),
+                protocolo: "135260000000001".into(),
+                c_stat: 100,
+                x_motivo: "Autorizado o uso da NF-e".into(),
+                proc_nfe: "<nfeProc/>".into(),
+            },
+            "nfe_enviada",
+        )
+        .await
+        .unwrap();
+    let nota = banco.nota(nota_id).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+
+    let sefaz = SefazSimulada::default();
+    let erro = cancelar_com(&c, &nota, JUSTIFICATIVA, &sefaz).await.unwrap_err();
+    assert!(erro.contains("sem certificado ativo"), "{erro}");
     assert!(sefaz.pedidos.borrow().is_empty());
     assert!(banco.cancelamentos(nota.id).await.unwrap().is_empty());
     assert_eq!(situacao(&c, &nota).await, Situacao::Autorizada);

@@ -251,6 +251,7 @@ async fn cancelada_exporta_os_tres_sem_sobrescrever() {
         .expect("auditada");
     let detalhe = detalhe.as_deref().unwrap();
     assert!(detalhe.contains(&nota.chave), "{detalhe}");
+    assert!(detalhe.contains("cStat 135"), "{detalhe}");
     assert!(
         !detalhe.contains('<') && !detalhe.contains("destinatario errado"),
         "{detalhe}"
