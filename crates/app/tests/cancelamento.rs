@@ -430,18 +430,26 @@ async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<Ca
 }
 
 /// `retConsSitNFe` 101 com o `procEventoNFe` do cancelamento da chave (como a SEFAZ devolve).
+/// O `evento` que a SEFAZ registrou para `chave`, com uma justificativa que o app não pediu (573).
+fn evento_de_fora(chave: &str) -> String {
+    format!(
+        r#"<evento versao="1.00"><infEvento Id="ID110111{chave}01"><xJust>Cancelamento registrado pela CLI</xJust></infEvento></evento>"#
+    )
+}
+
 fn consulta_101(chave: &str) -> Result<String, ErroSefaz> {
     let ret = ret_evento(chave, "135", "Evento registrado", Some("135260000000002"));
     let ret = &ret[ret.find("<retEvento ").unwrap()..ret.find("</retEnvEvento>").unwrap()];
+    let evento = evento_de_fora(chave);
     let proc = format!(
-        r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><evento versao="1.00"/>{ret}</procEventoNFe>"#
+        r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">{evento}{ret}</procEventoNFe>"#
     );
     Ok(ret_cons_sit_com_evento(chave, "101", &proc))
 }
 
 /// CA10: a falha depois do envio deixa o cancelamento incerto, sem reenvio, e a nota só oferece
 /// "Consultar na SEFAZ"; a consulta com 101 e o evento deixa a nota cancelada, com o proc montado
-/// sobre o evento guardado.
+/// sobre o evento devolvido pela consulta (o registrado na SEFAZ), não sobre o guardado.
 #[tokio::test]
 async fn ca10_incerto_e_consulta_101() {
     let c = cenario("cancelamento-ca10").await;
@@ -475,8 +483,8 @@ async fn ca10_incerto_e_consulta_101() {
         .await
         .unwrap()
         .unwrap();
-    assert!(proc.contains(&evento[evento.find("<evento").unwrap()..]));
-    assert!(!proc.contains(r#"<evento versao="1.00"/>"#));
+    assert!(proc.contains(&evento_de_fora(&nota.chave)), "{proc}");
+    assert!(!proc.contains(&evento[evento.find("<evento").unwrap()..]));
     assert!(
         banco
             .xml_do_cancelamento(r.id, TipoXmlCancelamento::ConsultaRet)

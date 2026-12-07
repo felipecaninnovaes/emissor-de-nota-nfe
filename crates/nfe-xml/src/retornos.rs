@@ -91,6 +91,9 @@ pub struct RetEvento {
     pub n_seq_evento: Option<String>,
     /// O elemento `retEvento` exatamente como veio.
     pub xml: String,
+    /// Na consulta: o `evento` do mesmo `procEventoNFe`, exatamente como veio (o que a SEFAZ
+    /// registrou). No retorno do envio não existe.
+    pub evento: Option<String>,
 }
 
 impl RetEvento {
@@ -208,7 +211,7 @@ pub fn ler_consulta_protocolo(xml: &str) -> Result<RetornoConsultaProtocolo, Err
     })
 }
 
-fn evento_do_retorno(xml: &str, ret: Node<'_, '_>) -> Result<RetEvento, ErroRetorno> {
+fn evento_do_retorno(xml: &str, ret: Node<'_, '_>, evento: Option<Node<'_, '_>>) -> Result<RetEvento, ErroRetorno> {
     let inf = filho(ret, "infEvento").ok_or(ErroRetorno::SemElemento("infEvento"))?;
     Ok(RetEvento {
         situacao: situacao(inf)?,
@@ -218,6 +221,7 @@ fn evento_do_retorno(xml: &str, ret: Node<'_, '_>) -> Result<RetEvento, ErroReto
         tp_evento: texto(inf, "tpEvento"),
         n_seq_evento: texto(inf, "nSeqEvento"),
         xml: recorte(xml, ret),
+        evento: evento.map(|e| recorte(xml, e)),
     })
 }
 
@@ -227,7 +231,7 @@ pub fn ler_evento(xml: &str) -> Result<RetornoEvento, ErroRetorno> {
     let eventos = r
         .children()
         .filter(|n| e_nfe(n, "retEvento"))
-        .map(|ret| evento_do_retorno(xml, ret))
+        .map(|ret| evento_do_retorno(xml, ret, None))
         .collect::<Result<_, _>>()?;
     Ok(RetornoEvento {
         situacao: situacao(r)?,
@@ -236,14 +240,14 @@ pub fn ler_evento(xml: &str) -> Result<RetornoEvento, ErroRetorno> {
 }
 
 /// Os `retEvento` de cada `procEventoNFe` de um `retConsSitNFe` (101 ou 151 trazem o cancelamento),
-/// recortados byte a byte. Consulta sem evento devolve a lista vazia.
+/// com o `evento` do mesmo proc, recortados byte a byte. Consulta sem evento devolve a lista vazia.
 pub fn eventos_da_consulta(xml: &str) -> Result<Vec<RetEvento>, ErroRetorno> {
     let doc = Document::parse(xml)?;
     let r = primeiro(&doc, "retConsSitNFe")?;
     r.children()
         .filter(|n| e_nfe(n, "procEventoNFe"))
-        .filter_map(|proc| filho(proc, "retEvento"))
-        .map(|ret| evento_do_retorno(xml, ret))
+        .filter_map(|proc| filho(proc, "retEvento").map(|ret| (ret, filho(proc, "evento"))))
+        .map(|(ret, evento)| evento_do_retorno(xml, ret, evento))
         .collect()
 }
 
@@ -449,6 +453,7 @@ mod tests {
         assert_eq!(e.n_seq_evento.as_deref(), Some("1"));
         assert_eq!(e.n_prot.as_deref(), Some("135260000000002"));
         assert_eq!(e.xml, ret_evento_xml);
+        assert_eq!(e.evento.as_deref(), Some(r#"<evento versao="1.00"/>"#));
         let c = ler_consulta_protocolo(&xml).unwrap();
         assert_eq!(c.situacao.c_stat, 101);
         assert!(c.protocolo.is_some());
@@ -465,6 +470,8 @@ mod tests {
         assert!(eventos_da_consulta("<retEnviNFe/>").is_err());
         let e = ler_evento(&ret_evento(CHAVE, "135", "ok", None)).unwrap();
         assert_eq!(e.eventos[0].tp_evento.as_deref(), Some("110111"));
+        // No retorno do envio não há `evento`: o app usa os bytes que enviou.
+        assert!(e.eventos[0].evento.is_none());
     }
 
     #[test]

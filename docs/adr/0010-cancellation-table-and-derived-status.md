@@ -62,7 +62,7 @@ Escolhemos a **opção 1**.
 
 | Retorno da consulta | Resultado |
 |---|---|
-| 101 ou 151 com o evento casado (chave, 110111, `nSeqEvento` 1) | `registrado`, com o `procEventoNFe` montado sobre os bytes do evento guardado |
+| 101 ou 151 com o evento casado (chave, 110111, `nSeqEvento` 1) | `registrado`, com o `procEventoNFe` montado sobre os bytes do `evento` devolvido pela consulta (o registrado na SEFAZ); sem ele no retorno, sobre o evento guardado |
 | 100 sem o evento | `rejeitado` ("não registrado na SEFAZ") |
 | Qualquer outra coisa | continua `incerto` |
 

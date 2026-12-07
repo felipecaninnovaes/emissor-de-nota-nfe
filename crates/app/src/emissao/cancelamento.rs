@@ -11,7 +11,8 @@
 //!
 //! Na consulta pela chave (`NFeConsultaProtocolo4`):
 //! - 101 ou 151 com o evento casado (chave, 110111, `nSeqEvento` 1) e registrado: registrado, com o
-//!   proc montado sobre o evento guardado.
+//!   proc montado sobre o `evento` devolvido pela consulta, que é o registrado na SEFAZ e pode não
+//!   ser o pedido do app (573 de um cancelamento feito por fora). Sem ele, sobre o evento guardado.
 //! - 100 sem o evento: rejeitado ("não registrado na SEFAZ").
 //! - Qualquer outra coisa ou falha: continua incerto.
 
@@ -154,7 +155,7 @@ pub fn apos_consulta(chave: &str, evento_guardado: &str, retorno: &Result<String
     if matches!(c_stat, 101 | 151)
         && let Some(e) = eventos.iter().find(|e| casa(chave, e) && e.registrado())
     {
-        return registrado(evento_guardado, e);
+        return registrado(e.evento.as_deref().unwrap_or(evento_guardado), e);
     }
     if c_stat == 100 && !eventos.iter().any(|e| casa(chave, e)) {
         return DesfechoCancelamento::Rejeitado {
@@ -266,32 +267,55 @@ mod tests {
         }
     }
 
+    /// O evento que a SEFAZ registrou, com outra justificativa (pedido feito por fora do app).
+    const EVENTO_DE_FORA: &str = r#"<evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><infEvento Id="ID1101113526"><xJust>registrado pela CLI</xJust></infEvento></evento>"#;
+
     /// `procEventoNFe` com o `retEvento` do exemplo, como a SEFAZ devolve na consulta.
     fn proc_da_consulta(chave: &str, n_seq: &str) -> String {
+        proc_da_consulta_com(chave, n_seq, r#"<evento versao="1.00"/>"#)
+    }
+
+    fn proc_da_consulta_com(chave: &str, n_seq: &str, evento: &str) -> String {
         let ret = ret_evento(chave, "135", "Evento registrado", Some("135260000000002")).replace(
             "<nSeqEvento>1</nSeqEvento>",
             &format!("<nSeqEvento>{n_seq}</nSeqEvento>"),
         );
         let ret = &ret[ret.find("<retEvento ").unwrap()..ret.find("</retEnvEvento>").unwrap()];
         format!(
-            r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><evento versao="1.00"/>{ret}</procEventoNFe>"#
+            r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">{evento}{ret}</procEventoNFe>"#
         )
     }
 
+    /// O proc da consulta é o documento que a SEFAZ registrou, mesmo que o evento seja outro (573).
     #[test]
-    fn consulta_101_com_evento_registra_sobre_o_evento_guardado() {
-        let xml = em_soap(&ret_cons_sit_com_evento(CHAVE, "101", &proc_da_consulta(CHAVE, "1")));
+    fn consulta_101_registra_sobre_o_evento_devolvido() {
+        let proc = proc_da_consulta_com(CHAVE, "1", EVENTO_DE_FORA);
+        let xml = em_soap(&ret_cons_sit_com_evento(CHAVE, "101", &proc));
         let d = apos_consulta(CHAVE, EVENTO, &Ok(xml));
         let DesfechoCancelamento::Registrado { proc_evento, .. } = d else {
             panic!("{d:?}");
         };
-        assert!(proc_evento.contains(&EVENTO[EVENTO.find("<evento").unwrap()..]));
-        assert!(!proc_evento.contains(r#"<evento versao="1.00"/>"#));
+        assert!(proc_evento.contains(EVENTO_DE_FORA), "{proc_evento}");
+        assert!(
+            !proc_evento.contains(r#"<infEvento Id="ID1101113526"/>"#),
+            "{proc_evento}"
+        );
+        assert!(proc_evento.contains("<retEvento "));
         let xml = ret_cons_sit_com_evento(CHAVE, "151", &proc_da_consulta(CHAVE, "1"));
         assert_eq!(
             apos_consulta(CHAVE, EVENTO, &Ok(xml)).situacao(),
             SituacaoCancelamento::Registrado
         );
+    }
+
+    /// Sem o `evento` no `procEventoNFe` da consulta (fora do leiaute), o proc usa o guardado.
+    #[test]
+    fn consulta_101_sem_o_evento_usa_o_guardado() {
+        let xml = ret_cons_sit_com_evento(CHAVE, "101", &proc_da_consulta_com(CHAVE, "1", ""));
+        let DesfechoCancelamento::Registrado { proc_evento, .. } = apos_consulta(CHAVE, EVENTO, &Ok(xml)) else {
+            panic!();
+        };
+        assert!(proc_evento.contains(&EVENTO[EVENTO.find("<evento").unwrap()..]));
     }
 
     #[test]

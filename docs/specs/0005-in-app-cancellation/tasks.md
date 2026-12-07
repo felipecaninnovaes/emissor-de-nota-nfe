@@ -64,7 +64,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Requisitos: R6, R10
   - Arquivos: `crates/app/src/servicos/cancelamento.rs`, `crates/app/src/servicos/cofre.rs`, `crates/app/tests/cancelamento.rs`
   - Teste:
-    - CA10: a falha depois do envio deixa o cancelamento incerto, sem reenvio; a consulta com 101 deixa a nota cancelada, com o proc montado sobre o evento guardado;
+    - CA10: a falha depois do envio deixa o cancelamento incerto, sem reenvio; a consulta com 101 deixa a nota cancelada, com o proc montado sobre o `evento` devolvido pela consulta (revisão: antes, sobre o guardado);
     - CA11: 100 vira rejeitado; uma falha na consulta mantém incerto;
     - a reabertura do CA14.
   - Verificar: `just test -p emissor-nfe --test cancelamento`
