@@ -26,7 +26,7 @@ nfe-sefaz = { version = "0.1.0", path = "../nfe-sefaz" }
 nfe-xml = { version = "0.1.0", path = "../nfe-xml" }
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 tauri = { version = "2.11.6", features = [] }
 # No Linux, o seletor pelo xdg-desktop-portal: abre o diálogo do ambiente (KDE, GNOME), não o do GTK.
 tauri-plugin-dialog = { version = "2.7.3", default-features = false, features = ["xdg-portal"] }
