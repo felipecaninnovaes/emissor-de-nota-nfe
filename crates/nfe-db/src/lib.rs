@@ -6,6 +6,7 @@
 
 mod abertura;
 pub mod cancelamentos;
+pub mod cartas_correcao;
 pub mod certificados;
 pub mod cofre;
 pub mod destinatarios;

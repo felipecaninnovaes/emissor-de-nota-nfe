@@ -148,6 +148,8 @@ pub struct Nota {
     pub x_motivo: Option<String>,
     #[serde(skip)]
     pub formulario: String,
+    /// Tem ao menos uma carta de correção registrada (spec 0006, R8: selo "CC-e" na lista).
+    pub tem_carta_correcao: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -166,7 +168,9 @@ pub struct Tentativa {
 const SELECT_NOTA: &str = "SELECT id, empresa_id, serie, numero,
     CASE WHEN EXISTS (SELECT 1 FROM cancelamento c WHERE c.nota_id = nota.id AND c.situacao = 'registrado')
         THEN 'cancelada' ELSE situacao END AS situacao_lida,
-    reenviavel, destinatario_nome, valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario
+    reenviavel, destinatario_nome, valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario,
+    EXISTS (SELECT 1 FROM carta_correcao cc WHERE cc.nota_id = nota.id AND cc.situacao = 'registrado')
+        AS tem_carta_correcao
     FROM nota";
 
 fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
@@ -185,6 +189,7 @@ fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
         c_stat: r.get(11),
         x_motivo: r.get(12),
         formulario: r.get(13),
+        tem_carta_correcao: r.get(14),
     })
 }
 

@@ -30,7 +30,7 @@ impl SituacaoCancelamento {
         }
     }
 
-    fn de(s: &str) -> Resultado<Self> {
+    pub(crate) fn de(s: &str) -> Resultado<Self> {
         Ok(match s {
             "enviando" => Self::Enviando,
             "registrado" => Self::Registrado,
@@ -54,7 +54,7 @@ pub enum TipoXmlCancelamento {
 }
 
 impl TipoXmlCancelamento {
-    fn texto(self) -> &'static str {
+    pub(crate) fn texto(self) -> &'static str {
         match self {
             Self::Evento => "evento",
             Self::EnvioRet => "envio-ret",
@@ -192,6 +192,12 @@ impl Banco {
             } else {
                 "a nota já tem um pedido de cancelamento sem resposta: use \"Consultar na SEFAZ\"".into()
             }));
+        }
+        // Spec 0006, R7: um evento pendente por nota.
+        if crate::cartas_correcao::tem_carta_pendente(&mut tx, nota_id).await? {
+            return Err(ErroBanco::Regra(
+                "a nota tem uma carta de correção sem resposta: use \"Consultar na SEFAZ\" antes de cancelar".into(),
+            ));
         }
         let agora = agora();
         let id: i64 = sqlx::query(

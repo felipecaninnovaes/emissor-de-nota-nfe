@@ -22,7 +22,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - `pedidos::tests::evento_de_carta_correcao`: Id, `nSeqEvento`, `xCondUso` e escape.
   - Verificar: `just test -p nfe-xml`
 
-- [ ] **T4** — migração 0009 e `nfe-db::cartas_correcao`
+- [x] **T4** — migração 0009 e `nfe-db::cartas_correcao`
   - Requisitos: R4, R5, R6, R7, R8, R10, R11
   - Arquivos: `crates/nfe-db/migrations/0009_cartas_correcao.sql`, `crates/nfe-db/src/{cartas_correcao,cancelamentos,notas,lib}.rs`, `crates/nfe-db/tests/cartas_correcao.rs`
   - Teste: sequência, limite de 20, um pendente por nota, rejeitado não conta, cancelamento e carta pendentes se excluem, interrompida vira incerta, selo na nota, auditoria sem a correção

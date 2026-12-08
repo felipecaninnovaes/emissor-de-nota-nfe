@@ -348,7 +348,7 @@ async fn migracao_sobre_a_0007_com_chaves_estrangeiras() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(versao, 8);
+    assert_eq!(versao, COMPLETO.iter().map(|m| m.version).max().unwrap());
     // A chave estrangeira vale: pedido de nota que não existe é recusado.
     let sem_nota = sqlx::query(
         "INSERT INTO cancelamento (nota_id, criado_em, justificativa, situacao, atualizado_em)
