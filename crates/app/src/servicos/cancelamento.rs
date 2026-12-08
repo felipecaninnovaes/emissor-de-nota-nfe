@@ -39,7 +39,7 @@ const AVISO_PRAZO: &str = "a nota foi autorizada há mais de 24 horas: o prazo n
      SEFAZ pode recusar o pedido ou registrá-lo fora de prazo";
 
 /// A nota de `nota_id`, conferindo que é do emitente (o id vem da tela).
-async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Nota> {
+pub(super) async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Nota> {
     let nota = banco.nota(nota_id).await.map_err(texto)?;
     if nota.empresa_id != empresa_id {
         return Err("esta nota não é do emitente escolhido".into());
@@ -47,7 +47,8 @@ async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Not
     Ok(nota)
 }
 
-/// A nota pode receber um pedido de cancelamento: autorizada e sem pedido pendente (R1).
+/// A nota pode receber um pedido de cancelamento: autorizada e sem pedido pendente (R1), nem de
+/// cancelamento nem de carta de correção (spec 0006, R7).
 async fn exigir_cancelavel(banco: &Banco, nota: &Nota) -> R<()> {
     match nota.situacao {
         Situacao::Autorizada => {}
@@ -58,6 +59,11 @@ async fn exigir_cancelavel(banco: &Banco, nota: &Nota) -> R<()> {
         return Err(
             "a nota tem um pedido de cancelamento sem resposta: use \"Consultar na SEFAZ\" antes de pedir de novo"
                 .into(),
+        );
+    }
+    if banco.carta_correcao_pendente(nota.id).await.map_err(texto)?.is_some() {
+        return Err(
+            "a nota tem uma carta de correção sem resposta: use \"Consultar na SEFAZ\" antes de cancelar".into(),
         );
     }
     Ok(())
@@ -105,7 +111,7 @@ pub async fn preparar_em(
 }
 
 /// O certificado ativo do emitente, dentro da validade em `agora`.
-async fn certificado_valido(sessao: &Sessao, empresa_id: i64, agora: DateTime<Utc>) -> R<CertificadoA1> {
+pub(super) async fn certificado_valido(sessao: &Sessao, empresa_id: i64, agora: DateTime<Utc>) -> R<CertificadoA1> {
     let certificado = match sessao.banco.certificado_ativo(&sessao.cofre, empresa_id).await {
         Ok(c) => c,
         Err(nfe_db::ErroBanco::NaoEncontrado(_)) => {
@@ -122,7 +128,7 @@ async fn certificado_valido(sessao: &Sessao, empresa_id: i64, agora: DateTime<Ut
 }
 
 /// `dhEvento`: `agora` no fuso de Brasília (-03:00), sem frações de segundo.
-fn data_do_evento(agora: DateTime<Utc>) -> DateTime<FixedOffset> {
+pub(super) fn data_do_evento(agora: DateTime<Utc>) -> DateTime<FixedOffset> {
     let brasilia = FixedOffset::west_opt(3 * 3600).expect("fuso fixo");
     let d = agora.with_timezone(&brasilia);
     d - chrono::Duration::nanoseconds(i64::from(d.timestamp_subsec_nanos()))

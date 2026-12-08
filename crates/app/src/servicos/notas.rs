@@ -10,6 +10,7 @@ use serde::Serialize;
 use nfe_cert::CertificadoA1;
 use nfe_core::{ChaveAcesso, NumeroNf, gerar_cnf};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
+use nfe_db::cartas_correcao::{CartaCorrecao, MAXIMO_CARTAS, SituacaoCartaCorrecao};
 use nfe_db::notas::{DadosTentativa, Desfecho, Nota, Situacao, Tentativa, TipoXml};
 use nfe_db::numeracao::Numeracao;
 use nfe_db::{Banco, ErroBanco};
@@ -523,6 +524,12 @@ pub struct DetalheNota {
     pub pode_consultar_cancelamento: bool,
     /// Histórico dos pedidos de cancelamento, do primeiro para o último (spec 0005, R8).
     pub eventos: Vec<Cancelamento>,
+    /// Autorizada sem evento pendente e com menos de 20 cartas registradas (spec 0006, R1).
+    pub pode_corrigir: bool,
+    /// Carta de correção incerta: só a consulta pela chave resolve (spec 0006, R6).
+    pub pode_consultar_carta_correcao: bool,
+    /// Histórico dos pedidos de carta de correção, do primeiro para o último (spec 0006, R8).
+    pub cartas_correcao: Vec<CartaCorrecao>,
 }
 
 pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
@@ -537,6 +544,19 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
             SituacaoCancelamento::Enviando | SituacaoCancelamento::Incerto
         )
     });
+    let cartas_correcao = banco.cartas_correcao(nota_id).await.map_err(texto)?;
+    let carta_pendente = cartas_correcao.iter().find(|c| {
+        matches!(
+            c.situacao,
+            SituacaoCartaCorrecao::Enviando | SituacaoCartaCorrecao::Incerto
+        )
+    });
+    let registradas = cartas_correcao
+        .iter()
+        .filter(|c| c.situacao == SituacaoCartaCorrecao::Registrado)
+        .count();
+    // R7: um evento pendente por nota.
+    let sem_pendente = pendente.is_none() && carta_pendente.is_none();
     Ok(DetalheNota {
         quantidade_itens: formulario.as_ref().map(|f| f.itens.len()),
         formulario,
@@ -547,9 +567,14 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
             Situacao::Denegada | Situacao::Cancelada => true,
             _ => false,
         },
-        pode_cancelar: nota.situacao == Situacao::Autorizada && pendente.is_none(),
+        pode_cancelar: nota.situacao == Situacao::Autorizada && sem_pendente,
         pode_consultar_cancelamento: pendente.is_some_and(|c| c.situacao == SituacaoCancelamento::Incerto),
+        pode_corrigir: nota.situacao == Situacao::Autorizada
+            && sem_pendente
+            && registradas < usize::from(MAXIMO_CARTAS),
+        pode_consultar_carta_correcao: carta_pendente.is_some_and(|c| c.situacao == SituacaoCartaCorrecao::Incerto),
         eventos,
+        cartas_correcao,
         nota,
         tentativas,
     })

@@ -40,13 +40,13 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `emissao::carta_correcao::tests`, com as duas tabelas do plano
   - Verificar: `just test -p emissor-nfe carta_correcao`
 
-- [ ] **T7** — serviço `preparar` e `enviar`, e o R7 no cancelamento
+- [x] **T7** — serviço `preparar` e `enviar`, e o R7 no cancelamento
   - Requisitos: R1, R2, R3, R4, R5, R7, R10, R11
   - Arquivos: `crates/app/src/servicos/{carta_correcao,cancelamento,notas,mod}.rs`, `crates/app/src/estado.rs`, `crates/app/src/servicos/cofre.rs`, `crates/app/tests/carta_correcao.rs`
   - Teste: CA1, CA2, CA3, CA5, CA6, CA7, CA8, CA9, CA12 e a concorrência do CA15
   - Verificar: `just test -p emissor-nfe --test carta_correcao`
 
-- [ ] **T8** — consultar a CC-e incerta e recuperar na abertura do cofre
+- [x] **T8** — consultar a CC-e incerta e recuperar na abertura do cofre
   - Requisitos: R6, R10
   - Arquivos: `crates/app/src/servicos/{carta_correcao,cofre}.rs`, `crates/app/tests/carta_correcao.rs`
   - Teste: CA10, CA11 e a reabertura do CA15
@@ -86,3 +86,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T4: os tipos de situação, XML e desfecho da carta são os do cancelamento, reexportados com nomes próprios (`SituacaoCartaCorrecao` e afins), em vez de cópias.
 - T6: na consulta, o evento casado sem `cStat` de registro deixa a carta incerta (não rejeitada); no envio, um `retEvento` de outro `tpEvento` ou de outra sequência também deixa incerta; o 155 (só do cancelamento) é rejeição para a carta.
+- T7 e T8: entraram num commit só (serviço, consulta, recuperação na abertura do cofre e os testes CA1 a CA3, CA5 a CA12 e CA15), porque o serviço e os testes da consulta compartilham o mesmo arquivo de teste e os helpers do cancelamento.

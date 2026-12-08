@@ -102,6 +102,14 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
             "cancelamentos em envio quando o app fechou ficaram pendentes de confirmação"
         );
     }
+    // E para a carta de correção (spec 0006, R10).
+    let cartas = banco.marcar_cartas_correcao_interrompidas().await.map_err(texto)?;
+    if cartas > 0 {
+        tracing::warn!(
+            cartas,
+            "cartas de correção em envio quando o app fechou ficaram pendentes de confirmação"
+        );
+    }
     let anterior = estado.trocar_sessao(Some(Sessao {
         banco,
         cofre: Arc::new(cofre),
@@ -116,13 +124,14 @@ async fn iniciar(estado: &Estado, banco: Banco, cofre: nfe_db::Cofre) -> R<()> {
 /// Descarta a chave da memória e fecha o banco; os comandos de dados voltam a responder
 /// "cofre bloqueado" até a senha ser informada de novo.
 ///
-/// Com uma operação na SEFAZ em andamento (status, emissão ou consulta da nota), recusa: fechar o
+/// Com uma operação na SEFAZ em andamento (status, emissão, cancelamento, carta de correção ou
+/// consulta da nota), recusa: fechar o
 /// banco agora faria a operação perder o resultado e a auditoria (spec 0003, R13). Falha ao auditar
 /// o bloqueio não impede o bloqueio (fica no log).
 pub async fn bloquear(estado: &Estado) -> R<()> {
     if estado.operacao_em_andamento() {
         return Err(
-            "aguarde a consulta de status, a emissão, o cancelamento ou a consulta da nota na SEFAZ terminar para bloquear".into(),
+            "aguarde a consulta de status, a emissão, o cancelamento, a carta de correção ou a consulta da nota na SEFAZ terminar para bloquear".into(),
         );
     }
     if let Some(sessao) = estado.trocar_sessao(None) {

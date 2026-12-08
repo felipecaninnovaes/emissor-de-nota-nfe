@@ -3,6 +3,7 @@
 
 pub mod cadastros;
 pub mod cancelamento;
+pub mod carta_correcao;
 pub mod certificados;
 pub mod cofre;
 pub mod consultas;
