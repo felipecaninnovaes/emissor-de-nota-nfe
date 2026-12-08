@@ -2,7 +2,7 @@
 
 Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
-- [ ] **T1** — XSD da CC-e no repositório e no `nfe-xml`
+- [x] **T1** — XSD da CC-e no repositório e no `nfe-xml`
   - Requisitos: R3
   - Arquivos: `xsd/evento-cce-v1.00/`, `xsd/README.md`, `crates/nfe-xml/src/xsd.rs`
   - Teste: `xsd::tests` confere que os caminhos novos existem

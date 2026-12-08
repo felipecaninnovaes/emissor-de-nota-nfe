@@ -21,6 +21,8 @@ pub enum Esquema {
     ProcNFe,
     ProcEventoCancelamento,
     ProcInutNFe,
+    EnvEventoCartaCorrecao,
+    ProcEventoCartaCorrecao,
 }
 
 impl Esquema {
@@ -37,6 +39,8 @@ impl Esquema {
             Esquema::ProcNFe => "nfe-v4.00/procNFe_v4.00.xsd",
             Esquema::ProcEventoCancelamento => "evento-cancelamento-v1.00/procEventoCancNFe_v1.00.xsd",
             Esquema::ProcInutNFe => "nfe-v4.00/procInutNFe_v4.00.xsd",
+            Esquema::EnvEventoCartaCorrecao => "evento-cce-v1.00/envCCe_v1.00.xsd",
+            Esquema::ProcEventoCartaCorrecao => "evento-cce-v1.00/procCCeNFe_v1.00.xsd",
         }
     }
 }
@@ -148,6 +152,8 @@ mod tests {
             Esquema::ProcNFe,
             Esquema::ProcEventoCancelamento,
             Esquema::ProcInutNFe,
+            Esquema::EnvEventoCartaCorrecao,
+            Esquema::ProcEventoCartaCorrecao,
         ] {
             assert!(
                 pasta_xsd_do_repositorio().join(e.caminho()).is_file(),
