@@ -1,14 +1,14 @@
-//! CA7 (R6) e R7: NF-e, evento de cancelamento e inutilização assinados conferem (pelo nosso
+//! CA7 (R6) e R7: NF-e, eventos de cancelamento e de carta de correção (spec 0006) e inutilização assinados conferem (pelo nosso
 //! verificador e pelo `xmlsec1`), e cada pedido enviado passa no XSD oficial (`xmllint`).
 
 use chrono::DateTime;
 use nfe_cert::CertificadoA1;
-use nfe_core::{ChaveAcesso, Cnpj, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf};
+use nfe_core::{ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf};
 use nfe_xml::nfe::dados_de_exemplo;
 use nfe_xml::{
-    DocumentoAssinado, Esquema, PedidoCancelamento, PedidoInutilizacao, ValidadorXsd, Xmllint,
-    gerar_evento_cancelamento, gerar_inutilizacao, gerar_nfe, lote_evento, lote_nfe, pedido_consulta_protocolo,
-    pedido_consulta_recibo, pedido_status, verificar,
+    DocumentoAssinado, Esquema, PedidoCancelamento, PedidoCartaCorrecao, PedidoInutilizacao, ValidadorXsd, Xmllint,
+    gerar_evento_cancelamento, gerar_evento_carta_correcao, gerar_inutilizacao, gerar_nfe, lote_evento, lote_nfe,
+    pedido_consulta_protocolo, pedido_consulta_recibo, pedido_status, verificar,
 };
 
 const PFX: &[u8] = include_bytes!("../../nfe-cert/tests/fixtures/teste-ecnpj-aes.pfx");
@@ -35,6 +35,17 @@ fn cancelamento(chave: ChaveAcesso) -> DocumentoAssinado {
     gerar_evento_cancelamento(&p, &certificado()).unwrap()
 }
 
+fn carta_correcao(chave: ChaveAcesso) -> DocumentoAssinado {
+    let p = PedidoCartaCorrecao {
+        chave,
+        cnpj: Cnpj::parse("11222333000181").unwrap(),
+        correcao: Correcao::new("Endereço de entrega: Rua A & B < 10, São Paulo").unwrap(),
+        data: DateTime::parse_from_rfc3339("2026-12-01T10:05:00-03:00").unwrap(),
+        sequencia: 2,
+    };
+    gerar_evento_carta_correcao(&p, &certificado()).unwrap()
+}
+
 fn inutilizacao() -> DocumentoAssinado {
     let n = |v| NumeroNf::new(v).unwrap();
     let p = PedidoInutilizacao {
@@ -51,27 +62,31 @@ fn inutilizacao() -> DocumentoAssinado {
 #[test]
 fn tres_assinaturas_conferem() {
     let (chave, nfe) = nfe_assinada();
-    let evento = cancelamento(chave);
+    let evento = cancelamento(chave.clone());
+    let carta = carta_correcao(chave);
     let inut = inutilizacao();
-    for xml in [&nfe, &evento.xml, &inut.xml] {
+    for xml in [&nfe, &evento.xml, &carta.xml, &inut.xml] {
         assert_eq!(verificar(xml).unwrap().len(), 1);
     }
     // Dentro do lote a assinatura continua valendo (mesmo namespace herdado).
     verificar(&lote_nfe(&nfe, 1)).unwrap();
     verificar(&lote_evento(&evento.xml, 1)).unwrap();
+    verificar(&lote_evento(&carta.xml, 1)).unwrap();
 }
 
 #[test]
 #[ignore = "requer xmlsec1 no PATH"]
 fn tres_assinaturas_conferem_xmlsec1() {
     let (chave, nfe) = nfe_assinada();
-    let evento = cancelamento(chave);
+    let evento = cancelamento(chave.clone());
+    let carta = carta_correcao(chave);
     let inut = inutilizacao();
     let dir = std::env::temp_dir().join("nfe-xml-xmlsec1-pedidos");
     std::fs::create_dir_all(&dir).unwrap();
     for (nome, xml, grupo) in [
         ("nfe.xml", nfe.as_str(), "infNFe"),
         ("evento.xml", evento.xml.as_str(), "infEvento"),
+        ("carta.xml", carta.xml.as_str(), "infEvento"),
         ("inut.xml", inut.xml.as_str(), "infInut"),
     ] {
         let arquivo = dir.join(nome);
@@ -103,6 +118,10 @@ fn pedidos_validam_no_xsd_oficial() {
         (pedido_consulta_recibo("351000000000001").unwrap(), Esquema::ConsReciNFe),
         (inutilizacao().xml, Esquema::InutNFe),
         (lote_evento(&evento.xml, 1), Esquema::EnvEventoCancelamento),
+        (
+            lote_evento(&carta_correcao(chave.clone()).xml, 1),
+            Esquema::EnvEventoCartaCorrecao,
+        ),
     ];
     for (xml, esquema) in casos {
         v.validar(&xml, esquema).unwrap_or_else(|e| panic!("{esquema:?}: {e}"));

@@ -1,9 +1,10 @@
 //! Pedidos aos web services (spec 0001, R6 e R8): lote de autorização (`enviNFe`), status do
-//! serviço, consulta de protocolo e de recibo, evento de cancelamento (110111) e inutilização.
+//! serviço, consulta de protocolo e de recibo, eventos de cancelamento (110111) e de carta de
+//! correção (110110, spec 0006) e inutilização.
 //! Evento e inutilização saem assinados; a NF-e entra no lote já assinada.
 
 use chrono::{DateTime, FixedOffset};
-use nfe_core::{ChaveAcesso, Cnpj, FaixaInutilizacao, Justificativa, MODELO_NFE, Serie, Uf};
+use nfe_core::{ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, MODELO_NFE, Serie, Uf};
 
 use crate::assinatura::{Assinante, ErroAssinatura, assinar};
 use crate::escrita::Xml;
@@ -14,6 +15,16 @@ pub const VERSAO_EVENTO: &str = "1.00";
 
 /// `tpEvento` do cancelamento.
 pub const TP_EVENTO_CANCELAMENTO: &str = "110111";
+
+/// `tpEvento` da carta de correção.
+pub const TP_EVENTO_CARTA_CORRECAO: &str = "110110";
+
+/// `descEvento` da carta de correção, na variante sem acento que o XSD aceita (`e110110_v1.00.xsd`).
+pub const DESC_EVENTO_CARTA_CORRECAO: &str = "Carta de Correcao";
+
+/// `xCondUso` da carta de correção: texto fixo do leiaute, na variante sem acento
+/// (`e110110_v1.00.xsd`), coerente com o [`DESC_EVENTO_CARTA_CORRECAO`].
+pub const X_COND_USO: &str = "A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N, de 15 de dezembro de 1970 e pode ser utilizada para regularizacao de erro ocorrido na emissao de documento fiscal, desde que o erro nao esteja relacionado com: I - as variaveis que determinam o valor do imposto tais como: base de calculo, aliquota, diferenca de preco, quantidade, valor da operacao ou da prestacao; II - a correcao de dados cadastrais que implique mudanca do remetente ou do destinatario; III - a data de emissao ou de saida.";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PedidoInvalido {
@@ -100,41 +111,102 @@ pub struct DocumentoAssinado {
     pub xml: String,
 }
 
-/// Monta e assina o `evento` de cancelamento (sem o lote).
-pub fn gerar_evento_cancelamento(
-    p: &PedidoCancelamento,
+/// Campos comuns do `infEvento` de qualquer evento do emitente.
+struct CabecalhoEvento<'a> {
+    chave: &'a ChaveAcesso,
+    cnpj: &'a Cnpj,
+    data: &'a DateTime<FixedOffset>,
+    tp_evento: &'static str,
+    sequencia: u8,
+}
+
+/// Monta e assina um `evento`: o cabeçalho do `infEvento` é comum, e `det` escreve o conteúdo do
+/// `detEvento` próprio de cada tipo.
+fn gerar_evento(
+    c: CabecalhoEvento<'_>,
+    tamanho: usize,
+    det: impl FnOnce(&mut Xml),
     assinante: &impl Assinante,
 ) -> Result<DocumentoAssinado, ErroPedido> {
-    so_digitos("nProt", &p.protocolo, 15, "15 dígitos")?;
-    if !(1..=20).contains(&p.sequencia) {
+    if !(1..=20).contains(&c.sequencia) {
         return Err(PedidoInvalido::Formato {
             campo: "nSeqEvento",
             esperado: "1 a 20",
         }
         .into());
     }
-    let id = format!("ID{TP_EVENTO_CANCELAMENTO}{}{:02}", p.chave, p.sequencia);
-    let mut x = Xml::com_declaracao(1024);
+    let id = format!("ID{}{}{:02}", c.tp_evento, c.chave, c.sequencia);
+    let mut x = Xml::com_declaracao(tamanho);
     x.abrir_com("evento", &[("xmlns", NS_NFE), ("versao", VERSAO_EVENTO)]);
     x.abrir_com("infEvento", &[("Id", &id)]);
     // Órgão autor do evento: a UF da chave.
-    x.campo("cOrgao", &p.chave.as_str()[..2]);
+    x.campo("cOrgao", &c.chave.as_str()[..2]);
     x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
-    x.campo("CNPJ", p.cnpj.as_str());
-    x.campo("chNFe", p.chave.as_str());
-    x.campo("dhEvento", data_hora(&p.data));
-    x.campo("tpEvento", TP_EVENTO_CANCELAMENTO);
-    x.campo("nSeqEvento", p.sequencia.to_string());
+    x.campo("CNPJ", c.cnpj.as_str());
+    x.campo("chNFe", c.chave.as_str());
+    x.campo("dhEvento", data_hora(c.data));
+    x.campo("tpEvento", c.tp_evento);
+    x.campo("nSeqEvento", c.sequencia.to_string());
     x.campo("verEvento", VERSAO_EVENTO);
     x.abrir_com("detEvento", &[("versao", VERSAO_EVENTO)]);
-    x.campo("descEvento", "Cancelamento");
-    x.campo("nProt", &p.protocolo);
-    x.campo("xJust", p.justificativa.as_str());
+    det(&mut x);
     x.fechar("detEvento");
     x.fechar("infEvento");
     x.fechar("evento");
     let xml = assinar(&x.0, &id, assinante)?;
     Ok(DocumentoAssinado { id, xml })
+}
+
+/// Monta e assina o `evento` de cancelamento (sem o lote).
+pub fn gerar_evento_cancelamento(
+    p: &PedidoCancelamento,
+    assinante: &impl Assinante,
+) -> Result<DocumentoAssinado, ErroPedido> {
+    so_digitos("nProt", &p.protocolo, 15, "15 dígitos")?;
+    let cabecalho = CabecalhoEvento {
+        chave: &p.chave,
+        cnpj: &p.cnpj,
+        data: &p.data,
+        tp_evento: TP_EVENTO_CANCELAMENTO,
+        sequencia: p.sequencia,
+    };
+    let det = |x: &mut Xml| {
+        x.campo("descEvento", "Cancelamento");
+        x.campo("nProt", &p.protocolo);
+        x.campo("xJust", p.justificativa.as_str());
+    };
+    gerar_evento(cabecalho, 1024, det, assinante)
+}
+
+/// Dados do pedido de carta de correção (spec 0006).
+#[derive(Debug, Clone)]
+pub struct PedidoCartaCorrecao {
+    pub chave: ChaveAcesso,
+    pub cnpj: Cnpj,
+    pub correcao: Correcao,
+    pub data: DateTime<FixedOffset>,
+    /// `nSeqEvento`: 1 a 20, uma a mais que as cartas já registradas.
+    pub sequencia: u8,
+}
+
+/// Monta e assina o `evento` de carta de correção (sem o lote), com o `xCondUso` fixo do leiaute.
+pub fn gerar_evento_carta_correcao(
+    p: &PedidoCartaCorrecao,
+    assinante: &impl Assinante,
+) -> Result<DocumentoAssinado, ErroPedido> {
+    let cabecalho = CabecalhoEvento {
+        chave: &p.chave,
+        cnpj: &p.cnpj,
+        data: &p.data,
+        tp_evento: TP_EVENTO_CARTA_CORRECAO,
+        sequencia: p.sequencia,
+    };
+    let det = |x: &mut Xml| {
+        x.campo("descEvento", DESC_EVENTO_CARTA_CORRECAO);
+        x.campo("xCorrecao", p.correcao.as_str());
+        x.campo("xCondUso", X_COND_USO);
+    };
+    gerar_evento(cabecalho, 2048 + p.correcao.as_str().len(), det, assinante)
 }
 
 /// `envEvento` com um evento já assinado por este crate.
@@ -241,17 +313,77 @@ mod tests {
         assert_eq!(lote.matches("<?xml").count(), 1);
     }
 
+    struct SemAssinar;
+    impl Assinante for SemAssinar {
+        fn certificado_der(&self) -> &[u8] {
+            &[]
+        }
+        fn assinar_rsa_sha1(&self, _: &[u8]) -> Result<Vec<u8>, ErroAssinatura> {
+            Ok(vec![0])
+        }
+    }
+
+    fn data() -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339("2026-12-08T10:00:00-03:00").unwrap()
+    }
+
+    /// Caracterização: o evento de cancelamento não muda com a carta de correção (spec 0006).
+    #[test]
+    fn evento_de_cancelamento_nao_muda() {
+        let p = PedidoCancelamento {
+            chave: chave(),
+            cnpj: Cnpj::parse("11222333000181").unwrap(),
+            protocolo: "135260000000001".into(),
+            justificativa: Justificativa::new("Nota emitida com erro de digitação").unwrap(),
+            data: data(),
+            sequencia: 1,
+        };
+        let doc = gerar_evento_cancelamento(&p, &SemAssinar).unwrap();
+        assert_eq!(doc.id, "ID1101113526121122233300018155001000000123112345678001");
+        let sem_assinatura = &doc.xml[..doc.xml.find("<Signature").unwrap()];
+        assert_eq!(
+            sem_assinatura,
+            r#"<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><infEvento Id="ID1101113526121122233300018155001000000123112345678001"><cOrgao>35</cOrgao><tpAmb>2</tpAmb><CNPJ>11222333000181</CNPJ><chNFe>35261211222333000181550010000001231123456780</chNFe><dhEvento>2026-12-08T10:00:00-03:00</dhEvento><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Cancelamento</descEvento><nProt>135260000000001</nProt><xJust>Nota emitida com erro de digitação</xJust></detEvento></infEvento>"#
+        );
+        assert!(doc.xml.ends_with("</Signature></evento>"));
+    }
+
+    fn carta(texto: &str, sequencia: u8) -> PedidoCartaCorrecao {
+        PedidoCartaCorrecao {
+            chave: chave(),
+            cnpj: Cnpj::parse("11222333000181").unwrap(),
+            correcao: Correcao::new(texto).unwrap(),
+            data: data(),
+            sequencia,
+        }
+    }
+
+    #[test]
+    fn evento_de_carta_correcao() {
+        let doc = gerar_evento_carta_correcao(&carta("Endereço de entrega: Rua A & B < 10", 2), &SemAssinar).unwrap();
+        assert_eq!(doc.id, "ID1101103526121122233300018155001000000123112345678002");
+        let sem_assinatura = &doc.xml[..doc.xml.find("<Signature").unwrap()];
+        assert_eq!(
+            sem_assinatura,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><infEvento Id="ID1101103526121122233300018155001000000123112345678002"><cOrgao>35</cOrgao><tpAmb>2</tpAmb><CNPJ>11222333000181</CNPJ><chNFe>35261211222333000181550010000001231123456780</chNFe><dhEvento>2026-12-08T10:00:00-03:00</dhEvento><tpEvento>110110</tpEvento><nSeqEvento>2</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Carta de Correcao</descEvento><xCorrecao>Endereço de entrega: Rua A &amp; B &lt; 10</xCorrecao><xCondUso>{X_COND_USO}</xCondUso></detEvento></infEvento>"#
+            )
+        );
+    }
+
+    #[test]
+    fn carta_correcao_aceita_sequencia_de_1_a_20() {
+        let texto = "Dados adicionais corrigidos";
+        assert!(gerar_evento_carta_correcao(&carta(texto, 1), &SemAssinar).is_ok());
+        assert!(gerar_evento_carta_correcao(&carta(texto, 20), &SemAssinar).is_ok());
+        for fora in [0, 21] {
+            let erro = gerar_evento_carta_correcao(&carta(texto, fora), &SemAssinar).unwrap_err();
+            assert!(erro.to_string().contains("nSeqEvento"), "{erro}");
+        }
+    }
+
     #[test]
     fn id_da_inutilizacao_tem_id_mais_41_digitos() {
-        struct SemAssinar;
-        impl Assinante for SemAssinar {
-            fn certificado_der(&self) -> &[u8] {
-                &[]
-            }
-            fn assinar_rsa_sha1(&self, _: &[u8]) -> Result<Vec<u8>, ErroAssinatura> {
-                Ok(vec![0])
-            }
-        }
         let n = |v| NumeroNf::new(v).unwrap();
         let p = PedidoInutilizacao {
             uf: Uf::Sp,

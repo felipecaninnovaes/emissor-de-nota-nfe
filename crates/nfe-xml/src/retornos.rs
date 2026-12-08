@@ -337,24 +337,59 @@ pub mod exemplos {
     /// `retConsSitNFe` com o `protNFe` autorizado e um `procEventoNFe` (a declaração XML, se houver,
     /// é tirada).
     pub fn ret_cons_sit_com_evento(chave: &str, c_stat: &str, proc_evento: &str) -> String {
+        ret_cons_sit_com_eventos(chave, c_stat, &[proc_evento])
+    }
+
+    /// `retConsSitNFe` com o `protNFe` autorizado e os `procEventoNFe` dados, na ordem (a
+    /// declaração XML de cada um, se houver, é tirada).
+    pub fn ret_cons_sit_com_eventos(chave: &str, c_stat: &str, procs: &[&str]) -> String {
         let prot = prot_nfe(chave, "100", "Autorizado o uso da NF-e", Some("135260000000001"));
-        let proc = match proc_evento.strip_prefix("<?xml") {
-            Some(resto) => &resto[resto.find("?>").map_or(0, |i| i + 2)..],
-            None => proc_evento,
+        let mut corpo = prot;
+        for proc_evento in procs {
+            let proc = match proc_evento.strip_prefix("<?xml") {
+                Some(resto) => &resto[resto.find("?>").map_or(0, |i| i + 2)..],
+                None => proc_evento,
+            };
+            corpo.push_str(proc);
+        }
+        let x_motivo = if c_stat == "100" {
+            "Autorizado o uso da NF-e"
+        } else {
+            "Cancelamento de NF-e homologado"
         };
-        ret_cons_sit(
-            chave,
-            c_stat,
-            "Cancelamento de NF-e homologado",
-            &format!("{prot}{proc}"),
-        )
+        ret_cons_sit(chave, c_stat, x_motivo, &corpo)
     }
 
     pub fn ret_evento(chave: &str, c_stat: &str, x_motivo: &str, n_prot: Option<&str>) -> String {
+        ret_evento_de(chave, "110111", 1, c_stat, x_motivo, n_prot)
+    }
+
+    /// `retEnvEvento` de um evento qualquer (`tpEvento` e `nSeqEvento` dados).
+    pub fn ret_evento_de(
+        chave: &str,
+        tp_evento: &str,
+        n_seq: u8,
+        c_stat: &str,
+        x_motivo: &str,
+        n_prot: Option<&str>,
+    ) -> String {
         let prot = n_prot.map(|p| format!("<nProt>{p}</nProt>")).unwrap_or_default();
+        let x_evento = if tp_evento == "110110" {
+            "Carta de Correcao registrada"
+        } else {
+            "Cancelamento registrado"
+        };
         com(
-            r#"<retEnvEvento {NS} versao="1.00"><idLote>1</idLote><tpAmb>2</tpAmb><verAplic>SP_EVENTOS_PL_100</verAplic><cOrgao>35</cOrgao><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo><retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SP_EVENTOS_PL_100</verAplic><cOrgao>35</cOrgao><cStat>{C}</cStat><xMotivo>{M}</xMotivo><chNFe>{K}</chNFe><tpEvento>110111</tpEvento><xEvento>Cancelamento registrado</xEvento><nSeqEvento>1</nSeqEvento><dhRegEvento>2026-12-01T10:05:01-03:00</dhRegEvento>{P}</infEvento></retEvento></retEnvEvento>"#,
-            &[("{C}", c_stat), ("{M}", x_motivo), ("{K}", chave), ("{P}", &prot)],
+            r#"<retEnvEvento {NS} versao="1.00"><idLote>1</idLote><tpAmb>2</tpAmb><verAplic>SP_EVENTOS_PL_100</verAplic><cOrgao>35</cOrgao><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo><retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SP_EVENTOS_PL_100</verAplic><cOrgao>35</cOrgao><cStat>{C}</cStat><xMotivo>{M}</xMotivo><chNFe>{K}</chNFe><tpEvento>{T}</tpEvento><xEvento>{X}</xEvento><nSeqEvento>{S}</nSeqEvento><dhRegEvento>2026-12-01T10:05:01-03:00</dhRegEvento>{P}</infEvento></retEvento></retEnvEvento>"#,
+            &[
+                ("{C}", c_stat),
+                ("{M}", x_motivo),
+                ("{K}", chave),
+                ("{T}", tp_evento),
+                ("{X}", x_evento),
+                ("{S}", &n_seq.to_string()),
+                ("{P}", &prot),
+            ],
         )
     }
 

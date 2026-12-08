@@ -19,8 +19,10 @@ pub use nfe::{
     NfeInvalida, ResponsavelTecnico, Valores, ValoresItem, calcular_valores, gerar_nfe,
 };
 pub use pedidos::{
-    DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoInutilizacao, PedidoInvalido, gerar_evento_cancelamento,
-    gerar_inutilizacao, lote_evento, lote_nfe, pedido_consulta_protocolo, pedido_consulta_recibo, pedido_status,
+    DESC_EVENTO_CARTA_CORRECAO, DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoCartaCorrecao,
+    PedidoInutilizacao, PedidoInvalido, TP_EVENTO_CANCELAMENTO, TP_EVENTO_CARTA_CORRECAO, X_COND_USO,
+    gerar_evento_cancelamento, gerar_evento_carta_correcao, gerar_inutilizacao, lote_evento, lote_nfe,
+    pedido_consulta_protocolo, pedido_consulta_recibo, pedido_status,
 };
 pub use proc::{ErroProc, montar_nfe_proc, montar_proc_evento, montar_proc_inutilizacao};
 pub use retornos::{

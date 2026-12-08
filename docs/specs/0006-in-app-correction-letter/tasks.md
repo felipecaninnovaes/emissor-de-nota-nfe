@@ -14,7 +14,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `tipos::tests::correcao_*`: 14, 15, 1000 e 1001 caracteres, quebra de linha, `&` e `<` (CA2)
   - Verificar: `just test -p nfe-core`
 
-- [ ] **T3** — evento 110110 no `nfe-xml`
+- [x] **T3** — evento 110110 no `nfe-xml`
   - Requisitos: R3
   - Arquivos: `crates/nfe-xml/src/{pedidos,retornos,lib}.rs`
   - Teste:
