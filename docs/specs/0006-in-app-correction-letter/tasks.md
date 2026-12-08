@@ -34,7 +34,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `xsd::tests` estendido
   - Verificar: `just test -p emissor-nfe xsd`
 
-- [ ] **T6** — desfecho puro da CC-e
+- [x] **T6** — desfecho puro da CC-e
   - Requisitos: R5, R6
   - Arquivos: `crates/app/src/emissao/{carta_correcao,mod}.rs`
   - Teste: `emissao::carta_correcao::tests`, com as duas tabelas do plano
@@ -84,3 +84,5 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T4: os tipos de situação, XML e desfecho da carta são os do cancelamento, reexportados com nomes próprios (`SituacaoCartaCorrecao` e afins), em vez de cópias.
+- T6: na consulta, o evento casado sem `cStat` de registro deixa a carta incerta (não rejeitada); no envio, um `retEvento` de outro `tpEvento` ou de outra sequência também deixa incerta; o 155 (só do cancelamento) é rejeição para a carta.
