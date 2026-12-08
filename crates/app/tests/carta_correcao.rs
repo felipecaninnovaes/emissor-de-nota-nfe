@@ -1,5 +1,5 @@
 //! Carta de correção no app com SEFAZ simulada, sem janela (spec 0006, R1 a R7 e R10; CA1 a CA12
-//! e CA15).
+//! e CA15; CA4 e CA7 com o `xmllint` e o `xmlsec1`).
 
 mod comum;
 
@@ -12,7 +12,7 @@ use nfe_db::cartas_correcao::{CartaCorrecao, DesfechoCartaCorrecao, SituacaoCart
 use nfe_db::notas::{Nota, Situacao};
 use nfe_sefaz::{ErroSefaz, Servico};
 use nfe_xml::retornos::exemplos::*;
-use nfe_xml::{X_COND_USO, Xmllint};
+use nfe_xml::{Esquema, ValidadorXsd, X_COND_USO, Xmllint};
 
 const CORRECAO: &str = "Endereco de entrega: Rua das Flores & <Cia>, 10";
 const JUSTIFICATIVA: &str = "Nota emitida com o destinatario errado";
@@ -635,4 +635,68 @@ async fn ca15_enviando_vira_incerta_na_abertura() {
     let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
     assert_eq!(d.cartas_correcao[0].situacao, SituacaoCartaCorrecao::Incerto);
     assert!(d.pode_consultar_carta_correcao && !d.pode_cancelar);
+}
+
+/// Envia duas cartas com o validador de verdade (XSD embutido e `xmllint` do PATH) e uma SEFAZ que
+/// responde 135; devolve os lotes enviados e os `procEventoNFe` guardados.
+async fn corrigir_com_xmllint(nome: &str) -> (Cenario, Vec<String>, Vec<String>) {
+    let c = cenario(nome).await;
+    let nota = autorizada(&c).await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    let (mut lotes, mut procs) = (Vec::new(), Vec::new());
+    for (seq, texto) in [
+        (1, CORRECAO),
+        (2, "Correção com acentuação: endereço, nº 10 & <bloco B>"),
+    ] {
+        let sefaz = SefazSimulada::com(vec![ret_carta(seq, "135", "Evento registrado e vinculado a NF-e")]);
+        let r = carta_correcao::enviar(&c.estado, c.empresa, nota.id, texto, &validador, |_| Ok(&sefaz))
+            .await
+            .unwrap();
+        assert_eq!(r.situacao, SituacaoCartaCorrecao::Registrado);
+        lotes.push(sefaz.pedidos.borrow()[0].1.clone());
+        procs.push(
+            c.estado
+                .sessao()
+                .unwrap()
+                .banco
+                .xml_da_carta_correcao(r.id, TipoXmlCartaCorrecao::ProcEvento)
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    (c, lotes, procs)
+}
+
+/// CA4 e CA7: os lotes enviados passam no XSD do `envEvento` da CC-e, e os `procEventoNFe`
+/// guardados, no do `procEventoNFe` da CC-e.
+#[tokio::test]
+#[ignore = "precisa do xmllint no PATH (just test-xml)"]
+async fn ca4_ca7_lote_e_proc_validam_no_xsd() {
+    let (c, lotes, procs) = corrigir_com_xmllint("cce-ca4-xsd").await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    for lote in &lotes {
+        validador.validar(lote, Esquema::EnvEventoCartaCorrecao).unwrap();
+    }
+    for proc in &procs {
+        validador.validar(proc, Esquema::ProcEventoCartaCorrecao).unwrap();
+    }
+}
+
+/// CA4: a assinatura do evento enviado confere com o `xmlsec1`.
+#[tokio::test]
+#[ignore = "precisa do xmllint e do xmlsec1 no PATH (just test-xml)"]
+async fn ca4_assinatura_confere_xmlsec1() {
+    let (c, lotes, _) = corrigir_com_xmllint("cce-ca4-xmlsec1").await;
+    for (i, lote) in lotes.iter().enumerate() {
+        let arquivo = c.estado.dados.join(format!("lote-cce-{i}.xml"));
+        std::fs::write(&arquivo, lote).unwrap();
+        let saida = std::process::Command::new("xmlsec1")
+            .args(["--verify", "--insecure", "--id-attr:Id"])
+            .arg("http://www.portalfiscal.inf.br/nfe:infEvento")
+            .arg(&arquivo)
+            .output()
+            .expect("xmlsec1 no PATH");
+        assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
+    }
 }

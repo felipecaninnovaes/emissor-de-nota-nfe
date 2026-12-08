@@ -70,7 +70,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA16
   - Verificar: `just test -p emissor-nfe --test fluxo_carta_correcao`
 
-- [ ] **T12** — XSD e assinatura reais
+- [x] **T12** — XSD e assinatura reais
   - Requisitos: R3
   - Arquivos: `crates/app/tests/carta_correcao.rs` (`#[ignore]`)
   - Teste: CA4 e o proc do CA7
@@ -88,3 +88,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T6: na consulta, o evento casado sem `cStat` de registro deixa a carta incerta (não rejeitada); no envio, um `retEvento` de outro `tpEvento` ou de outra sequência também deixa incerta; o 155 (só do cancelamento) é rejeição para a carta.
 - T7 e T8: entraram num commit só (serviço, consulta, recuperação na abertura do cofre e os testes CA1 a CA3, CA5 a CA12 e CA15), porque o serviço e os testes da consulta compartilham o mesmo arquivo de teste e os helpers do cancelamento.
 - T10: a interface não foi aberta nesta sessão (o app pede cofre e certificado); fica para o roteiro manual. O contador do diálogo também avisa quebra de linha e caractere fora do leiaute (como aspas curvas), que o Rust recusa de qualquer forma.
+- T12: o `xmlsec1` não está instalado nesta máquina; `ca4_assinatura_confere_xmlsec1` só roda no job `xml` do CI, como na 0005. Os testes de XSD rodaram localmente com o `xmllint` (lotes e procs da CC-e, inclusive com acentos, `&` e `<`), junto com o lote da CC-e no `nfe-xml/tests/assinaturas.rs`.
