@@ -26,6 +26,9 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Cancelamento de NF-e no app (evento 110111, homologação SP): "Cancelar nota" na nota autorizada, com justificativa de 15 a 255 caracteres e aviso quando a autorização tem mais de 24 horas; o evento assinado fica no banco cifrado antes do envio.
 - Nota "Cancelada" na lista (com filtro de situação) e no detalhe, com o histórico dos pedidos de cancelamento; um pedido rejeitado pode ser refeito, e o que fica sem resposta é resolvido com "Consultar na SEFAZ" (o app nunca reenvia sozinho e a emissão de outras notas continua liberada).
 - Exportação da nota cancelada: `procNFe`, `procEventoNFe` e o DANFE com a marca "CANCELADA" em todas as folhas.
+- Carta de correção (CC-e, evento 110110, homologação SP) no app: "Carta de correção" na nota autorizada, até 20 por nota, com as condições de uso, correção de 15 a 1.000 caracteres e o texto da última carta já no campo (a nova substitui as anteriores); o evento assinado fica no banco cifrado antes do envio.
+- Histórico de eventos da nota com cancelamentos e cartas de correção, selo "CC-e" na lista, e "Consultar na SEFAZ" para a carta que ficou sem resposta (enquanto isso a nota não aceita outra carta nem o cancelamento; o app nunca reenvia sozinho).
+- Exportação da nota autorizada ou cancelada com o `procEventoNFe` de cada carta de correção registrada (`<chave>-110110-NN-procEventoNFe.xml`).
 
 ### Changed
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.

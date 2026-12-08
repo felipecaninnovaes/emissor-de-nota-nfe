@@ -88,10 +88,11 @@ Os testes de serviço usam uma `Sefaz` falsa; só o CA17 fala com a SEFAZ de ver
 - **Testes:** serviço testado sem janela com `Sefaz` falsa; XSD e assinatura com `xmllint`/`xmlsec1` (`just test-xml`).
 
 ## Questões em aberto
-- [ ] **Esquema no banco:** generalizar a tabela `cancelamento` numa tabela de eventos (com `tpEvento`) ou criar `carta_correcao` própria. A ADR 0010 deixou isso para quando o segundo evento chegasse. Decidir no `/plan`; se generalizar, `/adr`.
-- [ ] **XSD da CC-e:** obter o pacote oficial no Portal da NF-e (o usuário baixa) e confirmar o padrão de `xCorrecao`, o texto exato do `xCondUso` e o `descEvento` sem acento. Decidir no `/plan`.
-- [ ] **Prazo da CC-e na SP:** se há prazo, e qual `cStat` a SEFAZ devolve fora dele. Não muda o app (ele não bloqueia), mas entra como observação no roteiro de homologação.
+- [x] **Esquema no banco:** tabela própria `carta_correcao`, no molde do cancelamento (decisão do usuário no [plano](plan.md); sem ADR nova).
+- [x] **XSD da CC-e:** pacote oficial `Evento_CCe_PL_v1.01` em `xsd/evento-cce-v1.00/` (baixado pelo agente, a pedido do usuário). `xCorrecao` de 15 a 1000 no padrão `TString`; `descEvento` e `xCondUso` aceitos com e sem acento, e o app usa a variante sem acento.
+- [x] **Prazo da CC-e na SP:** não muda o app; entra como observação no roteiro de homologação, a registrar na execução do CA17.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-08 | Questões em aberto fechadas (esquema, XSD e prazo); o XSD foi baixado pelo agente, não pelo usuário | Decisões do `/plan`; o usuário pediu que o agente buscasse o pacote |

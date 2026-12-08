@@ -1,6 +1,6 @@
-# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14; spec 0005 CA16)
+# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14; spec 0005 CA16; spec 0006 CA17)
 
-Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003); 23–27, de vários itens (spec 0004); 28–34, do cancelamento (spec 0005).
+Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003); 23–27, de vários itens (spec 0004); 28–34, do cancelamento (spec 0005); 35–45, da carta de correção (spec 0006).
 
 ## Antes de começar
 1. **Pasta de dados limpa:** o app guarda tudo em `%APPDATA%\br.emissor-nfe.app`. Para testar a primeira abertura, a pasta não pode ter `emissor-nfe.db` nem `emissor-nfe.cofre` (renomeie a pasta se ela existir).
@@ -51,12 +51,24 @@ just app
 | 32 | **Cancelar nota** de novo → justificativa → **Cancelar nota** (um clique) | O botão trava durante o envio; mensagem "Cancelamento registrado" e a nota "Cancelada" (cStat **135**), com o pedido no histórico, com o protocolo do evento; só sobra **Exportar** |
 | 33 | **Notas** → filtro **Canceladas** | Só a nota cancelada aparece, com o selo "Cancelada" |
 | 34 | Abra a nota → **Exportar XMLs e DANFE…** numa pasta vazia → abra o PDF | Na pasta: `<chave>-procNFe.xml`, `<chave>-110111-01-procEventoNFe.xml` e `<chave>-danfe.pdf`; o DANFE tem "CANCELADA" e "SEM VALOR FISCAL" em todas as folhas. Exportar de novo para a mesma pasta avisa e não sobrescreve |
+| 35 | Emita uma nota nova e abra-a | "Autorizada", com os botões **Carta de correção** e **Cancelar nota** |
+| 36 | **Carta de correção** | O diálogo mostra série, número, chave, destinatário e "CC-e nº 1 de 20"; o campo vem vazio, sem aviso de substituição; as condições de uso abrem em "Condições de uso"; o botão "Enviar carta de correção" fica desabilitado |
+| 37 | Digite 14 caracteres; depois complete até 15 ou mais; depois cole um texto com quebra de linha | O contador mostra a contagem; o botão só habilita de 15 a 1.000 caracteres, e a quebra de linha desabilita com aviso |
+| 38 | **Voltar** | Nada muda: a nota continua "Autorizada", sem eventos no histórico |
+| 39 | **Carta de correção** → correção (ex.: "Dados adicionais: pedido do cliente numero 123") → **Enviar carta de correção** (um clique) | O botão trava durante o envio; mensagem "Carta de correção nº 1 registrada" (cStat **135**); o histórico de eventos mostra "Carta de correção nº 1" com o protocolo; a nota continua "Autorizada" |
+| 40 | **Notas** | A nota tem o selo "Autorizada" e o selo "CC-e" |
+| 41 | Abra a nota → **Carta de correção** | "CC-e nº 2 de 20"; o campo traz a correção da carta 1 e o aviso de que a nova substitui as anteriores |
+| 42 | Acrescente uma segunda correção ao texto (ex.: "; endereco de entrega: Rua X, 10") → **Enviar carta de correção** | "Carta de correção nº 2 registrada" (cStat **135**); o histórico mostra as cartas 1 e 2 |
+| 43 | **Exportar XMLs e DANFE…** numa pasta vazia | Na pasta: `<chave>-procNFe.xml`, `<chave>-110110-01-procEventoNFe.xml`, `<chave>-110110-02-procEventoNFe.xml` e `<chave>-danfe.pdf` (o DANFE de sempre, sem marca de CC-e). Exportar de novo para a mesma pasta avisa e não sobrescreve |
+| 44 | **Cancelar nota** → justificativa → **Cancelar nota** | "Cancelada" (cStat **135**); o histórico mostra as duas cartas e o cancelamento, em ordem de data; **Carta de correção** some |
+| 45 | **Exportar XMLs e DANFE…** numa pasta vazia | Na pasta: `procNFe`, `-110111-01-procEventoNFe.xml`, as duas `-110110-NN-procEventoNFe.xml` e o DANFE com "CANCELADA" |
 
 Regras durante o roteiro:
 - Emita uma nota por vez e só repita depois de ver o resultado. Se a nota ficar em "Situação incerta" (falha de rede depois do envio, cStat 204 ou 539), não emita outra: abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho.
 - Rejeitada com 539 que vira "rejeitada sem reenvio": o número já tinha sido usado fora do app (passo 13 com um número baixo demais). A próxima emissão segue com o número seguinte.
 - Rejeitada com vários itens (ex.: 5xx de totais): anote o `cStat` e o `xMotivo`; **Corrigir e reenviar** abre as mesmas linhas, que podem ser editadas, removidas ou acrescidas.
 - Rejeitada (cStat 2xx ou 6xx): anote o `cStat` e o `xMotivo` do detalhe da nota; **Corrigir e reenviar** usa a mesma série e o mesmo número.
+- Carta de correção rejeitada: anote o `cStat` e o `xMotivo` do histórico (e, se for por prazo, o prazo que a SEFAZ-SP aplica: a spec 0006 deixou isso para este roteiro); a nota aceita outra carta com o mesmo número de sequência. Carta "pendente de confirmação": não envie outra nem cancele; use **Consultar na SEFAZ** na nota.
 - Cancelamento rejeitado (ex.: 501, prazo): anote o `cStat` e o `xMotivo` do histórico; a nota continua "Autorizada" e pode ser cancelada de novo com outra justificativa. Cancelamento "pendente de confirmação": não peça outro; use **Consultar na SEFAZ** na nota.
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora, e o app mostra essa orientação.
 - Erro de TLS no passo 7 (certificado do servidor não confiável): anote a mensagem e a AC que emitiu o certificado do servidor. O app já soma ao Windows as ACs raiz ICP-Brasil v5, v10 e v11 ([ADR 0008](adr/0008-embedded-icp-brasil-roots.md)); se faltar uma intermediária, ela entra em `crates/app/raizes/` por PR.

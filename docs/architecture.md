@@ -13,16 +13,18 @@ Fase 1, terceira fatia ([spec 0004](specs/0004-multiple-items-per-note/spec.md))
 
 Fase 1, quarta fatia ([spec 0005](specs/0005-in-app-cancellation/spec.md)): o app cancela a nota autorizada (evento 110111). Os pedidos ficam na tabela `cancelamento` (migração 0008, só aditiva), e a situação "cancelada" é derivada do pedido `registrado`: `nota.situacao` continua `autorizada` no banco ([ADR 0010](adr/0010-cancellation-table-and-derived-status.md)). A CLI não mudou.
 
+Fase 1, quinta fatia ([spec 0006](specs/0006-in-app-correction-letter/spec.md)): o app envia a carta de correção (evento 110110) da nota autorizada, até 20 por nota. Os pedidos ficam na tabela `carta_correcao` (migração 0009, só aditiva), no molde do cancelamento; a situação da nota não muda. A CLI não mudou.
+
 ## Componentes
 | Componente | Responsabilidade | Depende de |
 |---|---|---|
 | `nfe-core` | tipos e regras sem E/S: CNPJ (inclusive alfanumérico), série, número, chave de acesso | — |
 | `nfe-cert` | abre o PKCS#12, inspeciona (CNPJ, validade, EKU) e assina RSA-SHA1 | `nfe-core` |
-| `nfe-xml` | monta NF-e, pedidos, evento e inutilização; C14N + XMLDSIG; valida no XSD; lê retornos e monta os `proc` | `nfe-core`, `nfe-cert` |
+| `nfe-xml` | monta NF-e, pedidos, eventos (cancelamento e carta de correção) e inutilização; C14N + XMLDSIG; valida no XSD; lê retornos e monta os `proc` | `nfe-core`, `nfe-cert` |
 | `nfe-sefaz` | envelope SOAP 1.2 e cliente HTTPS com mTLS; trait `Sefaz` | `nfe-cert` |
 | `nfe-pdf` | DANFE simples a partir do `nfeProc` | — |
 | `nfe-poc` | CLI: lê a config, pede a senha, orquestra, grava `saida/` | `nfe-core`, `nfe-cert`, `nfe-xml`, `nfe-sefaz`, `nfe-pdf` |
-| `nfe-db` | banco SQLCipher (WAL, `synchronous = FULL`, migrações), cofre (Argon2id + AES-256-GCM), emitentes, certificados, responsável técnico, numeração, destinatários, produtos, notas (tentativas e XMLs), cancelamentos e auditoria | `nfe-core`, `nfe-cert` |
+| `nfe-db` | banco SQLCipher (WAL, `synchronous = FULL`, migrações), cofre (Argon2id + AES-256-GCM), emitentes, certificados, responsável técnico, numeração, destinatários, produtos, notas (tentativas e XMLs), cancelamentos, cartas de correção e auditoria | `nfe-core`, `nfe-cert` |
 | `app` (`emissor-nfe`) | biblioteca com o estado da sessão, a montagem da NF-e e o desfecho de cada retorno (`emissao/`) e os serviços (testados sem janela); binário Tauri com comandos finos e a interface em `ui/` (HTML/CSS/JS sem bundler) | `nfe-core`, `nfe-cert`, `nfe-db`, `nfe-sefaz`, `nfe-xml`, `nfe-pdf` |
 
 ## Fluxos principais
@@ -35,7 +37,7 @@ Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** 
 Código de saída da CLI: 0 quando a operação se conclui, 2 quando a SEFAZ recusa, denega ou a situação fica incerta, 1 em erro fora da SEFAZ. Caminhos relativos do `nfe-poc.toml` (`saida`, `xsd`, `.pfx`, raízes) valem a partir da pasta do arquivo.
 
 ### App desktop
-Abertura: na primeira vez, a senha mestra cria `emissor-nfe.cofre` (sal e parâmetros do Argon2id, sem segredo) e `emissor-nfe.db` (SQLCipher com chave derivada da mesma senha). Nas seguintes, a senha abre o cofre e o banco; errada, o banco e o cofre não são tocados: a tentativa é contada em `emissor-nfe.senhas-erradas` (só o número, para sobreviver ao fechar o app) e vai para a auditoria quando o banco abrir. "Bloquear" descarta a chave e fecha o banco (recusado enquanto um "Status da SEFAZ", uma emissão, um cancelamento ou uma consulta de nota está em andamento, para a operação não perder a gravação nem a auditoria); com o cofre fechado, todo comando de dados responde "cofre bloqueado". Emitente desativado não importa nem ativa certificado.
+Abertura: na primeira vez, a senha mestra cria `emissor-nfe.cofre` (sal e parâmetros do Argon2id, sem segredo) e `emissor-nfe.db` (SQLCipher com chave derivada da mesma senha). Nas seguintes, a senha abre o cofre e o banco; errada, o banco e o cofre não são tocados: a tentativa é contada em `emissor-nfe.senhas-erradas` (só o número, para sobreviver ao fechar o app) e vai para a auditoria quando o banco abrir. "Bloquear" descarta a chave e fecha o banco (recusado enquanto um "Status da SEFAZ", uma emissão, um cancelamento, uma carta de correção ou uma consulta de nota está em andamento, para a operação não perder a gravação nem a auditoria); com o cofre fechado, todo comando de dados responde "cofre bloqueado". Emitente desativado não importa nem ativa certificado.
 
 Pasta de dados (`app_data_dir` do identificador `br.emissor-nfe.app`; no macOS, `br.emissor-nfe`): `emissor-nfe.db` (+ `-wal`/`-shm`), `emissor-nfe.cofre`, `emissor-nfe.trava` (lock exclusivo do sistema: só uma instância abre a pasta) e `logs/emissor-nfe.AAAA-MM-DD.log` (14 dias, nunca com senha, certificado ou XML).
 
@@ -55,10 +57,14 @@ Cancelamento ([ADR 0010](adr/0010-cancellation-table-and-derived-status.md)): "C
 
 A exportação da cancelada grava `<chave>-procNFe.xml` (o mesmo da autorizada), `<chave>-110111-01-procEventoNFe.xml` e `<chave>-danfe.pdf` com a marca "CANCELADA" em todas as folhas (`nfe_pdf::gerar_danfe_cancelada`), com as mesmas regras de `create_new` e de não sobrescrever.
 
+Carta de correção (spec 0006): "Carta de correção" só aparece na autorizada (não cancelada) sem evento pendente (nem carta nem cancelamento) e com menos de 20 cartas registradas. O diálogo mostra a nota, "CC-e nº n de 20", o `xCondUso` e, se já há carta registrada, vem com a correção da última e avisa que a nova substitui as anteriores. O envio segue o do cancelamento: emitente ocupado → confere a nota, a correção (sem as pontas, 15 a 1000, padrão `TString`, sem quebra de linha) e o certificado → gera e assina o evento (`nSeqEvento` = registradas + 1, `descEvento` e `xCondUso` fixos, na variante sem acento do XSD) e valida o `envEvento` no XSD (`xsd/evento-cce-v1.00/`, também embutido) → cliente da SEFAZ → grava o pedido em `enviando` → `NFeRecepcaoEvento4` → desfecho. 135 ou 136: `registrado`, com o `procEventoNFe` sobre os bytes enviados. Outro `cStat` ou sem conexão: `rejeitado`, que não conta para a sequência (o próximo pedido usa o mesmo `nSeqEvento`). Falha depois do envio, retorno ilegível, 573 ou retorno de outro evento: `incerto`. A consulta pela chave resolve: 100, 101 ou 151 com o evento casado (chave, 110110, mesma sequência) → `registrado`, com o proc sobre o `evento` devolvido; respondida sem ele → `rejeitado`; o resto continua incerto. O banco confere a sequência e o limite na mesma transação do pedido, e índices únicos parciais garantem uma carta viva por sequência e um pedido pendente por nota. Um evento pendente por nota: carta incerta impede o cancelamento, e cancelamento incerto impede a carta; a emissão de outras notas segue. A carta incerta não impede exportar. O detalhe mostra o histórico de eventos (cancelamentos e cartas, em ordem de data) e a lista, o selo "CC-e" (`Nota::tem_carta_correcao`, derivado de `EXISTS` sobre `carta_correcao`). A correção fica só no banco cifrado; a auditoria (`nfe_carta_correcao_enviada`, `_consultada`, `_interrompida`) e o log levam série, número, chave, `nSeqEvento` e `cStat` ou a falha.
+
+A exportação da autorizada ou da cancelada grava também `<chave>-110110-NN-procEventoNFe.xml` de cada carta registrada, em ordem de sequência; a nota sem carta exporta o mesmo de antes.
+
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |
 |---|---|---|---|
-| SEFAZ-SP homologação (SOAP 1.2, `homologacao.nfe.fazenda.sp.gov.br/ws/*4.asmx`) | status, autorização, recibo, consulta, evento, inutilização (no app: status, autorização, recibo, consulta e evento de cancelamento) | mTLS com o e-CNPJ A1 (senha pelo terminal); cadeia ICP-Brasil extra em PEM se o Windows não confiar no servidor | nenhuma |
+| SEFAZ-SP homologação (SOAP 1.2, `homologacao.nfe.fazenda.sp.gov.br/ws/*4.asmx`) | status, autorização, recibo, consulta, evento, inutilização (no app: status, autorização, recibo, consulta e eventos de cancelamento e de carta de correção) | mTLS com o e-CNPJ A1 (senha pelo terminal); cadeia ICP-Brasil extra em PEM se o Windows não confiar no servidor | nenhuma |
 | BrasilAPI (`brasilapi.com.br/api/cnpj/v1/`) | sugerir os dados do emitente no cadastro do app | nenhuma; só o CNPJ sai, quando o usuário pede | nenhuma |
 | ViaCEP (`viacep.com.br/ws/`) | sugerir o endereço do emitente no cadastro do app | nenhuma; só o CEP sai, quando o usuário pede | nenhuma |
 | `xmllint` (processo local) | validar todo XML no XSD versionado (`xsd/`) antes de enviar; o app usa o do PATH com os XSD embutidos | — | nenhuma |

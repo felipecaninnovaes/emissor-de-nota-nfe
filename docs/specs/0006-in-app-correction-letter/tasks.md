@@ -76,7 +76,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA4 e o proc do CA7
   - Verificar: `just test-xml`
 
-- [ ] **T13** — documentação
+- [x] **T13** — documentação
   - Requisitos: R12
   - Arquivos: `docs/roteiro-app-homologacao-sp.md`, `docs/architecture.md`, `CHANGELOG.md`, `docs/specs/README.md`, `spec.md` (questões fechadas)
   - Teste: —
