@@ -58,7 +58,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA13 e CA14
   - Verificar: `just test -p emissor-nfe --test exportar`
 
-- [ ] **T10** — comandos Tauri e interface
+- [x] **T10** — comandos Tauri e interface
   - Requisitos: R1, R2, R8
   - Arquivos: `crates/app/src/{comandos,main}.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/notas.js`, `crates/app/ui/estilo.css`
   - Teste: a regra está nos testes de serviço; a interface entra no roteiro manual
@@ -87,3 +87,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T4: os tipos de situação, XML e desfecho da carta são os do cancelamento, reexportados com nomes próprios (`SituacaoCartaCorrecao` e afins), em vez de cópias.
 - T6: na consulta, o evento casado sem `cStat` de registro deixa a carta incerta (não rejeitada); no envio, um `retEvento` de outro `tpEvento` ou de outra sequência também deixa incerta; o 155 (só do cancelamento) é rejeição para a carta.
 - T7 e T8: entraram num commit só (serviço, consulta, recuperação na abertura do cofre e os testes CA1 a CA3, CA5 a CA12 e CA15), porque o serviço e os testes da consulta compartilham o mesmo arquivo de teste e os helpers do cancelamento.
+- T10: a interface não foi aberta nesta sessão (o app pede cofre e certificado); fica para o roteiro manual. O contador do diálogo também avisa quebra de linha e caractere fora do leiaute (como aspas curvas), que o Rust recusa de qualquer forma.

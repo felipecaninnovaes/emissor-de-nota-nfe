@@ -408,11 +408,11 @@
         </div>
       </fieldset>
       <fieldset class="bloco" id="nota-bloco-eventos" hidden>
-        <legend>Pedidos de cancelamento</legend>
+        <legend>Histórico de eventos</legend>
         <div class="cartao tabela">
           <table>
-            <caption class="sr">Histórico de eventos de cancelamento</caption>
-            <thead><tr><th scope="col">Quando</th><th scope="col">Justificativa</th><th scope="col">Situação</th><th scope="col">Retorno</th><th scope="col">Protocolo</th></tr></thead>
+            <caption class="sr">Pedidos de cancelamento e de carta de correção, em ordem de data</caption>
+            <thead><tr><th scope="col">Quando</th><th scope="col">Evento</th><th scope="col">Justificativa ou correção</th><th scope="col">Situação</th><th scope="col">Retorno</th><th scope="col">Protocolo</th></tr></thead>
             <tbody id="nota-eventos"></tbody>
           </table>
         </div>
@@ -422,6 +422,8 @@
       <button type="button" class="botao" id="nota-reenviar" hidden>Corrigir e reenviar</button>
       <button type="button" class="botao" id="nota-consultar" hidden>Consultar na SEFAZ</button>
       <button type="button" class="botao" id="nota-consultar-cancelamento" hidden>Consultar na SEFAZ</button>
+      <button type="button" class="botao" id="nota-consultar-carta" hidden>Consultar na SEFAZ</button>
+      <button type="button" class="botao" id="nota-corrigir" hidden>Carta de correção</button>
       <button type="button" class="botao perigo" id="nota-cancelar" hidden>Cancelar nota</button>
       <span class="espaco"></span>
       <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
@@ -446,6 +448,29 @@
       <div id="erro-cancelar" class="aviso erro" role="alert" hidden></div>
     </div>
     <div class="acoes"><button class="botao" value="voltar" formnovalidate>Voltar</button><button type="button" class="botao primario perigo" id="cancelar-confirmar" disabled>Cancelar nota</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= carta de correção (spec 0006) ======================= -->
+<dialog id="dlg-carta-correcao" class="largo" aria-labelledby="titulo-carta-correcao">
+  <form method="dialog" id="form-carta-correcao">
+    <header class="dialogo-topo">
+      <h2 id="titulo-carta-correcao">Carta de correção</h2>
+      <p class="ajuda">A carta de correção (evento 110110) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
+    </header>
+    <div class="dialogo-corpo">
+      <div id="carta-quadro"></div>
+      <div id="carta-substitui" class="aviso atencao" role="note" hidden><span>Esta carta substitui as anteriores: ela precisa conter todas as correções, inclusive as que já foram enviadas. O texto da última carta registrada já está no campo.</span></div>
+      <details class="bloco">
+        <summary>Condições de uso (o que a carta de correção não pode corrigir)</summary>
+        <p class="ajuda" id="carta-condicoes"></p>
+      </details>
+      <label for="carta-texto">Correção (15 a 1.000 caracteres, sem quebra de linha)</label>
+      <textarea id="carta-texto" maxlength="1100" rows="5" required aria-describedby="carta-contador"></textarea>
+      <span class="contador" id="carta-contador" aria-live="polite"></span>
+      <div id="erro-carta" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="voltar" formnovalidate>Voltar</button><button type="button" class="botao primario" id="carta-confirmar" disabled>Enviar carta de correção</button></div>
   </form>
 </dialog>
 

@@ -8,6 +8,7 @@ use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
+use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::exportar::{self, Exportacao};
@@ -16,6 +17,7 @@ use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_db::cancelamentos::Cancelamento;
+use nfe_db::cartas_correcao::CartaCorrecao;
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
@@ -347,6 +349,55 @@ pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i6
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
+            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+        })
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// Dados do diálogo "Carta de correção": sequência, correção anterior e condições de uso. Não grava
+/// nada.
+#[tauri::command]
+pub async fn preparar_carta_correcao(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    nota_id: i64,
+) -> R<PreparoCartaCorrecao> {
+    carta_correcao::preparar(&estado, empresa_id, nota_id).await
+}
+
+/// Envia uma carta de correção (evento 110110) da nota autorizada com o texto da correção.
+#[tauri::command]
+pub async fn enviar_carta_correcao(
+    app: AppHandle,
+    empresa_id: i64,
+    nota_id: i64,
+    correcao: String,
+) -> R<CartaCorrecao> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        carta_correcao::enviar(
+            &app.state::<Estado>(),
+            empresa_id,
+            nota_id,
+            &correcao,
+            &validador,
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+        )
+        .await
+    })
+    .await
+    .map_err(texto)?
+}
+
+/// "Consultar na SEFAZ" da carta de correção incerta.
+#[tauri::command]
+pub async fn consultar_carta_correcao(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<CartaCorrecao> {
+    em_thread_bloqueante(move || async move {
+        let validador = xsd::validador(&app.state::<Estado>().dados)?;
+        carta_correcao::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
             ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
         })
         .await

@@ -1,7 +1,9 @@
 // Notas do emitente (spec 0003, R9 a R12): lista, detalhe com o histórico de tentativas e as ações
 // "Corrigir e reenviar" (rejeitada), "Consultar na SEFAZ" (incerta) e "Exportar" (autorizada,
 // denegada ou cancelada). Cancelamento (spec 0005): "Cancelar nota" (autorizada), o histórico dos
-// pedidos e o "Consultar na SEFAZ" do cancelamento incerto. O app nunca reenvia sozinho.
+// pedidos e o "Consultar na SEFAZ" do cancelamento incerto. Carta de correção (spec 0006): "Carta
+// de correção" (autorizada), o selo "CC-e" na lista, o histórico junto dos cancelamentos e o
+// "Consultar na SEFAZ" da carta incerta. O app nunca reenvia sozinho.
 
 import { $, chamar, dataHora, esc, invoke, mostrarErro, reais, toast } from "./util.js";
 import { emitenteAtual } from "./navegacao.js";
@@ -24,6 +26,8 @@ const ROTULOS_CANCELAMENTO = {
   incerto: "Pendente de confirmação",
 };
 const SELO_CANCELAMENTO = { enviando: "enviando", registrado: "cancelada", rejeitado: "rejeitada", incerto: "incerta" };
+/** Na carta de correção, "registrado" não cancela a nota. */
+const SELO_CARTA = { ...SELO_CANCELAMENTO, registrado: "autorizada" };
 
 let notas = [];
 /** Detalhe aberto (resposta de `detalhe_nota`). */
@@ -62,7 +66,7 @@ function renderizarLista() {
         <td>${esc(n.destinatarioNome)}</td>
         <td class="num">${esc(reais(n.valorTotalCentavos))}</td>
         <td class="dado">${esc(dataHora(n.emitidaEm))}</td>
-        <td>${selo(n.situacao)}</td>
+        <td>${selo(n.situacao)}${n.temCartaCorrecao ? ' <span class="selo cce" title="Com carta de correção registrada">CC-e</span>' : ""}</td>
         <td><button type="button" class="botao pequeno" data-i="${i}">Abrir</button></td>
       </tr>`,
         )
@@ -83,13 +87,20 @@ async function abrirNota(id) {
   if (!$("#dlg-nota").open) $("#dlg-nota").showModal();
 }
 
+const pendente = (c) => c.situacao === "enviando" || c.situacao === "incerto";
 /** Pedido de cancelamento pendente (enviando ou incerto), se houver. */
-const cancelamentoPendente = () => atual.eventos.find((c) => c.situacao === "enviando" || c.situacao === "incerto");
+const cancelamentoPendente = () => atual.eventos.find(pendente);
+/** Carta de correção pendente (enviando ou incerta), se houver. */
+const cartaPendente = () => atual.cartasCorrecao.find(pendente);
 
 function orientacao(n) {
   if (n.situacao === "autorizada" && cancelamentoPendente()) {
     return `<div class="aviso atencao"><span>Cancelamento pendente de confirmação: não se sabe se a SEFAZ registrou.
       Use "Consultar na SEFAZ"; nada é reenviado automaticamente. Outras notas deste emitente podem ser emitidas.</span></div>`;
+  }
+  if (n.situacao === "autorizada" && cartaPendente()) {
+    return `<div class="aviso atencao"><span>Carta de correção pendente de confirmação: não se sabe se a SEFAZ registrou.
+      Use "Consultar na SEFAZ"; nada é reenviado automaticamente. Até resolver, a nota não aceita outra carta nem o cancelamento.</span></div>`;
   }
   switch (n.situacao) {
     case "cancelada":
@@ -136,13 +147,24 @@ function renderizar() {
       </tr>`,
     )
     .join("");
-  $("#nota-bloco-eventos").hidden = !atual.eventos.length;
-  $("#nota-eventos").innerHTML = atual.eventos
+  // Spec 0006, R8: cancelamentos e cartas de correção juntos, em ordem de data.
+  const historico = [
+    ...atual.eventos.map((c) => ({ ...c, evento: "Cancelamento", texto: c.justificativa, selos: SELO_CANCELAMENTO })),
+    ...atual.cartasCorrecao.map((c) => ({
+      ...c,
+      evento: `Carta de correção nº ${c.nSeqEvento}`,
+      texto: c.correcao,
+      selos: SELO_CARTA,
+    })),
+  ].sort((a, b) => a.criadoEm.localeCompare(b.criadoEm));
+  $("#nota-bloco-eventos").hidden = !historico.length;
+  $("#nota-eventos").innerHTML = historico
     .map(
       (c) => `<tr>
         <td class="dado">${esc(dataHora(c.criadoEm))}</td>
-        <td>${esc(c.justificativa)}</td>
-        <td><span class="selo ${esc(SELO_CANCELAMENTO[c.situacao] ?? "")}">${esc(ROTULOS_CANCELAMENTO[c.situacao] ?? c.situacao)}</span></td>
+        <td>${esc(c.evento)}</td>
+        <td>${esc(c.texto)}</td>
+        <td><span class="selo ${esc(c.selos[c.situacao] ?? "")}">${esc(ROTULOS_CANCELAMENTO[c.situacao] ?? c.situacao)}</span></td>
         <td>${c.cStat != null ? `cStat ${esc(c.cStat)} — ${esc(c.xMotivo ?? "")}` : esc(c.falha ?? c.xMotivo ?? "sem retorno")}</td>
         <td class="dado">${c.protocolo ? esc(c.protocolo) : "—"}</td>
       </tr>`,
@@ -152,9 +174,15 @@ function renderizar() {
   $("#nota-consultar").hidden = !atual.podeConsultar;
   $("#nota-consultar-cancelamento").hidden = !atual.podeConsultarCancelamento;
   $("#nota-cancelar").hidden = !atual.podeCancelar;
+  $("#nota-corrigir").hidden = !atual.podeCorrigir;
+  $("#nota-consultar-carta").hidden = !atual.podeConsultarCartaCorrecao;
   $("#nota-exportar").hidden = !atual.podeExportar;
   $("#nota-exportar").textContent =
-    n.situacao === "denegada" ? "Exportar XML…" : n.situacao === "cancelada" ? "Exportar XMLs e DANFE…" : "Exportar XML e DANFE…";
+    n.situacao === "denegada"
+      ? "Exportar XML…"
+      : n.situacao === "cancelada" || n.temCartaCorrecao
+        ? "Exportar XMLs e DANFE…"
+        : "Exportar XML e DANFE…";
 }
 
 $("#nota-reenviar").addEventListener("click", () => {
@@ -266,6 +294,100 @@ $("#nota-consultar-cancelamento").addEventListener("click", async () => {
       registrado: "Cancelamento confirmado: a nota está cancelada.",
       rejeitado: "O cancelamento não foi registrado na SEFAZ; a nota continua autorizada e pode ser cancelada de novo.",
       incerto: "O cancelamento continua pendente; consulte de novo mais tarde.",
+    };
+    toast(mensagens[c.situacao] ?? "Consulta feita.", c.situacao !== "registrado");
+    await abrirNota(atual.nota.id);
+    await carregarNotas();
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Consultar na SEFAZ";
+  }
+});
+
+// ---------- carta de correção (spec 0006) ----------
+
+/** Correção válida no leiaute: só caracteres imprimíveis até "ÿ" e espaço; nada de quebra de linha. */
+const caracteresValidos = (texto) => [...texto.trim()].every((c) => c === " " || (c >= "!" && c <= "ÿ" && !(c >= "\u007f" && c <= " ")));
+
+function atualizarContadorCarta() {
+  const texto = $("#carta-texto").value;
+  const n = tamanhoUtil(texto);
+  const caracteres = caracteresValidos(texto);
+  const valida = n >= 15 && n <= 1000 && caracteres;
+  $("#carta-contador").textContent = caracteres
+    ? `${n} de 15 a 1.000 caracteres`
+    : `${n} caracteres; há quebra de linha ou caractere não aceito pela SEFAZ (como aspas curvas)`;
+  $("#carta-contador").classList.toggle("alerta", !valida);
+  $("#carta-confirmar").disabled = !valida;
+}
+
+$("#carta-texto").addEventListener("input", atualizarContadorCarta);
+
+$("#nota-corrigir").addEventListener("click", async () => {
+  try {
+    const p = await chamar("preparar_carta_correcao", { empresaId: atual.nota.empresaId, notaId: atual.nota.id });
+    const linhas = [
+      ["Série / número", `${esc(p.serie)} / ${esc(p.numero)}`],
+      ["Chave de acesso", `<span class="dado">${esc(p.chave)}</span>`],
+      ["Destinatário", esc(p.destinatario)],
+      ["Carta", `CC-e nº ${esc(p.sequencia)} de ${esc(p.maximo)}`],
+    ];
+    $("#carta-quadro").innerHTML = `<div class="quadro">${linhas
+      .map(([l, v]) => `<div class="caixa c12"><span class="legenda">${esc(l)}</span><span class="valor">${v}</span></div>`)
+      .join("")}</div>`;
+    $("#carta-condicoes").textContent = p.condicoesDeUso;
+    // R2: a nova carta substitui as anteriores, então começa com a última registrada.
+    $("#carta-substitui").hidden = p.correcaoAnterior == null;
+    $("#carta-texto").value = p.correcaoAnterior ?? "";
+    $("#erro-carta").hidden = true;
+    atualizarContadorCarta();
+    $("#dlg-carta-correcao").showModal();
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#carta-confirmar").addEventListener("click", async () => {
+  const botao = $("#carta-confirmar");
+  // Desabilitado já no primeiro clique: o pedido sai uma vez só.
+  if (botao.disabled) return;
+  botao.disabled = true;
+  botao.textContent = "Enviando…";
+  try {
+    const c = await chamar("enviar_carta_correcao", {
+      empresaId: atual.nota.empresaId,
+      notaId: atual.nota.id,
+      correcao: $("#carta-texto").value,
+    });
+    $("#dlg-carta-correcao").close();
+    const mensagens = {
+      registrado: `Carta de correção nº ${c.nSeqEvento} registrada.`,
+      rejeitado: `Carta de correção rejeitada: ${c.cStat != null ? `cStat ${c.cStat} — ` : ""}${c.xMotivo ?? c.falha ?? ""}. Pode enviar de novo.`,
+      incerto: 'Não se sabe se a SEFAZ registrou a carta de correção. Use "Consultar na SEFAZ".',
+    };
+    toast(mensagens[c.situacao] ?? "Carta de correção enviada.", c.situacao !== "registrado");
+    await abrirNota(atual.nota.id);
+    await carregarNotas();
+  } catch (e) {
+    mostrarErro($("#erro-carta"), e);
+    atualizarContadorCarta();
+  } finally {
+    botao.textContent = "Enviar carta de correção";
+  }
+});
+
+$("#nota-consultar-carta").addEventListener("click", async () => {
+  const botao = $("#nota-consultar-carta");
+  botao.disabled = true;
+  botao.textContent = "Consultando…";
+  try {
+    const c = await chamar("consultar_carta_correcao", { empresaId: atual.nota.empresaId, notaId: atual.nota.id });
+    const mensagens = {
+      registrado: `Carta de correção nº ${c.nSeqEvento} confirmada.`,
+      rejeitado: "A carta de correção não foi registrada na SEFAZ; pode enviar de novo.",
+      incerto: "A carta de correção continua pendente; consulte de novo mais tarde.",
     };
     toast(mensagens[c.situacao] ?? "Consulta feita.", c.situacao !== "registrado");
     await abrirNota(atual.nota.id);
