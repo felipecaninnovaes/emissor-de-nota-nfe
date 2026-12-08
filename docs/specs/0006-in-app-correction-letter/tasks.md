@@ -64,7 +64,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: a regra está nos testes de serviço; a interface entra no roteiro manual
   - Verificar: `just check`
 
-- [ ] **T11** — auditoria e log do fluxo completo
+- [x] **T11** — auditoria e log do fluxo completo
   - Requisitos: R11
   - Arquivos: `crates/app/tests/fluxo_carta_correcao.rs`
   - Teste: CA16
