@@ -1,6 +1,6 @@
 # 0003 — Emissão mínima no app: destinatários, produtos, numeração e autorização em homologação
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-03
 - **ADRs relacionados:** [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0006](../../adr/0006-duplicidade-539-e-denegacao.md), [0007](../../adr/0007-copy-db-vault-and-app-from-nfse.md), [0008](../../adr/0008-embedded-icp-brasil-roots.md), [0009](../../adr/0009-notes-in-db-and-app-idempotency.md)
