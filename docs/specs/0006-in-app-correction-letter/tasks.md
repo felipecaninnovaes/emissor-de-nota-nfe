@@ -28,7 +28,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: sequência, limite de 20, um pendente por nota, rejeitado não conta, cancelamento e carta pendentes se excluem, interrompida vira incerta, selo na nota, auditoria sem a correção
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T5** — XSD da CC-e embutido no app
+- [x] **T5** — XSD da CC-e embutido no app
   - Requisitos: R3
   - Arquivos: `crates/app/src/xsd.rs`
   - Teste: `xsd::tests` estendido

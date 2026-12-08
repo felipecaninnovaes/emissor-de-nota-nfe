@@ -49,14 +49,31 @@ pub const ARQUIVOS_EVENTO: &[(&str, &[u8])] = xsd![
     "xmldsig-core-schema_v1.01.xsd",
 ];
 
+/// Todos os arquivos de `xsd/evento-cce-v1.00/`, para a carta de correção 110110 (spec 0006, R3).
+pub const ARQUIVOS_EVENTO_CCE: &[(&str, &[u8])] = xsd![
+    "evento-cce-v1.00":
+    "CCe_v1.00.xsd",
+    "e110110_v1.00.xsd",
+    "envCCe_v1.00.xsd",
+    "leiauteCCe_v1.00.xsd",
+    "procCCeNFe_v1.00.xsd",
+    "retEnvCCe_v1.00.xsd",
+    "tiposBasico_v1.03.xsd",
+    "xmldsig-core-schema_v1.01.xsd",
+];
+
 /// Arquivos de uma subpasta de `xsd/`: nome e conteúdo.
 type Tabela = &'static [(&'static str, &'static [u8])];
 
 /// Cada subpasta de `xsd/` e a sua tabela.
-const PASTAS: &[(&str, Tabela)] = &[("nfe-v4.00", ARQUIVOS), ("evento-cancelamento-v1.00", ARQUIVOS_EVENTO)];
+const PASTAS: &[(&str, Tabela)] = &[
+    ("nfe-v4.00", ARQUIVOS),
+    ("evento-cancelamento-v1.00", ARQUIVOS_EVENTO),
+    ("evento-cce-v1.00", ARQUIVOS_EVENTO_CCE),
+];
 
-/// Grava os XSD em `raiz/nfe-v4.00/` e `raiz/evento-cancelamento-v1.00/` e devolve `raiz`, a pasta
-/// que o [`Xmllint`] espera.
+/// Grava os XSD em `raiz/nfe-v4.00/`, `raiz/evento-cancelamento-v1.00/` e `raiz/evento-cce-v1.00/`
+/// e devolve `raiz`, a pasta que o [`Xmllint`] espera.
 pub fn extrair(raiz: &Path) -> std::io::Result<PathBuf> {
     for (subpasta, tabela) in PASTAS {
         let pasta = raiz.join(subpasta);
@@ -100,7 +117,7 @@ mod tests {
             embutidos.sort();
             assert_eq!(embutidos, na_pasta, "{subpasta}");
         }
-        assert_eq!(PASTAS.len(), 2);
+        assert_eq!(PASTAS.len(), 3);
     }
 
     #[test]
@@ -114,6 +131,8 @@ mod tests {
             Esquema::ProcNFe,
             Esquema::EnvEventoCancelamento,
             Esquema::ProcEventoCancelamento,
+            Esquema::EnvEventoCartaCorrecao,
+            Esquema::ProcEventoCartaCorrecao,
         ] {
             assert!(pasta.join(esquema.caminho()).is_file(), "{esquema:?}");
         }
