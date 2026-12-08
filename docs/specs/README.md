@@ -9,3 +9,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 | [0003](0003-in-app-minimal-issuance/spec.md) | Emissão mínima no app: destinatários, produtos, numeração e autorização em homologação | implementada |
 | [0004](0004-multiple-items-per-note/spec.md) | Vários itens por nota | implementada |
 | [0005](0005-in-app-cancellation/spec.md) | Cancelamento de NF-e no app | implementada |
+| [0006](0006-in-app-correction-letter/spec.md) | Carta de correção (CC-e) no app | aprovada |
