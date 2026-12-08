@@ -52,7 +52,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA10, CA11 e a reabertura do CA15
   - Verificar: `just test -p emissor-nfe --test carta_correcao`
 
-- [ ] **T9** — exportar com as CC-e
+- [x] **T9** — exportar com as CC-e
   - Requisitos: R9, R11
   - Arquivos: `crates/app/src/servicos/exportar.rs`, `crates/app/tests/exportar.rs`
   - Teste: CA13 e CA14

@@ -1,5 +1,5 @@
 //! Exportação do procNFe e do DANFE (spec 0003, R12; CA13 parte e CA18) e da nota cancelada
-//! (spec 0005, R9 e R11; CA13).
+//! (spec 0005, R9 e R11; CA13) e das cartas de correção (spec 0006, R9; CA13 e CA14).
 
 mod comum;
 
@@ -8,8 +8,9 @@ use std::path::PathBuf;
 use comum::*;
 use emissor_nfe::emissao::montagem::FormularioEmissao;
 use emissor_nfe::servicos::notas;
-use emissor_nfe::servicos::{cancelamento, exportar};
+use emissor_nfe::servicos::{cancelamento, carta_correcao, exportar};
 use nfe_db::cancelamentos::TipoXmlCancelamento;
+use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao, TipoXmlCartaCorrecao};
 use nfe_db::notas::{Nota, TipoXml};
 use nfe_pdf::{ErroFonte, Fontes};
 use nfe_sefaz::ErroSefaz;
@@ -284,4 +285,166 @@ async fn cancelamento_incerto_nao_exporta() {
         .unwrap_err();
     assert!(erro.contains("Consultar na SEFAZ"), "{erro}");
     assert_eq!(std::fs::read_dir(&destino).unwrap().count(), 0);
+}
+
+/// Envia uma carta de correção da nota com a resposta dada.
+async fn corrigir(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> CartaCorrecao {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    carta_correcao::enviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        "Endereco de entrega: Rua Segredo, 10",
+        &ValidadorAceita,
+        |_| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+}
+
+fn carta_registrada(seq: u8) -> Result<String, ErroSefaz> {
+    Ok(ret_evento_de(
+        "{CHAVE}",
+        "110110",
+        seq,
+        "135",
+        "Evento registrado",
+        Some("135260000000003"),
+    ))
+}
+
+/// O `procEventoNFe` guardado da carta.
+async fn proc_da_carta(c: &Cenario, carta: &CartaCorrecao) -> String {
+    c.estado
+        .sessao()
+        .unwrap()
+        .banco
+        .xml_da_carta_correcao(carta.id, TipoXmlCartaCorrecao::ProcEvento)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// Spec 0006, CA13: a autorizada com as cartas 1 e 2 registradas e uma rejeitada grava o procNFe, o
+/// DANFE de hoje e os dois procEventoNFe da CC-e, idênticos aos guardados; de novo, nada é
+/// sobrescrito.
+#[tokio::test]
+async fn autorizada_com_cartas_exporta_cada_carta_registrada() {
+    if Fontes::do_sistema().is_err() {
+        eprintln!("sem as fontes do DANFE neste sistema; teste pulado (como no nfe-pdf)");
+        return;
+    }
+    let c = cenario("exportar-cce").await;
+    let nota = emitir(&c, "100", "Autorizado o uso da NF-e").await;
+    let primeira = corrigir(&c, &nota, carta_registrada(1)).await;
+    let rejeitada = corrigir(
+        &c,
+        &nota,
+        Ok(ret_evento_de("{CHAVE}", "110110", 2, "490", "Rejeicao", None)),
+    )
+    .await;
+    assert_eq!(rejeitada.situacao, SituacaoCartaCorrecao::Rejeitado);
+    let segunda = corrigir(&c, &nota, carta_registrada(2)).await;
+    let destino = pasta("cce");
+    let r = exportar::exportar(&c.estado, c.empresa, nota.id, &destino)
+        .await
+        .unwrap();
+    let xml = format!("{}-procNFe.xml", nota.chave);
+    let cce1 = format!("{}-110110-01-procEventoNFe.xml", nota.chave);
+    let cce2 = format!("{}-110110-02-procEventoNFe.xml", nota.chave);
+    let pdf = format!("{}-danfe.pdf", nota.chave);
+    assert_eq!(r.arquivos, [xml.clone(), cce1.clone(), cce2.clone(), pdf.clone()]);
+    assert_eq!(std::fs::read_dir(&destino).unwrap().count(), 4);
+    assert_eq!(
+        std::fs::read(destino.join(&cce1)).unwrap(),
+        proc_da_carta(&c, &primeira).await.as_bytes()
+    );
+    assert_eq!(
+        std::fs::read(destino.join(&cce2)).unwrap(),
+        proc_da_carta(&c, &segunda).await.as_bytes()
+    );
+    // O DANFE não muda com a carta de correção.
+    let banco = c.estado.sessao().unwrap().banco;
+    let proc_nfe = banco
+        .xml_da_nota(nota.id, &nota.chave, TipoXml::ProcNfe)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        std::fs::read(destino.join(&pdf)).unwrap(),
+        nfe_pdf::gerar_danfe(&proc_nfe, &Fontes::do_sistema().unwrap()).unwrap()
+    );
+
+    std::fs::remove_file(destino.join(&xml)).unwrap();
+    let erro = exportar::exportar(&c.estado, c.empresa, nota.id, &destino)
+        .await
+        .unwrap_err();
+    assert!(erro.contains("nada foi sobrescrito") && erro.contains(&cce2), "{erro}");
+    assert!(!destino.join(&xml).exists());
+
+    let auditoria = banco.auditoria(50).await.unwrap();
+    let (_, _, _, detalhe) = auditoria
+        .iter()
+        .find(|(_, acao, _, _)| acao == "nfe_exportada")
+        .expect("auditada");
+    let detalhe = detalhe.as_deref().unwrap();
+    assert!(detalhe.contains("cartas de correção nSeqEvento 1, 2"), "{detalhe}");
+    assert!(!detalhe.contains("Segredo") && !detalhe.contains('<'), "{detalhe}");
+}
+
+/// Spec 0006, CA14: a cancelada com uma carta registrada grava os arquivos da cancelada e o
+/// procEventoNFe da carta.
+#[tokio::test]
+async fn cancelada_com_carta_exporta_os_quatro() {
+    if Fontes::do_sistema().is_err() {
+        eprintln!("sem as fontes do DANFE neste sistema; teste pulado (como no nfe-pdf)");
+        return;
+    }
+    let c = cenario("exportar-cancelada-cce").await;
+    let nota = emitir(&c, "100", "Autorizado o uso da NF-e").await;
+    let carta = corrigir(&c, &nota, carta_registrada(1)).await;
+    cancelar(&c, &nota, registrado()).await;
+    let destino = pasta("cancelada-cce");
+    let r = exportar::exportar(&c.estado, c.empresa, nota.id, &destino)
+        .await
+        .unwrap();
+    let cce = format!("{}-110110-01-procEventoNFe.xml", nota.chave);
+    assert_eq!(
+        r.arquivos,
+        [
+            format!("{}-procNFe.xml", nota.chave),
+            format!("{}-110111-01-procEventoNFe.xml", nota.chave),
+            cce.clone(),
+            format!("{}-danfe.pdf", nota.chave),
+        ]
+    );
+    assert_eq!(
+        std::fs::read(destino.join(&cce)).unwrap(),
+        proc_da_carta(&c, &carta).await.as_bytes()
+    );
+}
+
+/// Spec 0006, R6 e CA14: a carta pendente não impede exportar nem entra; sem fontes, a autorizada
+/// com carta não grava nada.
+#[tokio::test]
+async fn carta_incerta_exporta_sem_ela_e_sem_fontes_nada_gravado() {
+    let c = cenario("exportar-cce-incerta").await;
+    let nota = emitir(&c, "100", "Autorizado o uso da NF-e").await;
+    corrigir(&c, &nota, carta_registrada(1)).await;
+    let incerta = corrigir(&c, &nota, Err(ErroSefaz::Incerto("tempo esgotado".into()))).await;
+    assert_eq!(incerta.situacao, SituacaoCartaCorrecao::Incerto);
+    let destino = pasta("cce-incerta");
+    let erro = exportar::exportar_com(&c.estado, c.empresa, nota.id, &destino, sem_fontes)
+        .await
+        .unwrap_err();
+    assert!(erro.contains("DANFE"), "{erro}");
+    assert_eq!(std::fs::read_dir(&destino).unwrap().count(), 0);
+    if Fontes::do_sistema().is_err() {
+        return;
+    }
+    let r = exportar::exportar(&c.estado, c.empresa, nota.id, &destino)
+        .await
+        .unwrap();
+    assert_eq!(r.arquivos.len(), 3);
+    assert!(r.arquivos[1].ends_with("-110110-01-procEventoNFe.xml"));
 }
