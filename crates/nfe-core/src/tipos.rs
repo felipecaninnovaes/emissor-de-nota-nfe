@@ -12,6 +12,8 @@ pub enum ValorInvalido {
     Numero(u64),
     #[error("justificativa com {0} caracteres; são aceitos de 15 a 255")]
     JustificativaTamanho(usize),
+    #[error("correção com {0} caracteres; são aceitos de 15 a 1000")]
+    CorrecaoTamanho(usize),
     #[error("texto vazio, com espaço no início ou no fim, ou com caractere não aceito pelo leiaute")]
     Texto,
     #[error("faixa de inutilização com início {inicio} maior que o fim {fim}")]
@@ -200,6 +202,28 @@ impl Justificativa {
     }
 }
 
+/// Texto da carta de correção (`xCorrecao`, evento 110110): 15 a 1000 caracteres do padrão
+/// `TString` do leiaute, sem quebra de linha nem espaço nas pontas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Correcao(String);
+
+impl Correcao {
+    pub fn new(texto: &str) -> Result<Self, ValorInvalido> {
+        let tamanho = texto.chars().count();
+        if !(15..=1000).contains(&tamanho) {
+            return Err(ValorInvalido::CorrecaoTamanho(tamanho));
+        }
+        if !texto_tstring_valido(texto) {
+            return Err(ValorInvalido::Texto);
+        }
+        Ok(Self(texto.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Faixa de números a inutilizar, na mesma série.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FaixaInutilizacao {
@@ -258,6 +282,41 @@ mod tests {
         assert!(Justificativa::new(&"a".repeat(15)).is_ok());
         assert!(Justificativa::new(&"a".repeat(255)).is_ok());
         assert!(Justificativa::new(&"a".repeat(256)).is_err());
+    }
+
+    #[test]
+    fn correcao_aceita_de_15_a_1000_caracteres() {
+        assert_eq!(Correcao::new(&"a".repeat(14)), Err(ValorInvalido::CorrecaoTamanho(14)));
+        assert!(Correcao::new(&"a".repeat(15)).is_ok());
+        assert!(Correcao::new(&"ç".repeat(1000)).is_ok());
+        assert_eq!(
+            Correcao::new(&"a".repeat(1001)),
+            Err(ValorInvalido::CorrecaoTamanho(1001))
+        );
+    }
+
+    #[test]
+    fn correcao_recusa_quebra_de_linha_e_espaco_nas_pontas() {
+        assert_eq!(
+            Correcao::new("Endereço de entrega\nRua A, 10"),
+            Err(ValorInvalido::Texto)
+        );
+        assert_eq!(
+            Correcao::new("Endereço de entrega\tRua A, 10"),
+            Err(ValorInvalido::Texto)
+        );
+        assert_eq!(Correcao::new(" Endereço de entrega: Rua A"), Err(ValorInvalido::Texto));
+        assert_eq!(Correcao::new("Endereço de entrega: Rua A "), Err(ValorInvalido::Texto));
+        assert_eq!(
+            Correcao::new("Endereço de entrega: \u{201C}A\u{201D}"),
+            Err(ValorInvalido::Texto)
+        );
+    }
+
+    #[test]
+    fn correcao_aceita_e_comercial_e_menor_que() {
+        let c = Correcao::new("Inf. adicionais: Rua A & B < 10").unwrap();
+        assert_eq!(c.as_str(), "Inf. adicionais: Rua A & B < 10");
     }
 
     #[test]

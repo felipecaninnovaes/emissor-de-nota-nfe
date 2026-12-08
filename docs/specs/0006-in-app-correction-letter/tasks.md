@@ -8,7 +8,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `xsd::tests` confere que os caminhos novos existem
   - Verificar: `just test -p nfe-xml xsd`
 
-- [ ] **T2** — `Correcao` no `nfe-core`
+- [x] **T2** — `Correcao` no `nfe-core`
   - Requisitos: R1, R3
   - Arquivos: `crates/nfe-core/src/{tipos,lib}.rs`
   - Teste: `tipos::tests::correcao_*`: 14, 15, 1000 e 1001 caracteres, quebra de linha, `&` e `<` (CA2)
