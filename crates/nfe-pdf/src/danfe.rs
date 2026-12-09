@@ -1,10 +1,14 @@
-//! DANFE simples: folhas A4 com emitente, chave em grupos de 4, código de barras CODE-128C da
-//! chave, protocolo, destinatário, totais (com IBS/CBS), os itens e a marca "SEM VALOR FISCAL" em
-//! homologação. Não é o leiaute completo do MOC.
+//! DANFE retrato no leiaute do MOC (Anexo II) e da NT 2026.010 (DANFE da Reforma Tributária).
 //!
-//! A 1ª folha tem todos os quadros e os itens que couberem; as seguintes repetem o cabeçalho
-//! (emitente, número, série, chave com código de barras) e continuam os itens. Toda folha mostra
-//! "Folha X/Y" e o texto de cada célula quebra em linhas, sem cortar (spec 0004, R8).
+//! A 1ª folha tem o canhoto, o cabeçalho (emitente com CRT, DANFE com tipo, número, série e folha,
+//! chave com o código de barras CODE-128C), natureza e protocolo, inscrições, destinatário, os
+//! blocos de totais da NT, transportador e volumes, os itens que couberem e os dados adicionais.
+//! As folhas seguintes repetem o cabeçalho e continuam os itens. O texto nunca é cortado: cada
+//! campo quebra em linhas e cresce na altura (spec 0004, R8; spec 0007).
+//!
+//! Tudo o que é impresso vem do `procNFe` ([`crate::leitura`]); campo sem tag sai vazio, e campo
+//! condicionado sem tag não aparece (NT 2026.010, 4.4). As únicas marcas que não vêm do XML são
+//! "CANCELADA", decidida por quem gera, e "SEM VALOR FISCAL", de `tpAmb`.
 
 use std::ops::Range;
 
@@ -13,17 +17,21 @@ use krilla::color::luma;
 use krilla::geom::{PathBuilder, Point, Rect, Transform};
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
-use krilla::paint::{Fill, Paint, Stroke};
+use krilla::paint::{Fill, Paint, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::text::TextDirection;
 
 use crate::code128;
 use crate::fontes::{ErroFonte, Fonte, Fontes};
+use crate::formato;
 pub use crate::leitura::{DadosDanfe, Endereco, ItemDanfe, Participante, Totais, Transporte, Volume, ler};
 
 const CM: f32 = 72.0 / 2.54;
 const ESQ: f32 = 1.0;
 const LARGURA: f32 = 19.0;
+/// Margem de cima e onde a folha acaba (A4 com 1 cm de margem), em cm.
+const TOPO: f32 = 1.0;
+const FIM_DA_FOLHA: f32 = 28.7;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ErroPdf {
@@ -55,14 +63,6 @@ fn celulas(it: &ItemDanfe) -> [&str; 8] {
     ]
 }
 
-/// Endereço numa linha (DANFE simples; o T4 da spec 0007 troca pelos quadros da NT).
-fn endereco_resumido(e: &crate::leitura::Endereco) -> String {
-    format!(
-        "{}, {} — {} — {}/{} — CEP {}",
-        e.logradouro, e.numero, e.bairro, e.municipio, e.uf, e.cep
-    )
-}
-
 /// Chave em 11 grupos de 4.
 pub fn chave_formatada(chave: &str) -> String {
     chave
@@ -71,6 +71,56 @@ pub fn chave_formatada(chave: &str) -> String {
         .map(|g| String::from_utf8_lossy(g).into_owned())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Código do regime tributário com a descrição (NT 2026.010, 4.2).
+fn regime_tributario(crt: &str) -> String {
+    let descricao = match crt {
+        "1" => "SIMPLES NACIONAL",
+        "2" => "SIMPLES NACIONAL - EXCESSO DE SUBLIMITE",
+        "3" => "REGIME NORMAL",
+        "4" => "SIMPLES NACIONAL - MEI",
+        _ => return crt.to_owned(),
+    };
+    format!("{crt} - {descricao}")
+}
+
+/// Modalidade do frete com a descrição.
+fn modalidade_frete(m: &str) -> String {
+    let descricao = match m {
+        "0" => "Remetente",
+        "1" => "Destinatário",
+        "2" => "Terceiros",
+        "3" => "Próprio por conta do Remetente",
+        "4" => "Próprio por conta do Destinatário",
+        "9" => "Sem Ocorrência de Transporte",
+        _ => return m.to_owned(),
+    };
+    format!("{m} - {descricao}")
+}
+
+/// Junta as partes não vazias com `sep`.
+fn juntar(partes: &[&str], sep: &str) -> String {
+    partes
+        .iter()
+        .filter(|p| !p.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(sep)
+}
+
+/// "{xLgr}, {nro} {xCpl}", sem as partes que faltam.
+fn logradouro(e: &Endereco) -> String {
+    let rua = juntar(&[&e.logradouro, &e.numero], ", ");
+    juntar(&[&rua, &e.complemento], " ")
+}
+
+fn peso(v: &str) -> String {
+    if v.is_empty() {
+        String::new()
+    } else {
+        format!("{} kg", formato::decimal(v))
+    }
 }
 
 /// Quadro de produtos: largura (cm) e rótulo de cada coluna; somam [`LARGURA`].
@@ -93,10 +143,20 @@ const ALTURA_TEXTO: f32 = 0.32;
 const RESPIRO: f32 = 0.18;
 /// Linha com os rótulos das colunas, repetida em toda folha.
 const ALTURA_ROTULOS: f32 = 0.45;
-/// Onde começa o quadro de produtos na 1ª folha e nas de continuação, e onde a folha acaba (cm).
-const INICIO_ITENS_PRIMEIRA: f32 = 9.5;
-const INICIO_ITENS_DEMAIS: f32 = 5.15;
-const FIM_DA_FOLHA: f32 = 28.7;
+/// Título de um quadro ("DESTINATÁRIO / REMETENTE"), em cm.
+const ALTURA_TITULO: f32 = 0.35;
+
+/// Campo com rótulo e valor: corpos (pt) e, em cm, a base da 1ª linha do rótulo, o passo entre
+/// linhas do rótulo, a distância da última linha do rótulo à 1ª do valor, o passo entre linhas do
+/// valor e o espaço abaixo. Um campo de uma linha de cada tem [`ALTURA_CAMPO`].
+const TAMANHO_ROTULO: f32 = 5.5;
+const TAMANHOS_VALOR: [f32; 2] = [8.0, 7.0];
+const ROTULO_BASE: f32 = 0.28;
+const ROTULO_PASSO: f32 = 0.22;
+const VALOR_DESCIDA: f32 = 0.40;
+const VALOR_PASSO: f32 = 0.32;
+const CAMPO_FUNDO: f32 = 0.17;
+const ALTURA_CAMPO: f32 = 0.85;
 
 /// Quebra `texto` em linhas que cabem em `largura`, medindo com `medir` (mesma unidade). Quebra nos
 /// espaços; uma palavra mais larga que a coluna é partida entre letras. Nada é cortado: juntar as
@@ -134,6 +194,51 @@ pub(crate) fn quebrar(texto: &str, largura: f32, medir: &impl Fn(&str) -> f32) -
     linhas
 }
 
+/// Larguras de texto em cm: do rótulo (corpo [`TAMANHO_ROTULO`]) e do valor no corpo pedido.
+pub(crate) struct Medida<'a> {
+    pub rotulo: &'a dyn Fn(&str) -> f32,
+    pub valor: &'a dyn Fn(&str, f32) -> f32,
+}
+
+/// Um campo já arrumado na largura: linhas do rótulo e do valor, corpo do valor e altura (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CampoMedido {
+    pub rotulo: Vec<String>,
+    pub valor: Vec<String>,
+    pub tamanho: f32,
+    pub altura: f32,
+}
+
+/// Arruma um campo de largura `w` (cm): o valor fica numa linha no maior corpo que couber (8 ou 7
+/// pt); se nem em 7 pt couber, quebra em linhas de 7 pt. O rótulo quebra se for mais largo que o
+/// campo. Nada é cortado: o campo cresce para baixo.
+pub(crate) fn medir_campo(rotulo: &str, valor: &str, w: f32, m: &Medida) -> CampoMedido {
+    let util = w - 2.0 * MARGEM_CELULA;
+    let rotulo = quebrar(rotulo, util, &|t| (m.rotulo)(t));
+    let valor = valor.trim();
+    let menor = TAMANHOS_VALOR[TAMANHOS_VALOR.len() - 1];
+    let (valor, tamanho) = if valor.is_empty() {
+        (Vec::new(), TAMANHOS_VALOR[0])
+    } else if let Some(&t) = TAMANHOS_VALOR.iter().find(|&&t| (m.valor)(valor, t) <= util) {
+        (vec![valor.to_owned()], t)
+    } else {
+        (quebrar(valor, util, &|s| (m.valor)(s, menor)), menor)
+    };
+    let linhas_rotulo = rotulo.len().max(1) as f32;
+    let linhas_valor = valor.len().max(1) as f32;
+    let altura = ROTULO_BASE
+        + ROTULO_PASSO * (linhas_rotulo - 1.0)
+        + VALOR_DESCIDA
+        + VALOR_PASSO * (linhas_valor - 1.0)
+        + CAMPO_FUNDO;
+    CampoMedido {
+        rotulo,
+        valor,
+        tamanho,
+        altura: altura.max(ALTURA_CAMPO),
+    }
+}
+
 /// Uma linha do quadro de produtos: o texto de cada coluna já quebrado e a altura (cm).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinhaItem {
@@ -160,24 +265,20 @@ pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32
         .collect()
 }
 
-/// Distribui as linhas (pelas alturas, em cm) nas folhas: quantas couberem na área de itens da 1ª
-/// folha, depois nas de continuação. Devolve, por folha, o intervalo de itens; sempre ao menos uma
-/// folha, e uma linha mais alta que a área inteira ainda ganha uma folha só para ela.
-pub(crate) fn paginar(alturas: &[f32]) -> Vec<Range<usize>> {
-    let area = |folha: usize| {
-        let inicio = if folha == 0 {
-            INICIO_ITENS_PRIMEIRA
-        } else {
-            INICIO_ITENS_DEMAIS
-        };
-        FIM_DA_FOLHA - inicio - ALTURA_ROTULOS
-    };
+/// Distribui as linhas (pelas alturas, em cm) nas folhas: quantas couberem em `primeira` (a área de
+/// itens da 1ª folha, que pode não comportar nenhuma), depois em `demais`. Devolve, por folha, o
+/// intervalo de itens; sempre ao menos uma folha, e uma linha mais alta que uma folha de
+/// continuação inteira ganha uma folha só para ela.
+pub(crate) fn paginar(alturas: &[f32], primeira: f32, demais: f32) -> Vec<Range<usize>> {
     let mut folhas = Vec::new();
     let mut inicio = 0;
     let mut usado = 0.0;
     for (i, &h) in alturas.iter().enumerate() {
-        // Tolerância para a soma de `f32`: um item que fecha a folha exatamente ainda cabe nela.
-        if i > inicio && usado + h > area(folhas.len()) + 1e-4 {
+        let area = if folhas.is_empty() { primeira } else { demais };
+        // A 1ª folha pode ficar sem item; as de continuação levam ao menos um. Tolerância para a
+        // soma de `f32`: um item que fecha a folha exatamente ainda cabe nela.
+        let pode_fechar = i > inicio || folhas.is_empty();
+        if pode_fechar && usado + h > area + 1e-4 {
             folhas.push(inicio..i);
             inicio = i;
             usado = 0.0;
@@ -188,23 +289,53 @@ pub(crate) fn paginar(alturas: &[f32]) -> Vec<Range<usize>> {
     folhas
 }
 
-struct Pintor<'s> {
-    s: Surface<'s>,
-    /// Textos desenhados nesta folha, na ordem (os testes conferem o conteúdo de cada folha).
+/// O que cada folha desenhou, na ordem: os textos e, de cada campo, o rótulo e o valor (os testes
+/// conferem o conteúdo de cada folha).
+#[derive(Debug, Clone, Default)]
+struct Registro {
     textos: Vec<String>,
+    campos: Vec<(String, String)>,
 }
 
-impl Pintor<'_> {
+/// Desenha numa folha; sem superfície, só mede (para saber onde os quadros acabam antes de
+/// paginar).
+struct Pintor<'s, 'f> {
+    s: Option<Surface<'s>>,
+    f: &'f Fontes,
+    reg: Registro,
+}
+
+impl Pintor<'_, '_> {
     fn preencher(&mut self, paint: Paint) {
-        self.s.set_fill(Some(Fill {
-            paint,
-            opacity: NormalizedF32::ONE,
-            rule: Default::default(),
-        }));
+        if let Some(s) = &mut self.s {
+            s.set_fill(Some(Fill {
+                paint,
+                opacity: NormalizedF32::ONE,
+                rule: Default::default(),
+            }));
+        }
     }
 
     fn preto(&mut self) {
         self.preencher(luma::Color::black().into());
+    }
+
+    fn contorno(&mut self, pb: PathBuilder, tracejado: bool) {
+        let (Some(s), Some(caminho)) = (&mut self.s, pb.finish()) else {
+            return;
+        };
+        s.set_fill(None);
+        s.set_stroke(Some(Stroke {
+            width: 0.5,
+            dash: tracejado.then(|| StrokeDash {
+                array: vec![3.0, 2.0],
+                offset: 0.0,
+            }),
+            ..Default::default()
+        }));
+        s.draw_path(&caminho);
+        s.set_stroke(None);
+        self.preto();
     }
 
     fn caixa(&mut self, x: f32, y: f32, w: f32, h: f32) {
@@ -213,37 +344,95 @@ impl Pintor<'_> {
         };
         let mut pb = PathBuilder::new();
         pb.push_rect(rect);
-        let Some(caminho) = pb.finish() else { return };
-        self.s.set_fill(None);
-        self.s.set_stroke(Some(Stroke {
-            width: 0.5,
-            ..Default::default()
-        }));
-        self.s.draw_path(&caminho);
-        self.s.set_stroke(None);
-        self.preto();
+        self.contorno(pb, false);
+    }
+
+    fn tracejado(&mut self, y: f32) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(ESQ * CM, y * CM);
+        pb.line_to((ESQ + LARGURA) * CM, y * CM);
+        self.contorno(pb, true);
     }
 
     fn texto(&mut self, x: f32, base: f32, fonte: &Fonte, tamanho: f32, texto: &str) {
         if texto.is_empty() {
             return;
         }
-        self.textos.push(texto.to_owned());
-        self.s.draw_text(
-            Point::from_xy(x * CM, base * CM),
-            fonte.krilla.clone(),
-            tamanho,
-            texto,
-            false,
-            TextDirection::Auto,
-        );
+        self.reg.textos.push(texto.to_owned());
+        if let Some(s) = &mut self.s {
+            s.draw_text(
+                Point::from_xy(x * CM, base * CM),
+                fonte.krilla.clone(),
+                tamanho,
+                texto,
+                false,
+                TextDirection::Auto,
+            );
+        }
     }
 
-    /// Rótulo pequeno em cima e valor embaixo, dentro de uma caixa.
-    fn campo(&mut self, f: &Fontes, x: f32, y: f32, w: f32, rotulo: &str, valor: &str) {
-        self.caixa(x, y, w, 0.85);
-        self.texto(x + 0.1, y + 0.3, &f.titulo, 5.5, rotulo);
-        self.texto(x + 0.1, y + 0.7, &f.conteudo, 8.0, valor);
+    /// Texto que quebra em `largura`, da base `base` para baixo, com `passo` entre as linhas.
+    /// Devolve a base da última linha.
+    #[allow(clippy::too_many_arguments)]
+    fn paragrafo(
+        &mut self,
+        x: f32,
+        base: f32,
+        largura: f32,
+        fonte: &Fonte,
+        tamanho: f32,
+        passo: f32,
+        texto: &str,
+    ) -> f32 {
+        let linhas = quebrar(texto, largura, &|t| fonte.largura(t, tamanho) / CM);
+        let mut b = base;
+        for (i, l) in linhas.iter().enumerate() {
+            b = base + passo * i as f32;
+            self.texto(x, b, fonte, tamanho, l);
+        }
+        b
+    }
+
+    /// Título de um quadro; devolve a altura ocupada.
+    fn titulo(&mut self, y: f32, titulo: &str) -> f32 {
+        let f = self.f;
+        self.texto(ESQ, y + 0.27, &f.titulo_negrito, 6.5, titulo);
+        ALTURA_TITULO
+    }
+
+    /// Uma linha de campos lado a lado, a partir de [`ESQ`], todos com a altura do mais alto.
+    /// Devolve essa altura.
+    fn campos(&mut self, y: f32, campos: &[(f32, &str, String)]) -> f32 {
+        let f = self.f;
+        let rotulo = |t: &str| f.titulo.largura(t, TAMANHO_ROTULO) / CM;
+        let valor = |t: &str, tamanho: f32| f.conteudo.largura(t, tamanho) / CM;
+        let m = Medida {
+            rotulo: &rotulo,
+            valor: &valor,
+        };
+        let medidos: Vec<CampoMedido> = campos.iter().map(|(w, r, v)| medir_campo(r, v, *w, &m)).collect();
+        let altura = medidos.iter().map(|c| c.altura).fold(ALTURA_CAMPO, f32::max);
+        let mut x = ESQ;
+        for ((w, rotulo, valor), c) in campos.iter().zip(&medidos) {
+            self.reg.campos.push(((*rotulo).to_owned(), valor.clone()));
+            self.caixa(x, y, *w, altura);
+            for (i, l) in c.rotulo.iter().enumerate() {
+                let base = y + ROTULO_BASE + ROTULO_PASSO * i as f32;
+                self.texto(x + MARGEM_CELULA, base, &f.titulo, TAMANHO_ROTULO, l);
+            }
+            let base = y + ROTULO_BASE + ROTULO_PASSO * (c.rotulo.len().max(1) - 1) as f32 + VALOR_DESCIDA;
+            for (i, l) in c.valor.iter().enumerate() {
+                self.texto(
+                    x + MARGEM_CELULA,
+                    base + VALOR_PASSO * i as f32,
+                    &f.conteudo,
+                    c.tamanho,
+                    l,
+                );
+            }
+            x += w;
+        }
+        altura
     }
 
     fn barras(&mut self, x: f32, y: f32, largura: f32, altura: f32, larguras: &[u8]) {
@@ -259,135 +448,339 @@ impl Pintor<'_> {
             }
             cursor += w;
         }
-        if let Some(caminho) = pb.finish() {
-            self.preto();
-            self.s.draw_path(&caminho);
+        if let (Some(s), Some(caminho)) = (&mut self.s, pb.finish()) {
+            s.draw_path(&caminho);
         }
     }
 
     /// Marca d'água inclinada, centrada em (10,5 cm; `centro_y` cm).
-    fn marca(&mut self, fonte: &Fonte, texto: &str, centro_y: f32) {
-        self.textos.push(texto.to_owned());
+    fn marca(&mut self, texto: &str, centro_y: f32) {
+        self.reg.textos.push(texto.to_owned());
+        let fonte = &self.f.titulo_negrito;
         let tamanho = 60.0;
         let largura = fonte.largura(texto, tamanho);
         let (cx, cy) = (10.5 * CM, centro_y * CM);
         self.preencher(luma::Color::new(190).into());
-        self.s.push_transform(&Transform::from_rotate_at(-35.0, cx, cy));
-        self.s.draw_text(
-            Point::from_xy(cx - largura / 2.0, cy),
-            fonte.krilla.clone(),
-            tamanho,
-            texto,
-            false,
-            TextDirection::Auto,
-        );
-        self.s.pop();
+        if let Some(s) = &mut self.s {
+            s.push_transform(&Transform::from_rotate_at(-35.0, cx, cy));
+            s.draw_text(
+                Point::from_xy(cx - largura / 2.0, cy),
+                fonte.krilla.clone(),
+                tamanho,
+                texto,
+                false,
+                TextDirection::Auto,
+            );
+            s.pop();
+        }
         self.preto();
     }
 }
 
-/// Cabeçalho de toda folha: marca de homologação, emitente, DANFE com número, série e folha, e a
-/// chave com o código de barras.
-fn cabecalho(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8], folha: usize, total: usize) {
+/// Canhoto no topo da 1ª folha, com a linha tracejada; devolve onde o resto começa.
+fn canhoto(p: &mut Pintor, d: &DadosDanfe, y: f32) -> f32 {
+    let f = p.f;
+    let w = 15.5;
+    let recebemos = format!(
+        "RECEBEMOS DE {} OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO",
+        d.emitente.nome
+    );
+    let ultima = p.paragrafo(ESQ + MARGEM_CELULA, y + 0.3, w - 0.2, &f.titulo, 6.0, 0.25, &recebemos);
+    let topo = ultima - y + 0.15;
+    let assinatura = 0.75;
+    let altura = (topo + assinatura).max(1.4);
+    p.caixa(ESQ, y, w, topo);
+    p.caixa(ESQ, y + topo, 4.0, altura - topo);
+    let base = y + topo + 0.27;
+    p.texto(
+        ESQ + MARGEM_CELULA,
+        base,
+        &f.titulo,
+        TAMANHO_ROTULO,
+        "DATA DE RECEBIMENTO",
+    );
+    p.caixa(ESQ + 4.0, y + topo, w - 4.0, altura - topo);
+    let rotulo = "IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR";
+    p.texto(ESQ + 4.0 + MARGEM_CELULA, base, &f.titulo, TAMANHO_ROTULO, rotulo);
+    let x = ESQ + w;
+    p.caixa(x, y, LARGURA - w, altura);
+    p.texto(x + 1.2, y + 0.45, &f.titulo_negrito, 10.0, "NF-e");
+    let numero = format!("Nº {}", formato::numero_nf(&d.numero));
+    p.texto(x + 0.3, y + 0.9, &f.titulo_negrito, 8.0, &numero);
+    let serie = format!("SÉRIE {}", formato::serie(&d.serie));
+    p.texto(x + 0.3, y + 1.25, &f.titulo_negrito, 8.0, &serie);
+    p.tracejado(y + altura + 0.2);
+    y + altura + 0.4
+}
+
+/// Cabeçalho de toda folha: marcas, emitente, DANFE com tipo, número, série e folha, e a chave com
+/// o código de barras. Devolve onde o resto começa.
+fn cabecalho(p: &mut Pintor, d: &DadosDanfe, barras: &[u8], folha: usize, total: usize, y: f32) -> f32 {
+    let f = p.f;
     if d.homologacao {
-        p.marca(&f.titulo_negrito, "SEM VALOR FISCAL", 16.0);
+        p.marca("SEM VALOR FISCAL", 16.0);
     }
     if d.cancelada {
-        p.marca(&f.titulo_negrito, "CANCELADA", 22.0);
+        p.marca("CANCELADA", 22.0);
     }
-    // Cabeçalho: emitente à esquerda, DANFE no meio, código de barras à direita.
-    p.caixa(ESQ, 1.0, 7.5, 3.4);
-    p.texto(ESQ + 0.2, 1.6, &f.titulo_negrito, 9.0, &d.emitente.nome);
-    p.texto(
-        ESQ + 0.2,
-        2.2,
-        &f.conteudo,
-        6.5,
-        &endereco_resumido(&d.emitente.endereco),
-    );
-    p.texto(
-        ESQ + 0.2,
-        2.7,
-        &f.conteudo,
-        7.0,
-        &format!("CNPJ {}", d.emitente.documento),
-    );
-    p.texto(ESQ + 0.2, 3.2, &f.conteudo, 7.0, &format!("IE {}", d.emitente.ie));
+    // Emitente à esquerda: a razão social em 9 pt (7 pt se passar de 2 linhas) e o endereço.
+    let w = 7.5;
+    let util = w - 0.4;
+    let nome = &d.emitente.nome;
+    let linhas_em_9 = quebrar(nome, util, &|t| f.titulo_negrito.largura(t, 9.0) / CM).len();
+    let tamanho_nome = if linhas_em_9 > 2 { 7.0 } else { 9.0 };
+    let mut base = p.paragrafo(ESQ + 0.2, y + 0.6, util, &f.titulo_negrito, tamanho_nome, 0.38, nome) + 0.15;
+    let e = &d.emitente.endereco;
+    let cep = if e.cep.is_empty() {
+        String::new()
+    } else {
+        format!("CEP {}", formato::cep(&e.cep))
+    };
+    let fone = if e.fone.is_empty() {
+        String::new()
+    } else {
+        format!("Fone: {}", formato::fone(&e.fone))
+    };
+    let linhas = [
+        juntar(&[&logradouro(e), &e.bairro], " – "),
+        juntar(&[&juntar(&[&e.municipio, &e.uf], "/"), &cep], " – "),
+        fone,
+    ];
+    for l in linhas.iter().filter(|l| !l.is_empty()) {
+        base = p.paragrafo(ESQ + 0.2, base + 0.32, util, &f.conteudo, 7.0, 0.32, l);
+    }
+    let altura = (base - y + 0.25).max(3.4);
+    p.caixa(ESQ, y, w, altura);
 
-    p.caixa(ESQ + 7.5, 1.0, 3.2, 3.4);
-    p.texto(ESQ + 8.3, 1.7, &f.titulo_negrito, 13.0, "DANFE");
-    p.texto(ESQ + 7.65, 2.2, &f.conteudo, 5.5, "Documento Auxiliar da");
-    p.texto(ESQ + 7.65, 2.5, &f.conteudo, 5.5, "Nota Fiscal Eletrônica");
-    p.texto(ESQ + 7.65, 3.0, &f.conteudo, 7.0, "1 - Saída");
-    p.texto(ESQ + 7.65, 3.5, &f.titulo_negrito, 8.0, &format!("Nº {}", d.numero));
-    p.texto(ESQ + 7.65, 3.95, &f.titulo_negrito, 8.0, &format!("Série {}", d.serie));
-    p.texto(
-        ESQ + 9.15,
-        3.95,
-        &f.titulo_negrito,
-        8.0,
-        &format!("Folha {folha}/{total}"),
-    );
+    // DANFE no meio.
+    let x = ESQ + w;
+    p.caixa(x, y, 3.2, altura);
+    p.texto(x + 0.8, y + 0.6, &f.titulo_negrito, 13.0, "DANFE");
+    p.texto(x + 0.15, y + 0.95, &f.titulo, TAMANHO_ROTULO, "DOCUMENTO AUXILIAR DA");
+    p.texto(x + 0.15, y + 1.2, &f.titulo, TAMANHO_ROTULO, "NOTA FISCAL ELETRÔNICA");
+    p.texto(x + 0.15, y + 1.6, &f.conteudo, 7.0, "0 - ENTRADA");
+    p.texto(x + 0.15, y + 1.9, &f.conteudo, 7.0, "1 - SAÍDA");
+    p.caixa(x + 2.3, y + 1.35, 0.6, 0.6);
+    p.texto(x + 2.47, y + 1.82, &f.titulo_negrito, 10.0, &d.tipo_nf);
+    let numero = format!("Nº {}", formato::numero_nf(&d.numero));
+    p.texto(x + 0.15, y + 2.4, &f.titulo_negrito, 8.0, &numero);
+    let serie = format!("SÉRIE {}", formato::serie(&d.serie));
+    p.texto(x + 0.15, y + 2.75, &f.titulo_negrito, 8.0, &serie);
+    let folhas = format!("FOLHA {folha}/{total}");
+    p.texto(x + 0.15, y + 3.1, &f.titulo_negrito, 8.0, &folhas);
 
-    p.caixa(ESQ + 10.7, 1.0, 8.3, 3.4);
-    p.barras(ESQ + 11.1, 1.2, 7.5, 1.2, barras);
-    p.texto(ESQ + 10.8, 2.8, &f.titulo, 5.5, "CHAVE DE ACESSO");
-    p.texto(ESQ + 10.8, 3.2, &f.conteudo, 7.5, &chave_formatada(&d.chave));
-    p.texto(
-        ESQ + 10.8,
-        3.85,
-        &f.conteudo,
-        6.5,
-        "Consulta em www.nfe.fazenda.gov.br/portal",
-    );
+    // Chave e código de barras à direita.
+    let x = x + 3.2;
+    p.caixa(x, y, LARGURA - w - 3.2, altura);
+    p.barras(x + 0.4, y + 0.2, 7.5, 1.2, barras);
+    p.texto(x + 0.1, y + 1.75, &f.titulo, TAMANHO_ROTULO, "CHAVE DE ACESSO");
+    p.texto(x + 0.1, y + 2.15, &f.conteudo, 7.5, &chave_formatada(&d.chave));
+    let consulte = "Consulte a autenticidade no portal nacional da NF-e";
+    p.texto(x + 0.1, y + 2.65, &f.conteudo, 6.5, consulte);
+    let portal = "www.nfe.fazenda.gov.br/portal ou no site da SEFAZ autorizadora";
+    p.texto(x + 0.1, y + 2.95, &f.conteudo, 6.5, portal);
+    y + altura + 0.15
 }
 
-/// Quadros que só a 1ª folha tem: natureza e protocolo, destinatário e cálculo do imposto.
-fn quadros_da_primeira(p: &mut Pintor, f: &Fontes, d: &DadosDanfe) {
-    let mut y = 4.6;
-    p.campo(f, ESQ, y, 11.0, "NATUREZA DA OPERAÇÃO", &d.natureza_operacao);
-    p.campo(
-        f,
-        ESQ + 11.0,
-        y,
-        8.0,
-        "PROTOCOLO DE AUTORIZAÇÃO DE USO",
-        &format!("{} {}", d.protocolo, d.data_autorizacao),
-    );
-    y += 1.2;
-    p.texto(ESQ, y, &f.titulo_negrito, 7.0, "DESTINATÁRIO");
-    y += 0.15;
-    p.campo(f, ESQ, y, 13.0, "NOME / RAZÃO SOCIAL", &d.destinatario.nome);
-    p.campo(f, ESQ + 13.0, y, 6.0, "CNPJ / CPF", &d.destinatario.documento);
-    y += 0.85;
-    p.campo(
-        f,
-        ESQ,
-        y,
-        13.0,
-        "ENDEREÇO",
-        &endereco_resumido(&d.destinatario.endereco),
-    );
-    p.campo(f, ESQ + 13.0, y, 6.0, "DATA DE EMISSÃO", &d.emissao);
-    y += 1.2;
-    p.texto(ESQ, y, &f.titulo_negrito, 7.0, "CÁLCULO DO IMPOSTO");
-    y += 0.15;
-    p.campo(f, ESQ, y, 4.75, "VALOR TOTAL DOS PRODUTOS", &d.totais.v_prod);
-    p.campo(f, ESQ + 4.75, y, 4.75, "VALOR DO IBS", &d.totais.v_ibs_uf);
-    p.campo(f, ESQ + 9.5, y, 4.75, "VALOR DA CBS", &d.totais.v_cbs);
-    p.campo(f, ESQ + 14.25, y, 4.75, "VALOR TOTAL DA NOTA", &d.totais.v_nf);
-    y += 1.2;
-    debug_assert!((y + 0.15 - INICIO_ITENS_PRIMEIRA).abs() < 0.01);
+/// Campos condicionados (NT 2026.010, 4.4): só entram os que têm a tag no XML.
+fn condicionados(w: f32, lista: &[(&'static str, &Option<String>)]) -> Vec<(f32, &'static str, String)> {
+    lista
+        .iter()
+        .filter_map(|(r, v)| v.as_deref().map(|v| (w, *r, formato::decimal(v))))
+        .collect()
 }
 
-/// Quadro de produtos a partir de `y`: rótulos das colunas e as linhas, cada uma com a altura do
-/// texto mais longo dela.
-fn itens(p: &mut Pintor, f: &Fontes, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
-    p.texto(ESQ, y - 0.15, &f.titulo_negrito, 7.0, titulo);
+/// Quadros que só a 1ª folha tem, de natureza e protocolo até transportador e volumes. Devolve
+/// onde o quadro de produtos começa.
+fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
+    let dec = formato::decimal;
+    let protocolo = if d.protocolo.is_empty() {
+        String::new()
+    } else {
+        let quando = &d.data_autorizacao;
+        format!("{} – {} {}", d.protocolo, formato::data(quando), formato::hora(quando))
+    };
+    y += p.campos(
+        y,
+        &[
+            (11.0, "NATUREZA DA OPERAÇÃO", d.natureza_operacao.clone()),
+            (8.0, "PROTOCOLO DE AUTORIZAÇÃO DE USO", protocolo),
+        ],
+    );
+    let em = &d.emitente;
+    y += p.campos(
+        y,
+        &[
+            (3.4, "INSCRIÇÃO ESTADUAL", em.ie.clone()),
+            (3.8, "CÓDIGO DO REGIME TRIBUTÁRIO", regime_tributario(&em.crt)),
+            (3.8, "INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", em.iest.clone()),
+            (3.4, "CNPJ / CPF", formato::documento(&em.documento)),
+            // Campo reservado: a NT 2026.010 ainda não definiu a tag (4.2 e 4.4).
+            (4.6, "TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS", String::new()),
+        ],
+    ) + 0.1;
+
+    let de = &d.destinatario;
+    let e = &de.endereco;
+    y += p.titulo(y, "DESTINATÁRIO / REMETENTE");
+    y += p.campos(
+        y,
+        &[
+            (11.4, "NOME / RAZÃO SOCIAL", de.nome.clone()),
+            (4.4, "CNPJ / CPF", formato::documento(&de.documento)),
+            (3.2, "DATA DE EMISSÃO", formato::data(&d.emissao)),
+        ],
+    );
+    y += p.campos(
+        y,
+        &[
+            (9.0, "ENDEREÇO", logradouro(e)),
+            (4.2, "BAIRRO / DISTRITO", e.bairro.clone()),
+            (2.6, "CEP", formato::cep(&e.cep)),
+            (3.2, "DATA DE ENTRADA / SAÍDA", formato::data(&d.saida_entrada)),
+        ],
+    );
+    y += p.campos(
+        y,
+        &[
+            (6.6, "MUNICÍPIO", e.municipio.clone()),
+            (3.4, "FONE / FAX", formato::fone(&e.fone)),
+            (1.0, "UF", e.uf.clone()),
+            (4.8, "INSCRIÇÃO ESTADUAL", de.ie.clone()),
+            (3.2, "HORA DE SAÍDA", formato::hora(&d.saida_entrada)),
+        ],
+    ) + 0.1;
+
+    let t = &d.totais;
+    let sexto = LARGURA / 6.0;
+    y += p.titulo(y, "TOTAL DOS PRODUTOS E TOTAL DA NOTA");
+    y += p.campos(
+        y,
+        &[
+            (sexto, "VALOR TOTAL DOS PRODUTOS", dec(&t.v_prod)),
+            (sexto, "VALOR DO FRETE", dec(&t.v_frete)),
+            (sexto, "VALOR DO SEGURO", dec(&t.v_seg)),
+            (sexto, "DESCONTO", dec(&t.v_desc)),
+            (sexto, "OUTRAS DESPESAS", dec(&t.v_outro)),
+            (sexto, "VALOR TOTAL DA NOTA", dec(&t.v_nf)),
+        ],
+    ) + 0.1;
+
+    let quinto = LARGURA / 5.0;
+    y += p.titulo(y, "TOTAL DO ICMS / IPI");
+    y += p.campos(
+        y,
+        &[
+            (quinto, "BASE DE CÁLCULO DO ICMS", dec(&t.v_bc)),
+            (quinto, "VALOR DO ICMS", dec(&t.v_icms)),
+            (quinto, "BASE DE CÁLCULO DO ICMS ST", dec(&t.v_bc_st)),
+            (quinto, "VALOR DO ICMS ST", dec(&t.v_st)),
+            (quinto, "VALOR DO IPI", dec(&t.v_ipi)),
+        ],
+    );
+    let mut fcp = vec![
+        (quinto, "VALOR DO FCP", dec(&t.v_fcp)),
+        (quinto, "VALOR DO FCP RETIDO POR ST", dec(&t.v_fcp_st)),
+    ];
+    fcp.extend(condicionados(
+        quinto,
+        &[
+            ("VALOR DO DIFAL NA UF DE DESTINO", &t.v_icms_uf_dest),
+            ("VALOR DO FCP NA UF DE DESTINO", &t.v_fcp_uf_dest),
+        ],
+    ));
+    y += p.campos(y, &fcp);
+    let mono_icms = condicionados(
+        quinto,
+        &[
+            ("BC DO ICMS MONOFÁSICO", &t.q_bc_mono),
+            ("VALOR DO ICMS MONOFÁSICO", &t.v_icms_mono),
+            ("BC DO ICMS MONOFÁSICO POR RETENÇÃO", &t.q_bc_mono_reten),
+            ("VALOR DO ICMS MONOFÁSICO POR RETENÇÃO", &t.v_icms_mono_reten),
+        ],
+    );
+    if !mono_icms.is_empty() {
+        y += p.campos(y, &mono_icms);
+    }
+    y += 0.1;
+
+    y += p.titulo(y, "TOTAL DO IBS / CBS / IS");
+    y += p.campos(
+        y,
+        &[
+            (quinto, "VALOR DA CBS", dec(&t.v_cbs)),
+            (quinto, "VALOR DO IBS UF", dec(&t.v_ibs_uf)),
+            (quinto, "VALOR DO IBS MUNICÍPIO", dec(&t.v_ibs_mun)),
+            (quinto, "VALOR DO IMPOSTO SELETIVO", dec(&t.v_is)),
+        ],
+    );
+    let mono = condicionados(
+        quinto,
+        &[
+            ("VALOR DO IBS MONOFÁSICO", &t.v_ibs_mono),
+            ("VALOR DA CBS MONOFÁSICA", &t.v_cbs_mono),
+            ("VALOR DO IBS MONOFÁSICO POR RETENÇÃO", &t.v_ibs_mono_reten),
+            ("VALOR DA CBS MONOFÁSICA POR RETENÇÃO", &t.v_cbs_mono_reten),
+        ],
+    );
+    if !mono.is_empty() {
+        y += p.campos(y, &mono);
+    }
+    y += 0.1;
+
+    let tr = &d.transporte;
+    y += p.titulo(y, "TRANSPORTADOR / VOLUMES TRANSPORTADOS");
+    y += p.campos(
+        y,
+        &[
+            (5.4, "RAZÃO SOCIAL", tr.nome.clone()),
+            (4.2, "FRETE POR CONTA", modalidade_frete(&tr.modalidade)),
+            (2.2, "CÓDIGO ANTT", tr.antt.clone()),
+            (2.2, "PLACA DO VEÍCULO", tr.placa.clone()),
+            (1.0, "UF", tr.uf_veiculo.clone()),
+            (4.0, "CNPJ / CPF", formato::documento(&tr.documento)),
+        ],
+    );
+    y += p.campos(
+        y,
+        &[
+            (8.6, "ENDEREÇO", tr.endereco.clone()),
+            (5.0, "MUNICÍPIO", tr.municipio.clone()),
+            (1.0, "UF", tr.uf.clone()),
+            (4.4, "INSCRIÇÃO ESTADUAL", tr.ie.clone()),
+        ],
+    );
+    let sem_volume = [Volume::default()];
+    let volumes = if tr.volumes.is_empty() {
+        &sem_volume[..]
+    } else {
+        &tr.volumes[..]
+    };
+    for v in volumes {
+        y += p.campos(
+            y,
+            &[
+                (2.4, "QUANTIDADE", v.quantidade.clone()),
+                (3.6, "ESPÉCIE", v.especie.clone()),
+                (3.4, "MARCA", v.marca.clone()),
+                (3.4, "NUMERAÇÃO", v.numeracao.clone()),
+                (3.1, "PESO BRUTO", peso(&v.peso_bruto)),
+                (3.1, "PESO LÍQUIDO", peso(&v.peso_liquido)),
+            ],
+        );
+    }
+    y + 0.1
+}
+
+/// Quadro de produtos a partir de `y`: título, rótulos das colunas e as linhas, cada uma com a
+/// altura do texto mais longo dela.
+fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
+    let f = p.f;
+    y += p.titulo(y, titulo);
     let mut x = ESQ;
     for (w, rotulo) in COLUNAS {
         p.caixa(x, y, w, ALTURA_ROTULOS);
-        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, 5.5, rotulo);
+        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, TAMANHO_ROTULO, rotulo);
         x += w;
     }
     debug_assert!((x - ESQ - LARGURA).abs() < 0.01);
@@ -406,19 +799,36 @@ fn itens(p: &mut Pintor, f: &Fontes, titulo: &str, mut y: f32, linhas: &[LinhaIt
     }
 }
 
+const TITULO_ITENS: &str = "DADOS DOS PRODUTOS / SERVIÇOS";
+const TITULO_ITENS_CONTINUACAO: &str = "DADOS DOS PRODUTOS / SERVIÇOS (CONTINUAÇÃO)";
+
 /// Gera o PDF do DANFE a partir do `nfeProc`.
 pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
-    gerar_com_textos(proc_xml, fontes, false).map(|(pdf, _)| pdf)
+    gerar_com_registro(proc_xml, fontes, false).map(|(pdf, _)| pdf)
 }
 
 /// Gera o PDF do DANFE de uma nota cancelada: o mesmo da [`gerar_danfe`], com a marca "CANCELADA"
 /// em todas as folhas (spec 0005, R9).
 pub fn gerar_danfe_cancelada(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
-    gerar_com_textos(proc_xml, fontes, true).map(|(pdf, _)| pdf)
+    gerar_com_registro(proc_xml, fontes, true).map(|(pdf, _)| pdf)
 }
 
-/// Gera o PDF e devolve também os textos desenhados em cada folha.
-fn gerar_com_textos(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Result<(Vec<u8>, Vec<Vec<String>>), ErroPdf> {
+/// Onde o quadro de produtos começa na 1ª folha e nas de continuação, medido sem desenhar.
+fn inicio_dos_itens(d: &DadosDanfe, fontes: &Fontes, barras: &[u8]) -> (f32, f32) {
+    let mut p = Pintor {
+        s: None,
+        f: fontes,
+        reg: Registro::default(),
+    };
+    let y = canhoto(&mut p, d, TOPO);
+    let y = cabecalho(&mut p, d, barras, 1, 1, y);
+    let primeira = quadros_da_primeira(&mut p, d, y);
+    let demais = cabecalho(&mut p, d, barras, 1, 1, TOPO);
+    (primeira, demais)
+}
+
+/// Gera o PDF e devolve também o que foi desenhado em cada folha.
+fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Result<(Vec<u8>, Vec<Registro>), ErroPdf> {
     let d = DadosDanfe {
         cancelada,
         ..ler(proc_xml)?
@@ -426,38 +836,42 @@ fn gerar_com_textos(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Result<
     let barras = code128::codificar(&d.chave)?;
     let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
     let linhas = linhas_dos_itens(&d.itens, &medir);
-    let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
+    let (inicio_primeira, inicio_demais) = inicio_dos_itens(&d, fontes, &barras);
+    let area = |inicio: f32| FIM_DA_FOLHA - inicio - ALTURA_TITULO - ALTURA_ROTULOS;
+    let folhas = paginar(
+        &linhas.iter().map(|l| l.altura).collect::<Vec<_>>(),
+        area(inicio_primeira),
+        area(inicio_demais),
+    );
     let mut documento = Document::new();
-    let mut textos = Vec::with_capacity(folhas.len());
+    let mut registros = Vec::with_capacity(folhas.len());
     for (n, faixa) in folhas.iter().enumerate() {
         let mut pagina = documento.start_page_with(PageSettings::from_wh(595.28, 841.89).expect("A4"));
         {
             let mut p = Pintor {
-                s: pagina.surface(),
-                textos: Vec::new(),
+                s: Some(pagina.surface()),
+                f: fontes,
+                reg: Registro::default(),
             };
             p.preto();
-            cabecalho(&mut p, fontes, &d, &barras, n + 1, folhas.len());
             if n == 0 {
-                quadros_da_primeira(&mut p, fontes, &d);
-                itens(
-                    &mut p,
-                    fontes,
-                    "DADOS DO PRODUTO",
-                    INICIO_ITENS_PRIMEIRA,
-                    &linhas[faixa.clone()],
-                );
+                let y = canhoto(&mut p, &d, TOPO);
+                let y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), y);
+                let y = quadros_da_primeira(&mut p, &d, y);
+                itens(&mut p, TITULO_ITENS, y, &linhas[faixa.clone()]);
             } else {
-                let titulo = "DADOS DO PRODUTO (CONTINUAÇÃO)";
-                itens(&mut p, fontes, titulo, INICIO_ITENS_DEMAIS, &linhas[faixa.clone()]);
+                let y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), TOPO);
+                itens(&mut p, TITULO_ITENS_CONTINUACAO, y, &linhas[faixa.clone()]);
             }
-            p.s.finish();
-            textos.push(p.textos);
+            if let Some(s) = p.s.take() {
+                s.finish();
+            }
+            registros.push(p.reg);
         }
         pagina.finish();
     }
     let pdf = documento.finish().map_err(|e| ErroPdf::Pdf(format!("{e:?}")))?;
-    Ok((pdf, textos))
+    Ok((pdf, registros))
 }
 
 #[cfg(test)]
@@ -509,6 +923,10 @@ mod tests {
         t.chars().count() as f32 * 0.1
     }
 
+    /// Áreas de itens de teste: 1ª folha e continuação (cm).
+    const AREA_PRIMEIRA: f32 = 8.0;
+    const AREA_DEMAIS: f32 = 22.0;
+
     #[test]
     fn le_todos_os_det_na_ordem() {
         let d = ler(&proc_com(3, 2)).unwrap();
@@ -532,33 +950,64 @@ mod tests {
         assert_eq!(quebrar("cabe", 6.3, &medir), ["cabe"]);
     }
 
+    /// Spec 0007, caso de borda: texto longo num campo de uma linha quebra dentro da largura do
+    /// campo, sem cortar, e o campo cresce para baixo em vez de invadir o vizinho.
+    #[test]
+    fn campo_longo_nao_invade() {
+        // 0,1 cm por caractere a 8 pt, 0,09 a 7 pt; rótulo 0,05.
+        let rotulo = |t: &str| t.chars().count() as f32 * 0.05;
+        let valor = |t: &str, tamanho: f32| t.chars().count() as f32 * if tamanho >= 8.0 { 0.1 } else { 0.09 };
+        let m = Medida {
+            rotulo: &rotulo,
+            valor: &valor,
+        };
+        let curto = medir_campo("CNPJ / CPF", "11.222.333/0001-81", 3.4, &m);
+        assert_eq!(curto.valor, ["11.222.333/0001-81"]);
+        assert_eq!(curto.tamanho, 8.0);
+        assert_eq!(curto.altura, ALTURA_CAMPO);
+        // Não cabe em 8 pt, cabe em 7 pt: uma linha só, corpo menor.
+        let medio = medir_campo("X", &"a".repeat(35), 3.4, &m);
+        assert_eq!((medio.valor.len(), medio.tamanho), (1, 7.0));
+        // Nem em 7 pt: quebra em linhas de 7 pt que cabem na largura útil.
+        let longo = medir_campo("NOME / RAZÃO SOCIAL", &descricao_longa(), 5.0, &m);
+        assert!(longo.valor.len() > 1);
+        assert!(longo.valor.iter().all(|l| valor(l, 7.0) <= 5.0 - 2.0 * MARGEM_CELULA));
+        assert_eq!(longo.valor.join(" "), descricao_longa());
+        assert!(longo.altura > ALTURA_CAMPO);
+        // Rótulo mais largo que o campo também quebra.
+        let rotulo_longo = medir_campo("INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", "", 1.5, &m);
+        assert!(rotulo_longo.rotulo.len() > 1);
+        assert!(rotulo_longo.valor.is_empty());
+    }
+
     /// Spec 0004, CA13: 1 item cabe numa folha só.
     #[test]
     fn um_item_uma_folha() {
         let d = ler(PROC).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
-        let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
-        assert_eq!(folhas.len(), 1);
-        assert_eq!(folhas[0], 0..1);
+        let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
+        let folhas = paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS);
+        assert_eq!(folhas, vec![0..1]);
     }
 
     /// Spec 0004, CA13: itens para 3 folhas aparecem uma vez cada, na ordem, e a descrição longa
     /// aparece inteira.
     #[test]
     fn tres_folhas_em_ordem() {
-        let d = ler(&proc_com(100, 50)).unwrap();
+        let d = ler(&proc_com(80, 50)).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
-        let folhas = paginar(&linhas.iter().map(|l| l.altura).collect::<Vec<_>>());
+        let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
+        let folhas = paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS);
         assert_eq!(folhas.len(), 3, "{folhas:?}");
         assert_eq!(folhas[0].start, 0);
         assert!(folhas.windows(2).all(|f| f[0].end == f[1].start));
-        assert_eq!(folhas[2].end, 100);
+        assert_eq!(folhas[2].end, 80);
         assert!(folhas.iter().all(|f| !f.is_empty()));
         let codigos: Vec<String> = folhas
             .iter()
             .flat_map(|f| linhas[f.clone()].iter().map(|l| l.celulas[0].concat()))
             .collect();
-        assert_eq!(codigos, (1..=100).map(|i| format!("C{i}")).collect::<Vec<_>>());
+        assert_eq!(codigos, (1..=80).map(|i| format!("C{i}")).collect::<Vec<_>>());
         let longa = &linhas[49];
         assert!(longa.celulas[1].len() > 1);
         assert_eq!(longa.celulas[1].join(" "), descricao_longa());
@@ -569,15 +1018,18 @@ mod tests {
     /// para a próxima.
     #[test]
     fn item_no_fim_da_folha() {
-        let area = FIM_DA_FOLHA - INICIO_ITENS_PRIMEIRA - ALTURA_ROTULOS;
-        let mut alturas = vec![0.5; 36];
-        alturas.push(area - 18.0);
+        let mut alturas = vec![0.5; 10];
+        alturas.push(AREA_PRIMEIRA - 5.0);
         alturas.push(0.5);
-        let folhas = paginar(&alturas);
-        assert_eq!(folhas, [0..37, 37..38]);
-        assert_eq!(paginar(&[]).first(), Some(&(0..0)));
+        assert_eq!(paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS), [0..11, 11..12]);
+        assert_eq!(paginar(&[], AREA_PRIMEIRA, AREA_DEMAIS), vec![0..0]);
         // Item mais alto que a folha inteira: fica sozinho, sem laço infinito.
-        assert_eq!(paginar(&[0.5, 40.0, 0.5]), [0..1, 1..2, 2..3]);
+        assert_eq!(
+            paginar(&[0.5, 40.0, 0.5], AREA_PRIMEIRA, AREA_DEMAIS),
+            [0..1, 1..2, 2..3]
+        );
+        // Sem espaço para nenhum item na 1ª folha: os itens vão todos para a continuação.
+        assert_eq!(paginar(&[0.5, 0.5], 0.2, AREA_DEMAIS), [0..0, 0..2]);
     }
 
     fn fontes_ou_pula() -> Option<Fontes> {
@@ -600,45 +1052,282 @@ mod tests {
             .count()
     }
 
+    impl Registro {
+        /// Valores dos campos com este rótulo, na ordem em que foram desenhados.
+        fn valores(&self, rotulo: &str) -> Vec<&str> {
+            self.campos
+                .iter()
+                .filter(|(r, _)| r == rotulo)
+                .map(|(_, v)| v.as_str())
+                .collect()
+        }
+
+        /// O valor do único campo com este rótulo.
+        fn valor(&self, rotulo: &str) -> &str {
+            match self.valores(rotulo)[..] {
+                [v] => v,
+                ref outros => panic!("{rotulo}: esperado 1 campo, há {outros:?}"),
+            }
+        }
+
+        fn tem(&self, texto: &str) -> bool {
+            self.textos.iter().any(|t| t == texto)
+        }
+
+        /// O texto desenhado logo depois de `texto`.
+        fn depois_de(&self, texto: &str) -> &str {
+            let i = self.textos.iter().position(|t| t == texto).unwrap();
+            &self.textos[i + 1]
+        }
+    }
+
+    fn registro(proc: &str) -> Option<Vec<Registro>> {
+        let fontes = fontes_ou_pula()?;
+        Some(gerar_com_registro(proc, &fontes, false).unwrap().1)
+    }
+
+    /// Spec 0007, CA1: o canhoto só na 1ª folha.
+    #[test]
+    fn canhoto_so_na_primeira() {
+        let Some(folhas) = registro(&proc_com(150, 50)) else {
+            return;
+        };
+        assert!(folhas.len() >= 3, "{}", folhas.len());
+        let recebemos = "RECEBEMOS DE Empresa de Teste Ltda OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO";
+        let primeira = &folhas[0];
+        let canhoto: String = primeira
+            .textos
+            .iter()
+            .take_while(|t| *t != "DATA DE RECEBIMENTO")
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(canhoto.ends_with(recebemos), "{canhoto}");
+        for esperado in ["DATA DE RECEBIMENTO", "IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR", "NF-e"] {
+            assert!(primeira.tem(esperado), "falta {esperado}");
+        }
+        assert_eq!(primeira.textos.iter().filter(|t| *t == "Nº 000.000.123").count(), 2);
+        for (i, folha) in folhas.iter().enumerate().skip(1) {
+            assert!(!folha.tem("DATA DE RECEBIMENTO"), "folha {}", i + 1);
+            assert!(!folha.tem("NF-e"), "folha {}", i + 1);
+        }
+    }
+
+    /// Spec 0007, CA2: tipo da nota do `tpNF`, emitente completo, CRT, IE do substituto e o campo
+    /// reservado do regime do IBS/CBS vazios.
+    #[test]
+    fn tipo_da_nota_e_emitente() {
+        let Some(folhas) = registro(PROC) else { return };
+        let f = &folhas[0];
+        assert_eq!(f.depois_de("1 - SAÍDA"), "1");
+        for esperado in [
+            "Empresa de Teste Ltda",
+            "Rua de Teste, 100 – Centro",
+            "Sao Paulo/SP – CEP 01001-000",
+            "Fone: (11) 3000-0000",
+            "DOCUMENTO AUXILIAR DA",
+            "Nº 000.000.123",
+            "SÉRIE 001",
+            "FOLHA 1/1",
+            "Consulte a autenticidade no portal nacional da NF-e",
+        ] {
+            assert!(f.tem(esperado), "falta {esperado}: {:?}", f.textos);
+        }
+        assert_eq!(f.valor("INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO"), "");
+        assert_eq!(f.valor("CÓDIGO DO REGIME TRIBUTÁRIO"), "1 - SIMPLES NACIONAL");
+        assert_eq!(f.valor("TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS"), "");
+        assert_eq!(f.valores("INSCRIÇÃO ESTADUAL")[0], "111111111119");
+        assert_eq!(f.valores("CNPJ / CPF")[0], "11.222.333/0001-81");
+        assert_eq!(f.valor("NATUREZA DA OPERAÇÃO"), "Venda de mercadoria");
+        assert_eq!(
+            f.valor("PROTOCOLO DE AUTORIZAÇÃO DE USO"),
+            "135260000000001 – 01/12/2026 10:00:02"
+        );
+        let entrada = PROC.replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>");
+        let folhas = registro(&entrada).unwrap();
+        assert_eq!(folhas[0].depois_de("1 - SAÍDA"), "0");
+    }
+
+    /// Spec 0007, CA3: destinatário com CNPJ, IE, telefone e endereço completo; e com CPF, sem IE
+    /// nem telefone.
+    #[test]
+    fn destinatario_cnpj_e_cpf() {
+        let Some(folhas) = registro(PROC) else { return };
+        let f = &folhas[0];
+        assert!(f.tem("DESTINATÁRIO / REMETENTE"));
+        assert_eq!(
+            f.valor("NOME / RAZÃO SOCIAL"),
+            "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
+        );
+        assert_eq!(f.valores("CNPJ / CPF")[1], "12.ABC.345/01DE-35");
+        assert_eq!(f.valor("DATA DE EMISSÃO"), "01/12/2026");
+        assert_eq!(f.valores("ENDEREÇO")[0], "Rua do Cliente, 200 Sala 3");
+        assert_eq!(f.valor("BAIRRO / DISTRITO"), "Se");
+        assert_eq!(f.valor("CEP"), "01002-000");
+        assert_eq!(f.valores("MUNICÍPIO")[0], "Sao Paulo");
+        assert_eq!(f.valor("FONE / FAX"), "(11) 4000-0000");
+        assert_eq!(f.valores("UF")[0], "SP");
+        assert_eq!(f.valores("INSCRIÇÃO ESTADUAL")[1], "222222222220");
+        assert_eq!(f.valor("DATA DE ENTRADA / SAÍDA"), "");
+        assert_eq!(f.valor("HORA DE SAÍDA"), "");
+        let cpf = PROC
+            .replace("<CNPJ>12ABC34501DE35</CNPJ>", "<CPF>12345678909</CPF>")
+            .replace("<IE>222222222220</IE>", "")
+            .replace("<fone>1140000000</fone>", "")
+            .replace("<dhEmi>", "<dhSaiEnt>2026-12-02T08:30:00-03:00</dhSaiEnt><dhEmi>");
+        let folhas = registro(&cpf).unwrap();
+        let f = &folhas[0];
+        assert_eq!(f.valores("CNPJ / CPF")[1], "123.456.789-09");
+        assert_eq!(f.valores("INSCRIÇÃO ESTADUAL")[1], "");
+        assert_eq!(f.valor("FONE / FAX"), "");
+        assert_eq!(f.valor("DATA DE ENTRADA / SAÍDA"), "02/12/2026");
+        assert_eq!(f.valor("HORA DE SAÍDA"), "08:30:00");
+    }
+
+    /// Spec 0007, CA4 e CA8: os três blocos de totais da NT com os valores do XML; sem `ISTot`, o
+    /// Imposto Seletivo fica vazio, e os condicionados ausentes não aparecem.
+    #[test]
+    fn totais_da_nt() {
+        let proc = PROC.replace("<vNF>100.00</vNF>", "<vNF>1234.56</vNF>");
+        let Some(folhas) = registro(&proc) else {
+            return;
+        };
+        let f = &folhas[0];
+        for titulo in [
+            "TOTAL DOS PRODUTOS E TOTAL DA NOTA",
+            "TOTAL DO ICMS / IPI",
+            "TOTAL DO IBS / CBS / IS",
+        ] {
+            assert!(f.tem(titulo), "falta {titulo}");
+        }
+        for (rotulo, valor) in [
+            ("VALOR TOTAL DOS PRODUTOS", "100,00"),
+            ("VALOR DO FRETE", "0,00"),
+            ("VALOR DO SEGURO", "0,00"),
+            ("DESCONTO", "0,00"),
+            ("OUTRAS DESPESAS", "0,00"),
+            ("VALOR TOTAL DA NOTA", "1.234,56"),
+            ("BASE DE CÁLCULO DO ICMS", "0,00"),
+            ("VALOR DO ICMS", "0,00"),
+            ("BASE DE CÁLCULO DO ICMS ST", "0,00"),
+            ("VALOR DO ICMS ST", "0,00"),
+            ("VALOR DO IPI", "0,00"),
+            ("VALOR DO FCP", "0,00"),
+            ("VALOR DO FCP RETIDO POR ST", "0,00"),
+            ("VALOR DA CBS", "0,90"),
+            ("VALOR DO IBS UF", "0,10"),
+            ("VALOR DO IBS MUNICÍPIO", "0,00"),
+            ("VALOR DO IMPOSTO SELETIVO", ""),
+        ] {
+            assert_eq!(f.valor(rotulo), valor, "{rotulo}");
+        }
+        for ausente in [
+            "VALOR DO DIFAL NA UF DE DESTINO",
+            "VALOR DO FCP NA UF DE DESTINO",
+            "BC DO ICMS MONOFÁSICO",
+            "VALOR DO ICMS MONOFÁSICO",
+            "VALOR DO IBS MONOFÁSICO",
+            "VALOR DA CBS MONOFÁSICA POR RETENÇÃO",
+        ] {
+            assert!(f.valores(ausente).is_empty(), "{ausente} não devia aparecer");
+        }
+        let com = PROC
+            .replace("<vNF>100.00</vNF>", "<vNF>100.00</vNF><vICMSUFDest>1.00</vICMSUFDest>")
+            .replace(
+                "</IBSCBSTot>",
+                "<gMono><vIBSMono>2.00</vIBSMono><vCBSMono>3.00</vCBSMono><vIBSMonoReten>0.00</vIBSMonoReten><vCBSMonoReten>0.00</vCBSMonoReten><vIBSMonoRet>0.00</vIBSMonoRet><vCBSMonoRet>0.00</vCBSMonoRet></gMono></IBSCBSTot><ISTot><vIS>4.00</vIS></ISTot>",
+            );
+        let folhas = registro(&com).unwrap();
+        let f = &folhas[0];
+        assert_eq!(f.valor("VALOR DO DIFAL NA UF DE DESTINO"), "1,00");
+        assert!(f.valores("VALOR DO FCP NA UF DE DESTINO").is_empty());
+        assert_eq!(f.valor("VALOR DO IBS MONOFÁSICO"), "2,00");
+        assert_eq!(f.valor("VALOR DA CBS MONOFÁSICA POR RETENÇÃO"), "0,00");
+        assert_eq!(f.valor("VALOR DO IMPOSTO SELETIVO"), "4,00");
+    }
+
+    /// Spec 0007, CA5: o quadro de transporte aparece sempre; com `transporta` e `vol`, cada campo
+    /// no seu rótulo.
+    #[test]
+    fn transporte_sem_e_com_transportador() {
+        let Some(folhas) = registro(PROC) else { return };
+        let f = &folhas[0];
+        assert!(f.tem("TRANSPORTADOR / VOLUMES TRANSPORTADOS"));
+        assert_eq!(f.valor("FRETE POR CONTA"), "9 - Sem Ocorrência de Transporte");
+        for rotulo in [
+            "RAZÃO SOCIAL",
+            "CÓDIGO ANTT",
+            "PLACA DO VEÍCULO",
+            "QUANTIDADE",
+            "ESPÉCIE",
+            "PESO BRUTO",
+        ] {
+            assert_eq!(f.valor(rotulo), "", "{rotulo}");
+        }
+        let com = PROC.replace(
+            "<transp><modFrete>9</modFrete></transp>",
+            concat!(
+                "<transp><modFrete>0</modFrete><transporta><CNPJ>33444555000172</CNPJ><xNome>Transportadora de Teste</xNome>",
+                "<IE>444444444442</IE><xEnder>Rod. de Teste, km 10</xEnder><xMun>Campinas</xMun><UF>SP</UF></transporta>",
+                "<veicTransp><placa>ABC1D23</placa><UF>SP</UF><RNTC>12345678</RNTC></veicTransp>",
+                "<vol><qVol>2</qVol><esp>Caixa</esp><marca>ACME</marca><nVol>1-2</nVol><pesoL>10.500</pesoL><pesoB>11.250</pesoB></vol></transp>"
+            ),
+        );
+        let folhas = registro(&com).unwrap();
+        let f = &folhas[0];
+        assert_eq!(f.valor("FRETE POR CONTA"), "0 - Remetente");
+        assert_eq!(f.valor("RAZÃO SOCIAL"), "Transportadora de Teste");
+        assert_eq!(f.valores("CNPJ / CPF")[2], "33.444.555/0001-72");
+        assert_eq!(f.valor("CÓDIGO ANTT"), "12345678");
+        assert_eq!(f.valor("PLACA DO VEÍCULO"), "ABC1D23");
+        assert_eq!(f.valores("ENDEREÇO")[1], "Rod. de Teste, km 10");
+        assert_eq!(f.valores("MUNICÍPIO")[1], "Campinas");
+        assert_eq!(f.valores("INSCRIÇÃO ESTADUAL")[2], "444444444442");
+        assert_eq!(f.valor("QUANTIDADE"), "2");
+        assert_eq!(f.valor("ESPÉCIE"), "Caixa");
+        assert_eq!(f.valor("MARCA"), "ACME");
+        assert_eq!(f.valor("NUMERAÇÃO"), "1-2");
+        assert_eq!(f.valor("PESO BRUTO"), "11,250 kg");
+        assert_eq!(f.valor("PESO LÍQUIDO"), "10,500 kg");
+    }
+
     #[test]
     fn gera_pdf_de_varias_folhas() {
-        let Some(fontes) = fontes_ou_pula() else { return };
-        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, false).unwrap();
+        let Some(fontes) = fontes_ou_pula() else {
+            return;
+        };
+        let (pdf, folhas) = gerar_com_registro(&proc_com(150, 50), &fontes, false).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
-        // Toda folha tem o cabeçalho completo e "Folha X/3"; só a 1ª tem os quadros da nota.
-        assert_eq!(textos.len(), 3);
+        // Toda folha tem o cabeçalho completo e "FOLHA X/Y"; só a 1ª tem os quadros da nota.
+        let total = folhas.len();
+        assert!(total >= 3, "{total}");
+        assert_eq!(paginas(&pdf), total);
         let chave = chave_formatada("35261211222333000181550010000001231123456780");
-        for (i, folha) in textos.iter().enumerate() {
+        for (i, folha) in folhas.iter().enumerate() {
             for esperado in [
-                format!("Folha {}/3", i + 1),
+                format!("FOLHA {}/{total}", i + 1),
                 "DANFE".to_owned(),
                 "Empresa de Teste Ltda".to_owned(),
-                "Nº 123".to_owned(),
-                "Série 1".to_owned(),
+                "Nº 000.000.123".to_owned(),
+                "SÉRIE 001".to_owned(),
                 "CHAVE DE ACESSO".to_owned(),
                 chave.clone(),
                 "SEM VALOR FISCAL".to_owned(),
             ] {
-                assert!(folha.contains(&esperado), "folha {}: falta {esperado}", i + 1);
+                assert!(folha.tem(&esperado), "folha {}: falta {esperado}", i + 1);
             }
-            assert_eq!(folha.contains(&"DESTINATÁRIO".to_owned()), i == 0, "folha {}", i + 1);
+            assert_eq!(folha.tem("DESTINATÁRIO / REMETENTE"), i == 0, "folha {}", i + 1);
         }
-        assert!(textos[1].contains(&"DADOS DO PRODUTO (CONTINUAÇÃO)".to_owned()));
+        assert!(folhas[1].tem(TITULO_ITENS_CONTINUACAO));
         // Cada item aparece uma vez, na ordem, e a descrição longa inteira.
-        let codigos: Vec<&String> = textos
+        let codigos: Vec<&String> = folhas
             .iter()
-            .flatten()
+            .flat_map(|f| &f.textos)
             .filter(|t| t.starts_with('C') && t[1..].chars().all(|c| c.is_ascii_digit()) && t.len() > 1)
             .collect();
-        assert_eq!(
-            codigos,
-            (1..=100)
-                .map(|i| format!("C{i}"))
-                .collect::<Vec<_>>()
-                .iter()
-                .collect::<Vec<_>>()
-        );
-        let todos: Vec<&str> = textos.iter().flatten().map(String::as_str).collect();
+        let esperados: Vec<String> = (1..=150).map(|i| format!("C{i}")).collect();
+        assert_eq!(codigos, esperados.iter().collect::<Vec<_>>());
+        let todos: Vec<&str> = folhas.iter().flat_map(|f| &f.textos).map(String::as_str).collect();
         let inicio = todos
             .iter()
             .position(|t| descricao_longa().starts_with(t) && t.len() > 10)
@@ -654,16 +1343,6 @@ mod tests {
             juntas.push_str(t);
         }
         assert_eq!(juntas, descricao_longa());
-        let d = ler(&proc_com(100, 50)).unwrap();
-        let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
-        let folhas = paginar(
-            &linhas_dos_itens(&d.itens, &medir)
-                .iter()
-                .map(|l| l.altura)
-                .collect::<Vec<_>>(),
-        );
-        assert_eq!(folhas.len(), 3);
-        assert_eq!(paginas(&pdf), 3);
         // 990 itens também saem (limite do leiaute).
         let pdf = gerar_danfe(&proc_com(990, 1), &fontes).unwrap();
         assert!(paginas(&pdf) > 3);
@@ -672,39 +1351,37 @@ mod tests {
     /// Spec 0005, R9: a cancelada tem "CANCELADA" em todas as folhas, além de "SEM VALOR FISCAL".
     #[test]
     fn cancelada_tem_a_marca_em_todas_as_folhas() {
-        let Some(fontes) = fontes_ou_pula() else { return };
-        let (pdf, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, true).unwrap();
-        assert_eq!(paginas(&pdf), 3);
-        for (i, folha) in textos.iter().enumerate() {
-            assert!(folha.contains(&"CANCELADA".to_owned()), "folha {}", i + 1);
-            assert!(folha.contains(&"SEM VALOR FISCAL".to_owned()), "folha {}", i + 1);
+        let Some(fontes) = fontes_ou_pula() else {
+            return;
+        };
+        let (pdf, folhas) = gerar_com_registro(&proc_com(150, 50), &fontes, true).unwrap();
+        assert!(folhas.len() >= 3);
+        assert_eq!(paginas(&pdf), folhas.len());
+        for (i, folha) in folhas.iter().enumerate() {
+            assert!(folha.tem("CANCELADA"), "folha {}", i + 1);
+            assert!(folha.tem("SEM VALOR FISCAL"), "folha {}", i + 1);
         }
         assert!(gerar_danfe_cancelada(PROC, &fontes).unwrap().starts_with(b"%PDF-"));
     }
 
     #[test]
     fn autorizada_nao_tem_marca_de_cancelada() {
-        let Some(fontes) = fontes_ou_pula() else { return };
-        let (_, textos) = gerar_com_textos(&proc_com(100, 50), &fontes, false).unwrap();
-        assert!(textos.iter().flatten().all(|t| t != "CANCELADA"));
+        let Some(folhas) = registro(&proc_com(150, 50)) else {
+            return;
+        };
+        assert!(folhas.iter().all(|f| !f.tem("CANCELADA")));
         assert!(!ler(PROC).unwrap().cancelada);
     }
 
     #[test]
     fn gera_pdf() {
-        let fontes = match Fontes::do_sistema() {
-            Ok(f) => f,
-            // Fora do Windows as fontes podem faltar (Liberation Sans); no Windows têm de existir.
-            Err(e) if !cfg!(windows) => {
-                eprintln!("teste pulado: {e}");
-                return;
-            }
-            Err(e) => panic!("{e}"),
+        let Some(fontes) = fontes_ou_pula() else {
+            return;
         };
-        let (pdf, textos) = gerar_com_textos(PROC, &fontes, false).unwrap();
+        let (pdf, folhas) = gerar_com_registro(PROC, &fontes, false).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
         assert_eq!(paginas(&pdf), 1);
-        assert!(textos[0].contains(&"Folha 1/1".to_owned()));
+        assert!(folhas[0].tem("FOLHA 1/1"));
     }
 }

@@ -30,7 +30,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_pdf::leitura::tests::*` (tpNF 0, destinatário com CPF sem IE e sem fone, `transporta` com `vol`, sem `infAdic` do CA10, IEST ausente)
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T4** — `nfe-pdf`: quadros da 1ª folha (canhoto, cabeçalho, IE/IEST/CNPJ, destinatário, totais da NT, transportador)
+- [x] **T4** — `nfe-pdf`: quadros da 1ª folha (canhoto, cabeçalho, IE/IEST/CNPJ, destinatário, totais da NT, transportador)
   - Requisitos: R1, R2, R3, R4, R5, R8, R9
   - Arquivos: `crates/nfe-pdf/src/danfe.rs`
   - Teste: `nfe_pdf::danfe::tests::{tipo_da_nota_e_emitente, destinatario_cnpj_e_cpf, totais_da_nt, transporte_sem_e_com_transportador, campo_longo_nao_invade}`
@@ -56,3 +56,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T4: o valor de um campo reduz de 8 para 7 pt, e não para 6 pt como dizia o plano, porque a spec (Restrições) pede valor com 7 pt ou mais; se não couber, quebra em linhas e o campo cresce para baixo. O canhoto (CA1) já entrou no T4. O desenho passa a medir os quadros sem desenhar (`Pintor` sem superfície) para saber onde os itens começam na 1ª folha.
