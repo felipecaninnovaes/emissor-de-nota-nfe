@@ -83,12 +83,6 @@ async fn ca1_so_a_autorizada_sem_pendencia_e_abaixo_de_20() {
     let banco = c.estado.sessao().unwrap().banco;
     let denegada = emitir(&c, Ok(protocolo("302", "Uso Denegado"))).await;
     let rejeitada = emitir(&c, Ok(protocolo("225", "Rejeicao: Falha no Schema XML"))).await;
-    let incerta = emitir(&c, Err(ErroSefaz::Incerto("tempo esgotado".into()))).await;
-    // A incerta bloqueia emitir; a consulta a resolve como rejeitada antes de seguir.
-    let prot = prot_nfe("{CHAVE}", "217", "Rejeicao: NF-e nao consta na base", None);
-    let s = SefazSimulada::com(vec![Ok(ret_cons_sit("{CHAVE}", "217", "NF-e nao consta", &prot))]);
-    let _ = notas::consultar(&c.estado, c.empresa, incerta.id, &ValidadorAceita, |_| Ok(&s)).await;
-    let incerta = banco.nota(incerta.id).await.unwrap();
 
     let cancelada = autorizada(&c).await;
     let s = SefazSimulada::com(vec![Ok(ret_evento(
@@ -143,6 +137,12 @@ async fn ca1_so_a_autorizada_sem_pendencia_e_abaixo_de_20() {
             .unwrap();
     }
 
+    // A autorizada sem pendência, que oferece a ação no fim.
+    let livre = autorizada(&c).await;
+    // A incerta por último: ela bloqueia a emissão de outras notas do emitente.
+    let incerta = emitir(&c, Err(ErroSefaz::Incerto("tempo esgotado".into()))).await;
+    assert_eq!(incerta.situacao, Situacao::Incerta);
+
     for nota in [
         &denegada,
         &rejeitada,
@@ -165,7 +165,6 @@ async fn ca1_so_a_autorizada_sem_pendencia_e_abaixo_de_20() {
         .unwrap_err();
     assert!(erro.contains("20 cartas"), "{erro}");
     // A autorizada sem pendência oferece a ação.
-    let livre = autorizada(&c).await;
     assert!(notas::detalhe(&c.estado, livre.id).await.unwrap().pode_corrigir);
 }
 
