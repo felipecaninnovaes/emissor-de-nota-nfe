@@ -49,6 +49,9 @@ nfe-poc.toml
 !/exemplos/**/*.xml
 !**/tests/fixtures/*.xml
 
+# Normas de referência baixadas (PDFs oficiais): consulta local, não versionadas
+/docs/referencias/
+
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
 

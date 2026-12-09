@@ -10,3 +10,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 | [0004](0004-multiple-items-per-note/spec.md) | Vários itens por nota | implementada |
 | [0005](0005-in-app-cancellation/spec.md) | Cancelamento de NF-e no app | implementada |
 | [0006](0006-in-app-correction-letter/spec.md) | Carta de correção (CC-e) no app | aprovada |
+| [0007](0007-danfe-moc-layout/spec.md) | DANFE no leiaute do MOC | aprovada |
