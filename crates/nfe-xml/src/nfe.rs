@@ -1,6 +1,7 @@
 //! Montagem da NF-e mínima da Fase 0 (spec 0001, R5): leiaute 4.00 com o grupo IBS/CBS,
 //! emitente do Simples Nacional (CRT 1), de 1 a 990 itens com CSOSN 102 (spec 0004), venda interna (`idDest` 1,
-//! CFOP 5102), sem transporte (`modFrete` 9), um pagamento e `infRespTec`. Sempre homologação.
+//! CFOP 5102), sem transporte (`modFrete` 9), um pagamento, a menção do Simples Nacional em `infCpl`
+//! (spec 0007) e `infRespTec`. Sempre homologação.
 //!
 //! A ordem dos elementos segue `xsd/nfe-v4.00/leiauteNFe_v4.00.xsd`; o teste
 //! `valida_no_xsd_oficial` confere com o `xmllint`.
@@ -25,6 +26,12 @@ pub const TP_AMB_HOMOLOGACAO: &str = "2";
 
 /// Nome exigido no destinatário em homologação (rejeição 598 sem ele).
 pub const XNOME_HOMOLOGACAO: &str = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
+
+/// Menção obrigatória da ME ou EPP optante pelo Simples Nacional nas informações complementares
+/// (Resolução CGSN 140/2018, art. 59, § 4º, II, "a" e "b"). A frase de crédito de ICMS (art. 60) não
+/// entra: o CSOSN 102 não permite crédito.
+pub const MENCAO_SIMPLES_NACIONAL: &str =
+    "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI";
 
 #[derive(Debug, thiserror::Error)]
 pub enum NfeInvalida {
@@ -650,6 +657,11 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.fechar("detPag");
     x.fechar("pag");
 
+    // Só CRT 1 nesta fase: toda nota leva a menção do Simples Nacional (spec 0007, R10).
+    x.abrir("infAdic");
+    x.campo("infCpl", MENCAO_SIMPLES_NACIONAL);
+    x.fechar("infAdic");
+
     let rt = &d.responsavel_tecnico;
     x.abrir("infRespTec");
     x.campo("CNPJ", rt.cnpj.as_str());
@@ -777,13 +789,38 @@ mod tests {
         );
     }
 
+    /// Grupo `infAdic` que a spec 0007 (R10) acrescentou depois de `pag`.
+    fn info_adicional() -> String {
+        format!("<infAdic><infCpl>{MENCAO_SIMPLES_NACIONAL}</infCpl></infAdic>")
+    }
+
     #[test]
     fn xml_da_fase_0_nao_muda() {
-        // Gerado antes do preço com 4 casas: o XML de um mesmo `DadosNfe` não muda (spec 0003).
+        // Gerado antes do preço com 4 casas: o XML de um mesmo `DadosNfe` não muda (spec 0003), a
+        // não ser pelo `infAdic` da spec 0007, que entra entre `pag` e `infRespTec`.
         // O arquivo termina com uma quebra de linha (hook `end-of-file-fixer`), que o XML não tem.
         let esperado = include_str!("../tests/fixtures/nfe-fase0.xml");
         let esperado = esperado.strip_suffix('\n').unwrap_or(esperado);
-        assert_eq!(gerar_nfe(&dados_de_exemplo()).unwrap().xml, esperado);
+        let xml = gerar_nfe(&dados_de_exemplo()).unwrap().xml;
+        let grupo = format!("</pag>{}<infRespTec>", info_adicional());
+        assert_eq!(xml.matches(&grupo).count(), 1, "{xml}");
+        assert_eq!(xml.replacen(&info_adicional(), "", 1), esperado);
+    }
+
+    /// Spec 0007, CA9: emitente do Simples Nacional sai com a menção legal em `infCpl`.
+    #[test]
+    fn mencao_do_simples_em_infcpl() {
+        assert_eq!(
+            MENCAO_SIMPLES_NACIONAL,
+            "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI"
+        );
+        let xml = gerar_nfe(&dados_de_exemplo()).unwrap().xml;
+        assert!(xml.contains("<CRT>1</CRT>"));
+        assert!(xml.contains(&info_adicional()), "{xml}");
+        // Vale para qualquer quantidade de itens e forma de pagamento.
+        let mut d = com_itens(3);
+        d.forma_pagamento = TPAG_SEM_PAGAMENTO.into();
+        assert!(gerar_nfe(&d).unwrap().xml.contains(&info_adicional()));
     }
 
     #[test]

@@ -12,7 +12,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T1** — `nfe-xml`: menção do Simples Nacional em `infAdic/infCpl`
+- [x] **T1** — `nfe-xml`: menção do Simples Nacional em `infAdic/infCpl`
   - Requisitos: R10
   - Arquivos: `crates/nfe-xml/src/nfe.rs`
   - Teste: `nfe_xml::nfe::tests::{mencao_do_simples_em_infcpl, xml_da_fase_0_nao_muda, valida_no_xsd_oficial}`, testes do `nfe-poc`
