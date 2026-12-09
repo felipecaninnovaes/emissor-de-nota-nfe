@@ -24,7 +24,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_pdf::formato::tests::*` (inclui o CNPJ alfanumérico do CA11)
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T3** — `nfe-pdf`: `leitura.rs` com todos os campos do `procNFe`
+- [x] **T3** — `nfe-pdf`: `leitura.rs` com todos os campos do `procNFe`
   - Requisitos: R2, R3, R4, R5, R6, R7, R8, R11
   - Arquivos: `crates/nfe-pdf/src/leitura.rs`, `crates/nfe-pdf/src/danfe.rs`, `crates/nfe-pdf/src/lib.rs`
   - Teste: `nfe_pdf::leitura::tests::*` (tpNF 0, destinatário com CPF sem IE e sem fone, `transporta` com `vol`, sem `infAdic` do CA10, IEST ausente)

@@ -16,12 +16,11 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, Paint, Stroke};
 use krilla::surface::Surface;
 use krilla::text::TextDirection;
-use roxmltree::{Document as Xml, Node};
 
 use crate::code128;
 use crate::fontes::{ErroFonte, Fonte, Fontes};
+pub use crate::leitura::{DadosDanfe, Endereco, ItemDanfe, Participante, Totais, Transporte, Volume, ler};
 
-const NS_NFE: &str = "http://www.portalfiscal.inf.br/nfe";
 const CM: f32 = 72.0 / 2.54;
 const ESQ: f32 = 1.0;
 const LARGURA: f32 = 19.0;
@@ -42,164 +41,26 @@ pub enum ErroPdf {
     Pdf(String),
 }
 
-/// Campos do `nfeProc` que vão para o DANFE.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DadosDanfe {
-    pub chave: String,
-    pub numero: String,
-    pub serie: String,
-    pub emissao: String,
-    pub natureza_operacao: String,
-    pub homologacao: bool,
-    pub emitente_nome: String,
-    pub emitente_cnpj: String,
-    pub emitente_ie: String,
-    pub emitente_endereco: String,
-    pub destinatario_nome: String,
-    pub destinatario_documento: String,
-    pub destinatario_endereco: String,
-    /// Um por `det`, na ordem do XML.
-    pub itens: Vec<ItemDanfe>,
-    pub total_produtos: String,
-    pub total_nota: String,
-    pub total_ibs: String,
-    pub total_cbs: String,
-    pub protocolo: String,
-    pub data_autorizacao: String,
-    /// Nota com cancelamento registrado: o DANFE leva a marca "CANCELADA" (spec 0005, R9). Não vem
-    /// do `nfeProc`; quem gera decide.
-    pub cancelada: bool,
+/// Valores do item na ordem das [`COLUNAS`].
+fn celulas(it: &ItemDanfe) -> [&str; 8] {
+    [
+        &it.codigo,
+        &it.descricao,
+        &it.ncm,
+        &it.cfop,
+        &it.unidade,
+        &it.quantidade,
+        &it.valor_unitario,
+        &it.valor,
+    ]
 }
 
-/// Campos de um `det/prod` que vão para o quadro de produtos.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ItemDanfe {
-    pub codigo: String,
-    pub descricao: String,
-    pub ncm: String,
-    pub cfop: String,
-    pub unidade: String,
-    pub quantidade: String,
-    pub valor_unitario: String,
-    pub valor: String,
-}
-
-impl ItemDanfe {
-    /// Valores na ordem das [`COLUNAS`].
-    fn celulas(&self) -> [&str; 8] {
-        [
-            &self.codigo,
-            &self.descricao,
-            &self.ncm,
-            &self.cfop,
-            &self.unidade,
-            &self.quantidade,
-            &self.valor_unitario,
-            &self.valor,
-        ]
-    }
-}
-
-fn e(no: &Node<'_, '_>, nome: &str) -> bool {
-    no.is_element() && no.tag_name().name() == nome && no.tag_name().namespace() == Some(NS_NFE)
-}
-
-fn achar<'a, 'i>(no: Node<'a, 'i>, caminho: &[&str]) -> Option<Node<'a, 'i>> {
-    caminho
-        .iter()
-        .try_fold(no, |atual, nome| atual.children().find(|n| e(n, nome)))
-}
-
-fn texto(no: Node<'_, '_>, caminho: &[&str]) -> String {
-    achar(no, caminho)
-        .and_then(|n| n.text())
-        .unwrap_or_default()
-        .trim()
-        .to_string()
-}
-
-fn endereco(no: Option<Node<'_, '_>>) -> String {
-    let Some(n) = no else { return String::new() };
-    let t = |c: &str| texto(n, &[c]);
+/// Endereço numa linha (DANFE simples; o T4 da spec 0007 troca pelos quadros da NT).
+fn endereco_resumido(e: &crate::leitura::Endereco) -> String {
     format!(
         "{}, {} — {} — {}/{} — CEP {}",
-        t("xLgr"),
-        t("nro"),
-        t("xBairro"),
-        t("xMun"),
-        t("UF"),
-        t("CEP")
+        e.logradouro, e.numero, e.bairro, e.municipio, e.uf, e.cep
     )
-}
-
-/// Lê do `nfeProc` os campos do DANFE.
-pub fn ler(proc_xml: &str) -> Result<DadosDanfe, ErroPdf> {
-    let doc = Xml::parse(proc_xml)?;
-    let raiz = doc
-        .descendants()
-        .find(|n| e(n, "nfeProc"))
-        .ok_or(ErroPdf::Campo("nfeProc"))?;
-    let inf = achar(raiz, &["NFe", "infNFe"]).ok_or(ErroPdf::Campo("infNFe"))?;
-    let chave = inf
-        .attribute("Id")
-        .and_then(|id| id.strip_prefix("NFe"))
-        .ok_or(ErroPdf::Campo("infNFe/@Id"))?
-        .to_string();
-    let prot = achar(raiz, &["protNFe", "infProt"]).ok_or(ErroPdf::Campo("protNFe"))?;
-    let c_stat = texto(prot, &["cStat"]);
-    if !matches!(c_stat.as_str(), "100" | "150") {
-        return Err(ErroPdf::NaoAutorizada(c_stat));
-    }
-    let dest = achar(inf, &["dest"]);
-    let documento_dest = dest
-        .map(|d| {
-            let cnpj = texto(d, &["CNPJ"]);
-            if cnpj.is_empty() { texto(d, &["CPF"]) } else { cnpj }
-        })
-        .unwrap_or_default();
-    let itens: Vec<ItemDanfe> = inf
-        .children()
-        .filter(|n| e(n, "det"))
-        .map(|det| {
-            let t = |c: &str| texto(det, &["prod", c]);
-            ItemDanfe {
-                codigo: t("cProd"),
-                descricao: t("xProd"),
-                ncm: t("NCM"),
-                cfop: t("CFOP"),
-                unidade: t("uCom"),
-                quantidade: t("qCom"),
-                valor_unitario: t("vUnCom"),
-                valor: t("vProd"),
-            }
-        })
-        .collect();
-    if itens.is_empty() {
-        return Err(ErroPdf::Campo("det"));
-    }
-    Ok(DadosDanfe {
-        chave,
-        numero: texto(inf, &["ide", "nNF"]),
-        serie: texto(inf, &["ide", "serie"]),
-        emissao: texto(inf, &["ide", "dhEmi"]),
-        natureza_operacao: texto(inf, &["ide", "natOp"]),
-        homologacao: texto(inf, &["ide", "tpAmb"]) == "2",
-        emitente_nome: texto(inf, &["emit", "xNome"]),
-        emitente_cnpj: texto(inf, &["emit", "CNPJ"]),
-        emitente_ie: texto(inf, &["emit", "IE"]),
-        emitente_endereco: endereco(achar(inf, &["emit", "enderEmit"])),
-        destinatario_nome: dest.map(|d| texto(d, &["xNome"])).unwrap_or_default(),
-        destinatario_documento: documento_dest,
-        destinatario_endereco: endereco(dest.and_then(|d| achar(d, &["enderDest"]))),
-        itens,
-        total_produtos: texto(inf, &["total", "ICMSTot", "vProd"]),
-        total_nota: texto(inf, &["total", "ICMSTot", "vNF"]),
-        total_ibs: texto(inf, &["total", "IBSCBSTot", "gIBS", "vIBS"]),
-        total_cbs: texto(inf, &["total", "IBSCBSTot", "gCBS", "vCBS"]),
-        protocolo: texto(prot, &["nProt"]),
-        data_autorizacao: texto(prot, &["dhRecbto"]),
-        cancelada: false,
-    })
 }
 
 /// Chave em 11 grupos de 4.
@@ -287,7 +148,7 @@ pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32
         .map(|it| {
             let celulas: Vec<Vec<String>> = COLUNAS
                 .iter()
-                .zip(it.celulas())
+                .zip(celulas(it))
                 .map(|((w, _), valor)| quebrar(valor, w - 2.0 * MARGEM_CELULA, medir))
                 .collect();
             let n = celulas.iter().map(Vec::len).max().unwrap_or(1);
@@ -436,10 +297,22 @@ fn cabecalho(p: &mut Pintor, f: &Fontes, d: &DadosDanfe, barras: &[u8], folha: u
     }
     // Cabeçalho: emitente à esquerda, DANFE no meio, código de barras à direita.
     p.caixa(ESQ, 1.0, 7.5, 3.4);
-    p.texto(ESQ + 0.2, 1.6, &f.titulo_negrito, 9.0, &d.emitente_nome);
-    p.texto(ESQ + 0.2, 2.2, &f.conteudo, 6.5, &d.emitente_endereco);
-    p.texto(ESQ + 0.2, 2.7, &f.conteudo, 7.0, &format!("CNPJ {}", d.emitente_cnpj));
-    p.texto(ESQ + 0.2, 3.2, &f.conteudo, 7.0, &format!("IE {}", d.emitente_ie));
+    p.texto(ESQ + 0.2, 1.6, &f.titulo_negrito, 9.0, &d.emitente.nome);
+    p.texto(
+        ESQ + 0.2,
+        2.2,
+        &f.conteudo,
+        6.5,
+        &endereco_resumido(&d.emitente.endereco),
+    );
+    p.texto(
+        ESQ + 0.2,
+        2.7,
+        &f.conteudo,
+        7.0,
+        &format!("CNPJ {}", d.emitente.documento),
+    );
+    p.texto(ESQ + 0.2, 3.2, &f.conteudo, 7.0, &format!("IE {}", d.emitente.ie));
 
     p.caixa(ESQ + 7.5, 1.0, 3.2, 3.4);
     p.texto(ESQ + 8.3, 1.7, &f.titulo_negrito, 13.0, "DANFE");
@@ -484,18 +357,25 @@ fn quadros_da_primeira(p: &mut Pintor, f: &Fontes, d: &DadosDanfe) {
     y += 1.2;
     p.texto(ESQ, y, &f.titulo_negrito, 7.0, "DESTINATÁRIO");
     y += 0.15;
-    p.campo(f, ESQ, y, 13.0, "NOME / RAZÃO SOCIAL", &d.destinatario_nome);
-    p.campo(f, ESQ + 13.0, y, 6.0, "CNPJ / CPF", &d.destinatario_documento);
+    p.campo(f, ESQ, y, 13.0, "NOME / RAZÃO SOCIAL", &d.destinatario.nome);
+    p.campo(f, ESQ + 13.0, y, 6.0, "CNPJ / CPF", &d.destinatario.documento);
     y += 0.85;
-    p.campo(f, ESQ, y, 13.0, "ENDEREÇO", &d.destinatario_endereco);
+    p.campo(
+        f,
+        ESQ,
+        y,
+        13.0,
+        "ENDEREÇO",
+        &endereco_resumido(&d.destinatario.endereco),
+    );
     p.campo(f, ESQ + 13.0, y, 6.0, "DATA DE EMISSÃO", &d.emissao);
     y += 1.2;
     p.texto(ESQ, y, &f.titulo_negrito, 7.0, "CÁLCULO DO IMPOSTO");
     y += 0.15;
-    p.campo(f, ESQ, y, 4.75, "VALOR TOTAL DOS PRODUTOS", &d.total_produtos);
-    p.campo(f, ESQ + 4.75, y, 4.75, "VALOR DO IBS", &d.total_ibs);
-    p.campo(f, ESQ + 9.5, y, 4.75, "VALOR DA CBS", &d.total_cbs);
-    p.campo(f, ESQ + 14.25, y, 4.75, "VALOR TOTAL DA NOTA", &d.total_nota);
+    p.campo(f, ESQ, y, 4.75, "VALOR TOTAL DOS PRODUTOS", &d.totais.v_prod);
+    p.campo(f, ESQ + 4.75, y, 4.75, "VALOR DO IBS", &d.totais.v_ibs_uf);
+    p.campo(f, ESQ + 9.5, y, 4.75, "VALOR DA CBS", &d.totais.v_cbs);
+    p.campo(f, ESQ + 14.25, y, 4.75, "VALOR TOTAL DA NOTA", &d.totais.v_nf);
     y += 1.2;
     debug_assert!((y + 0.15 - INICIO_ITENS_PRIMEIRA).abs() < 0.01);
 }
@@ -584,28 +464,12 @@ fn gerar_com_textos(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Result<
 mod tests {
     use super::*;
 
-    const PROC: &str = concat!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">"#,
-        r#"<NFe><infNFe versao="4.00" Id="NFe35261211222333000181550010000001231123456780">"#,
-        r#"<ide><natOp>Venda de mercadoria</natOp><serie>1</serie><nNF>123</nNF><dhEmi>2026-12-01T10:00:00-03:00</dhEmi><tpAmb>2</tpAmb></ide>"#,
-        r#"<emit><CNPJ>11222333000181</CNPJ><xNome>Empresa de Teste Ltda</xNome><enderEmit><xLgr>Rua de Teste</xLgr><nro>100</nro>"#,
-        r#"<xBairro>Centro</xBairro><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>111111111119</IE></emit>"#,
-        r#"<dest><CNPJ>12ABC34501DE35</CNPJ><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome></dest>"#,
-        r#"<det nItem="1"><prod><cProd>001</cProd><xProd>Produto de teste</xProd><NCM>61091000</NCM><CFOP>5102</CFOP>"#,
-        r#"<uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd></prod></det>"#,
-        r#"<total><ICMSTot><vProd>100.00</vProd><vNF>100.00</vNF></ICMSTot><IBSCBSTot><gIBS><vIBS>0.10</vIBS></gIBS><gCBS><vCBS>0.90</vCBS></gCBS></IBSCBSTot></total>"#,
-        r#"</infNFe></NFe><protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe></nfeProc>"#
-    );
+    use crate::leitura::tests::{PROC, det_do_proc};
 
+    /// Spec 0007, CA11: a chave e o código de barras continuam os da spec 0001.
     #[test]
-    fn le_dados_do_proc() {
+    fn chave_e_codigo_de_barras() {
         let d = ler(PROC).unwrap();
-        assert_eq!(d.chave, "35261211222333000181550010000001231123456780");
-        assert!(d.homologacao);
-        assert_eq!(d.protocolo, "135260000000001");
-        assert_eq!(d.total_ibs, "0.10");
-        assert_eq!(d.total_cbs, "0.90");
-        assert_eq!(d.destinatario_documento, "12ABC34501DE35");
         assert_eq!(
             chave_formatada(&d.chave),
             "3526 1211 2223 3300 0181 5500 1000 0001 2311 2345 6780"
@@ -615,26 +479,6 @@ mod tests {
             d.chave
         );
     }
-
-    #[test]
-    fn recusa_proc_sem_protocolo() {
-        let sem = PROC.replace(
-            r#"<protNFe versao="4.00"><infProt><nProt>135260000000001</nProt><dhRecbto>2026-12-01T10:00:02-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe>"#,
-            "",
-        );
-        assert!(matches!(ler(&sem), Err(ErroPdf::Campo("protNFe"))));
-    }
-
-    #[test]
-    fn recusa_nota_denegada() {
-        let denegada = PROC.replace("<cStat>100</cStat>", "<cStat>302</cStat>");
-        assert!(matches!(ler(&denegada), Err(ErroPdf::NaoAutorizada(c)) if c == "302"));
-    }
-
-    const DET: &str = concat!(
-        r#"<det nItem="1"><prod><cProd>001</cProd><xProd>Produto de teste</xProd><NCM>61091000</NCM><CFOP>5102</CFOP>"#,
-        r#"<uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd></prod></det>"#
-    );
 
     /// Descrição no limite do leiaute (120 caracteres), com palavras.
     fn descricao_longa() -> String {
@@ -657,7 +501,7 @@ mod tests {
                 )
             })
             .collect();
-        PROC.replace(DET, &dets)
+        PROC.replace(det_do_proc(), &dets)
     }
 
     /// Medida de teste: 0,1 cm por caractere (63 caracteres na descrição, 19 no código).
@@ -671,8 +515,6 @@ mod tests {
         let codigos: Vec<&str> = d.itens.iter().map(|i| i.codigo.as_str()).collect();
         assert_eq!(codigos, ["C1", "C2", "C3"]);
         assert_eq!(d.itens[1].descricao, descricao_longa());
-        let sem_det = PROC.replace(DET, "");
-        assert!(matches!(ler(&sem_det), Err(ErroPdf::Campo("det"))));
     }
 
     #[test]
