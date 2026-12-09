@@ -18,7 +18,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_xml::nfe::tests::{mencao_do_simples_em_infcpl, xml_da_fase_0_nao_muda, valida_no_xsd_oficial}`, testes do `nfe-poc`
   - Verificar: `just test -p nfe-xml`, `just test-xml`, `just check`
 
-- [ ] **T2** — `nfe-pdf`: `formato.rs` (valores, decimais, CNPJ/CPF/CEP, data e hora)
+- [x] **T2** — `nfe-pdf`: `formato.rs` (valores, decimais, CNPJ/CPF/CEP, data e hora)
   - Requisitos: R9
   - Arquivos: `crates/nfe-pdf/src/formato.rs`, `crates/nfe-pdf/src/lib.rs`
   - Teste: `nfe_pdf::formato::tests::*` (inclui o CNPJ alfanumérico do CA11)
