@@ -33,6 +33,18 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 ### Changed
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
 - As notas já gravadas no app passam a guardar o formulário como lista de itens (migração automática na abertura do cofre).
+- DANFE no leiaute do MOC (Anexo II) e da NT 2026.010 (DANFE da Reforma Tributária), no lugar do DANFE simples:
+  - canhoto na 1ª folha;
+  - emitente com endereço completo e o código do regime tributário;
+  - tipo da nota (entrada ou saída);
+  - destinatário completo;
+  - os três blocos de totais da NT (produtos e nota; ICMS e IPI; IBS, CBS e IS);
+  - transportador e volumes;
+  - itens com CST/CSOSN, bases, alíquotas e valores de ICMS, IBS, CBS, IS e IPI;
+  - informações complementares e reservado ao fisco, que continuam na folha seguinte se não couberem.
+
+  Valores, CNPJ, CPF, CEP, datas e número da nota saem formatados, e nada é cortado. Vale para a CLI e para a exportação do app, inclusive de notas antigas.
+- A NF-e leva em `infAdic/infCpl` a menção "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI".
 
 ### Fixed
 - NF-e com forma de pagamento 90 (sem pagamento) sai com `vPag` 0,00 e sem `indPag`, como a SEFAZ exige.

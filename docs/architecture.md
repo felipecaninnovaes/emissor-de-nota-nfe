@@ -11,6 +11,8 @@ Fase 1, segunda fatia ([spec 0003](specs/0003-in-app-minimal-issuance/spec.md)):
 
 Fase 1, terceira fatia ([spec 0004](specs/0004-multiple-items-per-note/spec.md)): a nota do app tem de 1 a 990 itens. O `nfe-xml` gera um `det` por item e calcula o IBS/CBS em cada um (`calcular_valores`); os totais são a soma dos itens, e a revisão do app usa a mesma função. O formulário guardado na nota (`nota.formulario`) é uma lista de linhas; a migração 0007 converteu os de um item. O DANFE tem folhas de continuação. A CLI continua com um item.
 
+Fase 1, sexta fatia ([spec 0007](specs/0007-danfe-moc-layout/spec.md)): o DANFE segue o leiaute do MOC e o modelo retrato da NT 2026.010. Tudo o que ele imprime vem do `procNFe`. Um campo sem tag sai vazio, e um campo condicionado sem tag não aparece. A 1ª folha tem os quadros da nota, os itens que couberem e os dados adicionais no rodapé. As folhas seguintes repetem o cabeçalho e levam primeiro a continuação dos dados adicionais, depois os itens. O `nfe-xml` põe a menção do Simples Nacional em `infAdic/infCpl`.
+
 Fase 1, quarta fatia ([spec 0005](specs/0005-in-app-cancellation/spec.md)): o app cancela a nota autorizada (evento 110111). Os pedidos ficam na tabela `cancelamento` (migração 0008, só aditiva), e a situação "cancelada" é derivada do pedido `registrado`: `nota.situacao` continua `autorizada` no banco ([ADR 0010](adr/0010-cancellation-table-and-derived-status.md)). A CLI não mudou.
 
 Fase 1, quinta fatia ([spec 0006](specs/0006-in-app-correction-letter/spec.md)): o app envia a carta de correção (evento 110110) da nota autorizada, até 20 por nota. Os pedidos ficam na tabela `carta_correcao` (migração 0009, só aditiva), no molde do cancelamento; a situação da nota não muda. A CLI não mudou.
@@ -22,7 +24,7 @@ Fase 1, quinta fatia ([spec 0006](specs/0006-in-app-correction-letter/spec.md)):
 | `nfe-cert` | abre o PKCS#12, inspeciona (CNPJ, validade, EKU) e assina RSA-SHA1 | `nfe-core` |
 | `nfe-xml` | monta NF-e, pedidos, eventos (cancelamento e carta de correção) e inutilização; C14N + XMLDSIG; valida no XSD; lê retornos e monta os `proc` | `nfe-core`, `nfe-cert` |
 | `nfe-sefaz` | envelope SOAP 1.2 e cliente HTTPS com mTLS; trait `Sefaz` | `nfe-cert` |
-| `nfe-pdf` | DANFE simples a partir do `nfeProc` | — |
+| `nfe-pdf` | DANFE retrato no leiaute do MOC e da NT 2026.010 a partir do `nfeProc`: `leitura` extrai os campos crus, `formato` aplica as máscaras, `danfe` desenha e pagina | — |
 | `nfe-poc` | CLI: lê a config, pede a senha, orquestra, grava `saida/` | `nfe-core`, `nfe-cert`, `nfe-xml`, `nfe-sefaz`, `nfe-pdf` |
 | `nfe-db` | banco SQLCipher (WAL, `synchronous = FULL`, migrações), cofre (Argon2id + AES-256-GCM), emitentes, certificados, responsável técnico, numeração, destinatários, produtos, notas (tentativas e XMLs), cancelamentos, cartas de correção e auditoria | `nfe-core`, `nfe-cert` |
 | `app` (`emissor-nfe`) | biblioteca com o estado da sessão, a montagem da NF-e e o desfecho de cada retorno (`emissao/`) e os serviços (testados sem janela); binário Tauri com comandos finos e a interface em `ui/` (HTML/CSS/JS sem bundler) | `nfe-core`, `nfe-cert`, `nfe-db`, `nfe-sefaz`, `nfe-xml`, `nfe-pdf` |
@@ -32,7 +34,7 @@ Fase 1, quinta fatia ([spec 0006](specs/0006-in-app-correction-letter/spec.md)):
 
 Arquivos em `saida/` (R11): `<chave>-nfe.xml` (NF-e assinada, gravada **antes** do envio), `<chave>-autorizacao-ret.xml`, `<chave>-procNFe.xml`, `<chave>-110111-NN-{evento,ret,procEvento}.xml`, `inut-<série>-<início>-<fim>{-ped,-ret,}.xml`. Repetir o mesmo cancelamento ou inutilização grava `-2`, `-3`... antes de `-evento`/`-ped`/`-ret`, sem apagar a tentativa anterior. Os `proc` juntam os bytes assinados enviados com o grupo recortado do retorno, sem re-serializar, e nunca são sobrescritos.
 
-`danfe` lê só o `procNFe` gravado (e recusa nota denegada): não usa certificado nem rede. Código de barras CODE-128: chave numérica inteira no subconjunto C; com CNPJ alfanumérico, dígitos em C e letras em B, para manter o módulo acima de 0,19 mm.
+`danfe` lê só o `procNFe` gravado (e recusa nota denegada): não usa certificado nem rede. Também não deduz nada que não esteja no XML. Código de barras CODE-128: chave numérica inteira no subconjunto C; com CNPJ alfanumérico, dígitos em C e letras em B, para manter o módulo acima de 0,19 mm.
 
 Código de saída da CLI: 0 quando a operação se conclui, 2 quando a SEFAZ recusa, denega ou a situação fica incerta, 1 em erro fora da SEFAZ. Caminhos relativos do `nfe-poc.toml` (`saida`, `xsd`, `.pfx`, raízes) valem a partir da pasta do arquivo.
 

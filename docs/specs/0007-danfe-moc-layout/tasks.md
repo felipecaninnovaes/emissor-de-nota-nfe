@@ -48,7 +48,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_pdf::danfe::tests::{canhoto_so_na_primeira, infcpl_curto_na_primeira, infcpl_longo_continua, um_item_uma_folha, cancelada_tem_a_marca_em_todas_as_folhas}`
   - Verificar: `just test -p nfe-pdf`, `just check`
 
-- [ ] **T7** — Documentação: CHANGELOG, architecture e roteiro (o CA13 fica com o usuário)
+- [x] **T7** — Documentação: CHANGELOG, architecture e roteiro (o CA13 fica com o usuário)
   - Requisitos: R12
   - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`, `docs/specs/0007-danfe-moc-layout/spec.md` (status)
   - Teste: —
