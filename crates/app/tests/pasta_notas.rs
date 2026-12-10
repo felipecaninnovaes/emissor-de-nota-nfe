@@ -1045,3 +1045,23 @@ async fn cancelamento_sem_fontes_avisa_que_o_danfe_e_o_de_antes() {
     );
     assert!(std::fs::read(&danfe).unwrap() == antes);
 }
+
+/// CA8: o cancelamento rejeitado não grava nada na pasta (nem tenta: sem fontes, tentar o DANFE
+/// daria aviso).
+#[tokio::test]
+async fn ca8_cancelamento_rejeitado_nao_grava() {
+    let mut c = cenario("pasta-ca8-cancelamento-rejeitado").await;
+    c.estado.fontes_danfe = sem_fontes;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let pasta = pasta_da_nota(&c, &nota);
+    assert_eq!(nomes(&pasta), [format!("{}-procNFe.xml", nota.chave)]);
+    let r = cancelar_com(
+        &c,
+        &nota,
+        Ok(ret_evento_de("{CHAVE}", "110111", 1, "490", "Rejeicao", None)),
+    )
+    .await;
+    assert_eq!(r.situacao, SituacaoCancelamento::Rejeitado);
+    assert_eq!(r.aviso_pasta, None);
+    assert_eq!(nomes(&pasta), [format!("{}-procNFe.xml", nota.chave)]);
+}
