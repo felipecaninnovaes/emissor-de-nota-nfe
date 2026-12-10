@@ -17,13 +17,15 @@ Fase 1, quarta fatia ([spec 0005](specs/0005-in-app-cancellation/spec.md)): o ap
 
 Fase 1, quinta fatia ([spec 0006](specs/0006-in-app-correction-letter/spec.md)): o app envia a carta de correção (evento 110110) da nota autorizada, até 20 por nota. Os pedidos ficam na tabela `carta_correcao` (migração 0009, só aditiva), no molde do cancelamento; a situação da nota não muda. A CLI não mudou.
 
+Fase 1, sétima fatia ([spec 0008](specs/0008-production-environment/spec.md)): o app emite em **Produção** na SEFAZ-SP, por emitente ([ADR 0011](adr/0011-production-environment-and-numbering.md)). Cada emitente está em Homologação ou em Produção (`empresa.ambiente`), a numeração fica por emitente e ambiente (tabela `numeracao`; linha ausente vale série 1, número 1) e cada nota guarda o ambiente em que foi emitida (`nota.ambiente`, na unicidade com série e número). A migração 0010 recria `nota` numa só transação com `defer_foreign_keys`. O ambiente (`nfe_core::Ambiente`) decide o `tpAmb` dos XMLs, o `xNome` do destinatário (o texto exigido em homologação ou o nome real) e a URL do `nfe-sefaz`. A CLI continua só em homologação.
+
 ## Componentes
 | Componente | Responsabilidade | Depende de |
 |---|---|---|
-| `nfe-core` | tipos e regras sem E/S: CNPJ (inclusive alfanumérico), série, número, chave de acesso | — |
+| `nfe-core` | tipos e regras sem E/S: CNPJ (inclusive alfanumérico), série, número, chave de acesso, ambiente (`tpAmb`) | — |
 | `nfe-cert` | abre o PKCS#12, inspeciona (CNPJ, validade, EKU) e assina RSA-SHA1 | `nfe-core` |
 | `nfe-xml` | monta NF-e, pedidos, eventos (cancelamento e carta de correção) e inutilização; C14N + XMLDSIG; valida no XSD; lê retornos e monta os `proc` | `nfe-core`, `nfe-cert` |
-| `nfe-sefaz` | envelope SOAP 1.2 e cliente HTTPS com mTLS; trait `Sefaz` | `nfe-cert` |
+| `nfe-sefaz` | envelope SOAP 1.2 e cliente HTTPS com mTLS para o ambiente pedido; trait `Sefaz` | `nfe-core`, `nfe-cert` |
 | `nfe-pdf` | DANFE retrato no leiaute do MOC e da NT 2026.010 a partir do `nfeProc`: `leitura` extrai os campos crus, `formato` aplica as máscaras, `danfe` desenha e pagina | — |
 | `nfe-poc` | CLI: lê a config, pede a senha, orquestra, grava `saida/` | `nfe-core`, `nfe-cert`, `nfe-xml`, `nfe-sefaz`, `nfe-pdf` |
 | `nfe-db` | banco SQLCipher (WAL, `synchronous = FULL`, migrações), cofre (Argon2id + AES-256-GCM), emitentes, certificados, responsável técnico, numeração, destinatários, produtos, notas (tentativas e XMLs), cancelamentos, cartas de correção e auditoria | `nfe-core`, `nfe-cert` |
@@ -63,10 +65,15 @@ Carta de correção (spec 0006): "Carta de correção" só aparece na autorizada
 
 A exportação da autorizada ou da cancelada grava também `<chave>-110110-NN-procEventoNFe.xml` de cada carta registrada, em ordem de sequência; a nota sem carta exporta o mesmo de antes.
 
+Ambiente ([ADR 0011](adr/0011-production-environment-and-numbering.md), spec 0008): a emissão, a disponibilidade e o "Status da SEFAZ" usam o ambiente atual do emitente; consulta, cancelamento, CC-e e reenvio usam o ambiente **da nota**, mesmo que o emitente tenha trocado depois. O serviço recebe o cliente da SEFAZ como `FnOnce(&CertificadoA1, Ambiente)`, e o `ClienteSefaz` só fala com a base do ambiente dado. "Revisar" mostra o ambiente e a série; "Confirmar" recusa se o ambiente, a série ou o número mudaram desde a revisão. Em Produção, revisão, confirmação e reenvio recusam o `dhEmi` a partir de 01/01/2027 00:00 de Brasília (`emissao::barreira`), porque o app só tem as regras de IBS/CBS de 2026; o `dhEmi` sai do relógio injetado nos serviços.
+
+"Ativar Produção" (`servicos::ambiente`) marca o emitente como ocupado e confere, nesta ordem: o CNPJ digitado (só letras e números, sem diferenciar maiúsculas), a numeração de Produção pedida (faixas, só sobe, série fixa depois da primeira nota de Produção), nenhum envio sem resposta em qualquer ambiente (nota `enviando`/`incerta`, cancelamento ou CC-e `enviando`/`incerto`), responsável técnico e certificado válido. Depois consulta o status da Produção com o certificado ativo e, só com cStat 107, grava a numeração, o ambiente e a auditoria `producao_ativada` numa transação, que confere tudo de novo. Cada recusa vira `producao_recusada` com o motivo, nunca com o CNPJ digitado. "Voltar para Homologação" segue a mesma regra de envio sem resposta e audita `homologacao_retomada`; a numeração de cada ambiente fica guardada. A auditoria e o log da emissão, da consulta, dos eventos e do status registram o ambiente. A interface troca o selo do cabeçalho e esconde a faixa "MODO TESTE" em Produção, e a lista de notas abre no ambiente do emitente, com filtro do outro e o selo "Homologação" nas notas de teste.
+
 ## Integrações externas
 | Sistema | Para quê | Como autenticamos | Variáveis de ambiente |
 |---|---|---|---|
 | SEFAZ-SP homologação (SOAP 1.2, `homologacao.nfe.fazenda.sp.gov.br/ws/*4.asmx`) | status, autorização, recibo, consulta, evento, inutilização (no app: status, autorização, recibo, consulta e eventos de cancelamento e de carta de correção) | mTLS com o e-CNPJ A1 (senha pelo terminal); cadeia ICP-Brasil extra em PEM se o Windows não confiar no servidor | nenhuma |
+| SEFAZ-SP Produção (SOAP 1.2, `nfe.fazenda.sp.gov.br/ws/*4.asmx`, mesmos caminhos; conferidos no Portal da NF-e em 10/12/2026) | só no app, para emitente em Produção ou nota de Produção: status (também na ativação), autorização, recibo, consulta e eventos de cancelamento e de carta de correção. A CLI, os testes e o CI nunca usam | mTLS com o e-CNPJ A1 do emitente, guardado no cofre | nenhuma |
 | BrasilAPI (`brasilapi.com.br/api/cnpj/v1/`) | sugerir os dados do emitente no cadastro do app | nenhuma; só o CNPJ sai, quando o usuário pede | nenhuma |
 | ViaCEP (`viacep.com.br/ws/`) | sugerir o endereço do emitente no cadastro do app | nenhuma; só o CEP sai, quando o usuário pede | nenhuma |
 | `xmllint` (processo local) | validar todo XML no XSD versionado (`xsd/`) antes de enviar; o app usa o do PATH com os XSD embutidos | — | nenhuma |

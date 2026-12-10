@@ -129,7 +129,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste (CA10): o lote de NF-e e os eventos de cancelamento e CC-e de uma nota de Produção passam no XSD, e o `xmlsec1` confere as assinaturas.
   - Verificar: `just test-xml` (o `xmlsec1` roda no job `xml` do CI)
 
-- [ ] **T13** — documentação
+- [x] **T13** — documentação
   - Requisitos: R13
   - Arquivos: `docs/roteiro-app-producao-sp.md`, `docs/architecture.md`, `CLAUDE.md`, `CHANGELOG.md` (`[Unreleased]`), `docs/specs/README.md`
   - O roteiro cobre: a cópia do cofre antes de atualizar, o CSRT conferido e o CA17, que a pessoa responsável executa e registra.
@@ -146,3 +146,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T9: entrou `Banco::conferir_nova_numeracao`, que confere a numeração pedida antes de consultar a SEFAZ (o CA4 exige recusar sem consultar). `PreparoAtivacao.pendencia` mostra o envio sem resposta já no diálogo. O CNPJ alfanumérico em minúsculas fica coberto pelo teste de unidade `cnpj_confere`, porque o cenário do app tem CNPJ numérico. Os casos de cancelamento e CC-e pendentes do CA5 estão em `nfe-db/tests/ambiente.rs`.
 - T10: o JS passou no `node --check`. O app não foi aberto pelo agente, porque usaria o cofre e o banco reais; a conferência visual (CA14, CA15) fica no roteiro. Fora do plano: a lista de emitentes mostra o selo "Produção", e a revisão de um reenvio mostra o ambiente da nota.
 - T12: `ca10_producao_valida_no_xsd` passou localmente com o `xmllint`. `ca10_producao_assinaturas_conferem_xmlsec1` não roda aqui, porque esta máquina não tem o `xmlsec1`; ele roda no job `xml` do CI.
+- T13: CSRT pesquisado em 10/12/2026 sem fonte pública de que SP exija; o roteiro manda conferir no portal e explica a rejeição 975. A spec passa a "implementada" no índice, e as questões em aberto foram marcadas como resolvidas.

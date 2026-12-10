@@ -29,6 +29,11 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Carta de correção (CC-e, evento 110110, homologação SP) no app: "Carta de correção" na nota autorizada, até 20 por nota, com as condições de uso, correção de 15 a 1.000 caracteres e o texto da última carta já no campo (a nova substitui as anteriores); o evento assinado fica no banco cifrado antes do envio.
 - Histórico de eventos da nota com cancelamentos e cartas de correção, selo "CC-e" na lista, e "Consultar na SEFAZ" para a carta que ficou sem resposta (enquanto isso a nota não aceita outra carta nem o cancelamento; o app nunca reenvia sozinho).
 - Exportação da nota autorizada ou cancelada com o `procEventoNFe` de cada carta de correção registrada (`<chave>-110110-NN-procEventoNFe.xml`).
+- Emissão em **Produção** na SEFAZ-SP no app, por emitente: "Ativar Produção" no detalhe do emitente avisa que as notas passam a ter valor fiscal, pede a série e o próximo número de Produção e só ativa com o CNPJ do emitente digitado, sem envio pendente, com certificado válido, responsável técnico e o status da SEFAZ de Produção em operação (cStat 107). "Voltar para Homologação" guarda a numeração de cada ambiente.
+- Em Produção, a NF-e, os pedidos e os eventos saem com `tpAmb` 1 e o nome real do destinatário, e o DANFE sai sem "SEM VALOR FISCAL". Consulta, cancelamento, carta de correção e reenvio de uma nota vão sempre ao ambiente em que ela foi emitida.
+- Selo "Produção" no cabeçalho (sem a faixa "MODO TESTE") e na lista de emitentes; a revisão e os diálogos de cancelamento e de carta de correção dizem para qual ambiente vão; a lista de notas abre no ambiente do emitente, tem filtro do outro e marca as notas de teste com o selo "Homologação".
+- Em Produção, a emissão a partir de 01/01/2027 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2027.
+- Roteiro manual de Produção (`docs/roteiro-app-producao-sp.md`), executado pela pessoa responsável.
 
 ### Changed
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
@@ -46,6 +51,8 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
   O acabamento segue o modelo da NT: quadros com moldura e título em negrito, linhas sem buracos e, nos itens, rótulo e valor ligados por pontilhado.
 
   Valores, CNPJ, CPF, CEP, datas e número da nota saem formatados, e nada é cortado. Vale para a CLI e para a exportação do app, inclusive de notas antigas.
+- Série e próximo número passam a ser guardados por emitente e ambiente; a numeração atual vira a de Homologação, e as notas já gravadas ficam marcadas como de Homologação (migração automática na abertura do cofre). O mesmo número pode existir nos dois ambientes.
+- A auditoria e o log da emissão, das consultas, dos eventos e do "Status da SEFAZ" passam a registrar o ambiente.
 - A NF-e leva em `infAdic/infCpl` a menção "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI".
 
 ### Fixed

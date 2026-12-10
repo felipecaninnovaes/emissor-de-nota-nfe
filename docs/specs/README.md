@@ -11,4 +11,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 | [0005](0005-in-app-cancellation/spec.md) | Cancelamento de NF-e no app | implementada |
 | [0006](0006-in-app-correction-letter/spec.md) | Carta de correção (CC-e) no app | aprovada |
 | [0007](0007-danfe-moc-layout/spec.md) | DANFE no leiaute do MOC | aprovada |
-| [0008](0008-production-environment/spec.md) | Emissão em Produção na SEFAZ-SP | aprovada |
+| [0008](0008-production-environment/spec.md) | Emissão em Produção na SEFAZ-SP | implementada |
