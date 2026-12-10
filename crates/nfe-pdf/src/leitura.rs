@@ -434,6 +434,24 @@ pub(crate) mod tests {
         &PROC[inicio..fim]
     }
 
+    /// [`PROC`] com o item no regime normal: ICMS 00, IPI, IS, `gRed` na CBS e `infAdProd`.
+    pub(crate) fn proc_regime_normal() -> String {
+        PROC
+        .replace(
+            "<ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102>",
+            "<ICMS00><orig>1</orig><CST>00</CST><modBC>3</modBC><vBC>100.00</vBC><pICMS>18.0000</pICMS><vICMS>18.00</vICMS></ICMS00>",
+        )
+        .replace(
+            "</ICMS>",
+            "</ICMS><IPI><cEnq>999</cEnq><IPITrib><CST>50</CST><vBC>100.00</vBC><pIPI>5.0000</pIPI><vIPI>5.00</vIPI></IPITrib></IPI><IS><CSTIS>000</CSTIS><cClassTribIS>000001</cClassTribIS><vBCIS>100.00</vBCIS><pIS>2.0000</pIS><vIS>2.00</vIS></IS>",
+        )
+        .replace(
+            "<pCBS>0.9000</pCBS>",
+            "<pCBS>0.9000</pCBS><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>0.3600</pAliqEfet></gRed>",
+        )
+        .replace("</imposto>", "</imposto><infAdProd>Lote 42</infAdProd>")
+    }
+
     #[test]
     fn le_cabecalho_emitente_e_protocolo() {
         let d = ler(PROC).unwrap();
@@ -569,20 +587,7 @@ pub(crate) mod tests {
             assert!(v.is_empty());
         }
         // Regime normal com IPI, IS, gRed e infAdProd.
-        let normal = PROC
-            .replace(
-                "<ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102>",
-                "<ICMS00><orig>1</orig><CST>00</CST><modBC>3</modBC><vBC>100.00</vBC><pICMS>18.0000</pICMS><vICMS>18.00</vICMS></ICMS00>",
-            )
-            .replace(
-                "</ICMS>",
-                "</ICMS><IPI><cEnq>999</cEnq><IPITrib><CST>50</CST><vBC>100.00</vBC><pIPI>5.0000</pIPI><vIPI>5.00</vIPI></IPITrib></IPI><IS><CSTIS>000</CSTIS><cClassTribIS>000001</cClassTribIS><vBCIS>100.00</vBCIS><pIS>2.0000</pIS><vIS>2.00</vIS></IS>",
-            )
-            .replace(
-                "<pCBS>0.9000</pCBS>",
-                "<pCBS>0.9000</pCBS><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>0.3600</pAliqEfet></gRed>",
-            )
-            .replace("</imposto>", "</imposto><infAdProd>Lote 42</infAdProd>");
+        let normal = proc_regime_normal();
         let it = &ler(&normal).unwrap().itens[0];
         assert_eq!(it.cst, "100");
         assert!(it.csosn.is_empty());

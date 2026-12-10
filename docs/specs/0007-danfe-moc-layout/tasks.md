@@ -36,7 +36,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe_pdf::danfe::tests::{tipo_da_nota_e_emitente, destinatario_cnpj_e_cpf, totais_da_nt, transporte_sem_e_com_transportador, campo_longo_nao_invade}`
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T5** — `nfe-pdf`: quadro de produtos na disposição da NT (colunas como dados, linhas empilhadas)
+- [x] **T5** — `nfe-pdf`: quadro de produtos na disposição da NT (colunas como dados, linhas empilhadas)
   - Requisitos: R6, R8
   - Arquivos: `crates/nfe-pdf/src/danfe.rs`
   - Teste: `nfe_pdf::danfe::tests::{colunas_fiscais_do_item, tres_folhas_em_ordem, item_no_fim_da_folha, gera_pdf_de_varias_folhas}` (990 itens)
@@ -57,3 +57,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T4: o valor de um campo reduz de 8 para 7 pt, e não para 6 pt como dizia o plano, porque a spec (Restrições) pede valor com 7 pt ou mais; se não couber, quebra em linhas e o campo cresce para baixo. O canhoto (CA1) já entrou no T4. O desenho passa a medir os quadros sem desenhar (`Pintor` sem superfície) para saber onde os itens começam na 1ª folha.
+- T5: larguras das colunas ajustadas pela medida real a 7 pt (DESCRIÇÃO 3,6; CST / CFOP 1,8; QTD / UN 1,5; VLR UNIT 1,5; VLR TOTAL 1,6; BASES 2,4; ALÍQUOTAS 3,3; VALOR DOS TRIBUTOS 3,3), para "CSOSN 0102" e os pares "IBS MUN x% / IS y%" caberem numa linha. A fixture do regime normal virou `leitura::tests::proc_regime_normal`, usada também pelos testes do desenho.

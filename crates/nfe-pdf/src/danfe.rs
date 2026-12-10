@@ -49,20 +49,6 @@ pub enum ErroPdf {
     Pdf(String),
 }
 
-/// Valores do item na ordem das [`COLUNAS`].
-fn celulas(it: &ItemDanfe) -> [&str; 8] {
-    [
-        &it.codigo,
-        &it.descricao,
-        &it.ncm,
-        &it.cfop,
-        &it.unidade,
-        &it.quantidade,
-        &it.valor_unitario,
-        &it.valor,
-    ]
-}
-
 /// Chave em 11 grupos de 4.
 pub fn chave_formatada(chave: &str) -> String {
     chave
@@ -123,16 +109,140 @@ fn peso(v: &str) -> String {
     }
 }
 
-/// Quadro de produtos: largura (cm) e rótulo de cada coluna; somam [`LARGURA`].
-const COLUNAS: [(f32, &str); 8] = [
-    (2.0, "CÓDIGO"),
-    (6.5, "DESCRIÇÃO"),
-    (1.8, "NCM"),
-    (1.2, "CFOP"),
-    (1.2, "UN"),
-    (2.0, "QUANT."),
-    (2.1, "V. UNITÁRIO"),
-    (2.2, "V. TOTAL"),
+/// "{rótulo} {valor}", ou nada sem o valor.
+fn parte(rotulo: &str, valor: String) -> String {
+    if valor.is_empty() {
+        String::new()
+    } else {
+        format!("{rotulo} {valor}")
+    }
+}
+
+/// As linhas não vazias de uma célula.
+fn linhas(partes: Vec<String>) -> Vec<String> {
+    partes.into_iter().filter(|l| !l.is_empty()).collect()
+}
+
+/// Um par "A / B" da NT; sem um dos tributos no XML, fica só a outra metade (NT 2026.010, 4.3).
+fn par(a: String, b: String) -> String {
+    juntar(&[&a, &b], " / ")
+}
+
+fn descricao_do_item(it: &ItemDanfe) -> Vec<String> {
+    let ncm = parte("NCM", it.ncm.clone());
+    let cct = parte("cClassTrib", it.c_class_trib.clone());
+    linhas(vec![
+        juntar(&[&it.codigo, &it.descricao], " - "),
+        it.info_adicional.clone(),
+        juntar(&[&ncm, &cct], " "),
+    ])
+}
+
+fn cst_cfop(it: &ItemDanfe) -> Vec<String> {
+    let cst = if it.csosn.is_empty() {
+        parte("CST", it.cst.clone())
+    } else {
+        parte("CSOSN", it.csosn.clone())
+    };
+    linhas(vec![cst, parte("CFOP", it.cfop.clone())])
+}
+
+fn quantidade_unidade(it: &ItemDanfe) -> Vec<String> {
+    linhas(vec![formato::decimal(&it.quantidade), it.unidade.clone()])
+}
+
+fn valor_unitario(it: &ItemDanfe) -> Vec<String> {
+    linhas(vec![formato::decimal(&it.valor_unitario)])
+}
+
+fn valor_total(it: &ItemDanfe) -> Vec<String> {
+    linhas(vec![formato::decimal(&it.valor)])
+}
+
+fn bases(it: &ItemDanfe) -> Vec<String> {
+    let dec = formato::decimal;
+    linhas(vec![
+        parte("ICMS", dec(&it.icms_bc)),
+        parte("IBS / CBS", dec(&it.ibs_cbs_bc)),
+        parte("IS", dec(&it.is_bc)),
+        parte("IPI", dec(&it.ipi_bc)),
+    ])
+}
+
+fn aliquotas(it: &ItemDanfe) -> Vec<String> {
+    let a = formato::aliquota;
+    linhas(vec![
+        par(parte("ICMS", a(&it.icms_aliquota)), parte("CBS", a(&it.cbs_aliquota))),
+        par(
+            parte("IBS UF", a(&it.ibs_uf_aliquota)),
+            parte("IPI", a(&it.ipi_aliquota)),
+        ),
+        par(
+            parte("IBS MUN", a(&it.ibs_mun_aliquota)),
+            parte("IS", a(&it.is_aliquota)),
+        ),
+    ])
+}
+
+fn valores(it: &ItemDanfe) -> Vec<String> {
+    let dec = formato::decimal;
+    linhas(vec![
+        par(parte("ICMS", dec(&it.icms_valor)), parte("CBS", dec(&it.cbs_valor))),
+        par(parte("IBS UF", dec(&it.ibs_uf_valor)), parte("IPI", dec(&it.ipi_valor))),
+        par(parte("IBS MUN", dec(&it.ibs_mun_valor)), parte("IS", dec(&it.is_valor))),
+    ])
+}
+
+/// Uma coluna do quadro de produtos: largura (cm), rótulo e as linhas da célula de cada item.
+struct Coluna {
+    largura: f32,
+    rotulo: &'static str,
+    linhas: fn(&ItemDanfe) -> Vec<String>,
+}
+
+/// Colunas do quadro de produtos na disposição da NT 2026.010 (modelo retrato); as larguras
+/// somam [`LARGURA`]. O código do produto, que o modelo não tem e o MOC exige, abre a descrição.
+const COLUNAS: [Coluna; 8] = [
+    Coluna {
+        largura: 3.6,
+        rotulo: "DESCRIÇÃO DO PRODUTO / SERVIÇO",
+        linhas: descricao_do_item,
+    },
+    Coluna {
+        largura: 1.8,
+        rotulo: "CST / CFOP",
+        linhas: cst_cfop,
+    },
+    Coluna {
+        largura: 1.5,
+        rotulo: "QTD / UN",
+        linhas: quantidade_unidade,
+    },
+    Coluna {
+        largura: 1.5,
+        rotulo: "VLR UNIT",
+        linhas: valor_unitario,
+    },
+    Coluna {
+        largura: 1.6,
+        rotulo: "VLR TOTAL",
+        linhas: valor_total,
+    },
+    Coluna {
+        largura: 2.4,
+        rotulo: "BASES DE CÁLCULO",
+        linhas: bases,
+    },
+    Coluna {
+        largura: 3.3,
+        rotulo: "ALÍQUOTAS",
+        linhas: aliquotas,
+    },
+    Coluna {
+        largura: 3.3,
+        rotulo: "VALOR DOS TRIBUTOS",
+        linhas: valores,
+    },
 ];
 /// Corpo do texto das linhas de item, em pontos.
 const TAMANHO_ITEM: f32 = 7.0;
@@ -246,17 +356,20 @@ pub(crate) struct LinhaItem {
     pub altura: f32,
 }
 
-/// Quebra as células de cada item; `medir` dá a largura em cm no corpo [`TAMANHO_ITEM`].
+/// Monta e quebra as células de cada item; `medir` dá a largura em cm no corpo
+/// [`TAMANHO_ITEM`]. Cada linha lógica da célula quebra sozinha na largura da coluna.
 pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32) -> Vec<LinhaItem> {
     itens
         .iter()
         .map(|it| {
             let celulas: Vec<Vec<String>> = COLUNAS
                 .iter()
-                .zip(celulas(it))
-                .map(|((w, _), valor)| quebrar(valor, w - 2.0 * MARGEM_CELULA, medir))
+                .map(|c| {
+                    let util = c.largura - 2.0 * MARGEM_CELULA;
+                    (c.linhas)(it).iter().flat_map(|l| quebrar(l, util, medir)).collect()
+                })
                 .collect();
-            let n = celulas.iter().map(Vec::len).max().unwrap_or(1);
+            let n = celulas.iter().map(Vec::len).max().unwrap_or(1).max(1);
             LinhaItem {
                 altura: RESPIRO + ALTURA_TEXTO * n as f32,
                 celulas,
@@ -778,17 +891,18 @@ fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
     let f = p.f;
     y += p.titulo(y, titulo);
     let mut x = ESQ;
-    for (w, rotulo) in COLUNAS {
-        p.caixa(x, y, w, ALTURA_ROTULOS);
-        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, TAMANHO_ROTULO, rotulo);
-        x += w;
+    for c in &COLUNAS {
+        p.caixa(x, y, c.largura, ALTURA_ROTULOS);
+        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, TAMANHO_ROTULO, c.rotulo);
+        x += c.largura;
     }
     debug_assert!((x - ESQ - LARGURA).abs() < 0.01);
     y += ALTURA_ROTULOS;
     for linha in linhas {
         let mut x = ESQ;
-        for ((w, _), texto) in COLUNAS.iter().zip(&linha.celulas) {
-            p.caixa(x, y, *w, linha.altura);
+        for (c, texto) in COLUNAS.iter().zip(&linha.celulas) {
+            let w = c.largura;
+            p.caixa(x, y, w, linha.altura);
             for (i, t) in texto.iter().enumerate() {
                 let base = y + RESPIRO / 2.0 + ALTURA_TEXTO * (i as f32 + 1.0) - 0.07;
                 p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, t);
@@ -878,7 +992,7 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
 mod tests {
     use super::*;
 
-    use crate::leitura::tests::{PROC, det_do_proc};
+    use crate::leitura::tests::{PROC, det_do_proc, proc_regime_normal};
 
     /// Spec 0007, CA11: a chave e o código de barras continuam os da spec 0001.
     #[test]
@@ -980,6 +1094,72 @@ mod tests {
         assert!(rotulo_longo.valor.is_empty());
     }
 
+    /// As linhas de cada coluna do 1º item, na ordem das [`COLUNAS`].
+    fn celulas(proc: &str) -> Vec<Vec<String>> {
+        let it = &ler(proc).unwrap().itens[0];
+        COLUNAS.iter().map(|c| (c.linhas)(it)).collect()
+    }
+
+    /// Spec 0007, CA6: as colunas da NT por item. Na nota do Simples, ICMS, IPI e IS não estão no
+    /// XML e não aparecem; no regime normal, os pares completos, com a alíquota efetiva do `gRed`.
+    #[test]
+    fn colunas_fiscais_do_item() {
+        let rotulos: Vec<&str> = COLUNAS.iter().map(|c| c.rotulo).collect();
+        assert_eq!(
+            rotulos,
+            [
+                "DESCRIÇÃO DO PRODUTO / SERVIÇO",
+                "CST / CFOP",
+                "QTD / UN",
+                "VLR UNIT",
+                "VLR TOTAL",
+                "BASES DE CÁLCULO",
+                "ALÍQUOTAS",
+                "VALOR DOS TRIBUTOS",
+            ]
+        );
+        let soma: f32 = COLUNAS.iter().map(|c| c.largura).sum();
+        assert!((soma - LARGURA).abs() < 0.01, "{soma}");
+        assert_eq!(
+            celulas(PROC),
+            [
+                vec!["001 - Produto de teste", "NCM 61091000 cClassTrib 000001"],
+                vec!["CSOSN 0102", "CFOP 5102"],
+                vec!["2,0000", "UN"],
+                vec!["50,00"],
+                vec!["100,00"],
+                vec!["IBS / CBS 100,00"],
+                vec!["CBS 0,90%", "IBS UF 0,10%", "IBS MUN 0,00%"],
+                vec!["CBS 0,90", "IBS UF 0,10", "IBS MUN 0,00"],
+            ]
+        );
+        assert_eq!(
+            celulas(&proc_regime_normal()),
+            [
+                vec!["001 - Produto de teste", "Lote 42", "NCM 61091000 cClassTrib 000001"],
+                vec!["CST 100", "CFOP 5102"],
+                vec!["2,0000", "UN"],
+                vec!["50,00"],
+                vec!["100,00"],
+                vec!["ICMS 100,00", "IBS / CBS 100,00", "IS 100,00", "IPI 100,00"],
+                vec![
+                    "ICMS 18,00% / CBS 0,36%",
+                    "IBS UF 0,10% / IPI 5,00%",
+                    "IBS MUN 0,00% / IS 2,00%"
+                ],
+                vec![
+                    "ICMS 18,00 / CBS 0,90",
+                    "IBS UF 0,10 / IPI 5,00",
+                    "IBS MUN 0,00 / IS 2,00"
+                ],
+            ]
+        );
+        // Item sem nenhum tributo no XML: as colunas fiscais ficam vazias, sem "0,00" deduzido.
+        let sem = celulas(&proc_com(1, 0));
+        assert!(sem[5..].iter().all(Vec::is_empty), "{sem:?}");
+        assert_eq!(sem[1], ["CFOP 5102"]);
+    }
+
     /// Spec 0004, CA13: 1 item cabe numa folha só.
     #[test]
     fn um_item_uma_folha() {
@@ -994,23 +1174,30 @@ mod tests {
     /// aparece inteira.
     #[test]
     fn tres_folhas_em_ordem() {
-        let d = ler(&proc_com(80, 50)).unwrap();
+        let d = ler(&proc_com(50, 30)).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
         let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
         let folhas = paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS);
         assert_eq!(folhas.len(), 3, "{folhas:?}");
         assert_eq!(folhas[0].start, 0);
         assert!(folhas.windows(2).all(|f| f[0].end == f[1].start));
-        assert_eq!(folhas[2].end, 80);
+        assert_eq!(folhas[2].end, 50);
         assert!(folhas.iter().all(|f| !f.is_empty()));
         let codigos: Vec<String> = folhas
             .iter()
-            .flat_map(|f| linhas[f.clone()].iter().map(|l| l.celulas[0].concat()))
+            .flat_map(|f| {
+                linhas[f.clone()]
+                    .iter()
+                    .map(|l| codigo(&l.celulas[0][0]).unwrap().to_owned())
+            })
             .collect();
-        assert_eq!(codigos, (1..=80).map(|i| format!("C{i}")).collect::<Vec<_>>());
-        let longa = &linhas[49];
-        assert!(longa.celulas[1].len() > 1);
-        assert_eq!(longa.celulas[1].join(" "), descricao_longa());
+        assert_eq!(codigos, (1..=50).map(|i| format!("C{i}")).collect::<Vec<_>>());
+        let longa = &linhas[29];
+        assert!(longa.celulas[0].len() > 2);
+        assert_eq!(
+            longa.celulas[0].join(" "),
+            format!("C30 - {} NCM 61091000", descricao_longa())
+        );
         assert!(longa.altura > linhas[0].altura);
     }
 
@@ -1030,6 +1217,12 @@ mod tests {
         );
         // Sem espaço para nenhum item na 1ª folha: os itens vão todos para a continuação.
         assert_eq!(paginar(&[0.5, 0.5], 0.2, AREA_DEMAIS), [0..0, 0..2]);
+    }
+
+    /// O código `Cn` do início da 1ª linha da descrição ("C12 - Produto 12").
+    fn codigo(t: &str) -> Option<&str> {
+        let (c, _) = t.split_once(" - ")?;
+        (c.len() > 1 && c.starts_with('C') && c[1..].bytes().all(|b| b.is_ascii_digit())).then_some(c)
     }
 
     fn fontes_ou_pula() -> Option<Fontes> {
@@ -1320,21 +1513,19 @@ mod tests {
         }
         assert!(folhas[1].tem(TITULO_ITENS_CONTINUACAO));
         // Cada item aparece uma vez, na ordem, e a descrição longa inteira.
-        let codigos: Vec<&String> = folhas
+        let codigos: Vec<&str> = folhas
             .iter()
             .flat_map(|f| &f.textos)
-            .filter(|t| t.starts_with('C') && t[1..].chars().all(|c| c.is_ascii_digit()) && t.len() > 1)
+            .filter_map(|t| codigo(t))
             .collect();
         let esperados: Vec<String> = (1..=150).map(|i| format!("C{i}")).collect();
-        assert_eq!(codigos, esperados.iter().collect::<Vec<_>>());
+        assert_eq!(codigos, esperados);
         let todos: Vec<&str> = folhas.iter().flat_map(|f| &f.textos).map(String::as_str).collect();
-        let inicio = todos
-            .iter()
-            .position(|t| descricao_longa().starts_with(t) && t.len() > 10)
-            .unwrap();
+        let longa = format!("C50 - {}", descricao_longa());
+        let inicio = todos.iter().position(|t| t.starts_with("C50 - ")).unwrap();
         let mut juntas = String::new();
         for t in &todos[inicio..] {
-            if juntas.len() >= descricao_longa().len() {
+            if juntas.len() >= longa.len() {
                 break;
             }
             if !juntas.is_empty() {
@@ -1342,7 +1533,7 @@ mod tests {
             }
             juntas.push_str(t);
         }
-        assert_eq!(juntas, descricao_longa());
+        assert_eq!(juntas, longa);
         // 990 itens também saem (limite do leiaute).
         let pdf = gerar_danfe(&proc_com(990, 1), &fontes).unwrap();
         assert!(paginas(&pdf) > 3);
@@ -1382,6 +1573,16 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
         assert_eq!(paginas(&pdf), 1);
-        assert!(folhas[0].tem("FOLHA 1/1"));
+        let f = &folhas[0];
+        assert!(f.tem("FOLHA 1/1"));
+        for esperado in [
+            "DADOS DOS PRODUTOS / SERVIÇOS",
+            "VALOR DOS TRIBUTOS",
+            "001 - Produto de teste",
+            "CSOSN 0102",
+            "CBS 0,90%",
+        ] {
+            assert!(f.tem(esperado), "falta {esperado}");
+        }
     }
 }
