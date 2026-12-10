@@ -16,7 +16,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - `testes::remover_configuracao` (no `lib.rs` do `nfe-db`): apaga a chave, aceita uma chave ausente e recusa `cofre`.
   - Verificar: `just test -p nfe-core chave`, `just test -p nfe-db configuracao`
 
-- [ ] **T2** — módulo `pasta_notas` (nomes, pasta padrão, gravação atômica e conflito)
+- [x] **T2** — módulo `pasta_notas` (nomes, pasta padrão, gravação atômica e conflito)
   - Requisitos: R1, R2, R5, R6
   - Arquivos: `crates/app/src/{pasta_notas,lib}.rs`
   - Teste:

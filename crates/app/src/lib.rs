@@ -8,6 +8,7 @@ pub mod emissao;
 pub mod estado;
 pub mod instancia;
 pub mod pasta_dados;
+pub mod pasta_notas;
 pub mod raizes;
 pub mod registro;
 pub mod servicos;
