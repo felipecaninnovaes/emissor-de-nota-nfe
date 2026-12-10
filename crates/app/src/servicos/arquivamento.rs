@@ -308,9 +308,10 @@ async fn gravar_arquivos(
         match pasta_notas::gravar_danfe(&caminho, gerar, substituir_danfe) {
             Ok(Gravacao::Gravado) => gravou = true,
             Ok(_) => {}
-            // Arquivo que existe e não pôde ser trocado: em geral, aberto no leitor de PDF.
-            Err(e) if substituir_danfe && !e.starts_with("DANFE") && caminho.exists() => problemas.push(format!(
-                "não foi possível trocar {} pelo DANFE cancelado ({e}); se o PDF estiver aberto, feche-o, apague o arquivo e use \"Gravar as que faltam na pasta\"",
+            // O DANFE da nota autorizada continua na pasta: sem as fontes, ou aberto no leitor de
+            // PDF e por isso não trocado. "Gravar as que faltam" não o refaz enquanto ele existir.
+            Err(e) if substituir_danfe && caminho.exists() => problemas.push(format!(
+                "{} ainda é o DANFE de antes do cancelamento ({e}); apague-o e use \"Gravar as que faltam na pasta\" (se o PDF estiver aberto, feche-o antes)",
                 caminho.display()
             )),
             Err(e) => problemas.push(format!("não foi possível gravar {}: {e}", caminho.display())),

@@ -1021,3 +1021,27 @@ fn cancelamento_durante_gravar_as_que_faltam_fica_com_o_danfe_cancelado() {
         "ficou o DANFE normal na nota cancelada"
     );
 }
+
+/// Sem as fontes no cancelamento, o DANFE da nota autorizada continua na pasta: o aviso diz isso e
+/// como trocá-lo pelo cancelado.
+#[tokio::test]
+async fn cancelamento_sem_fontes_avisa_que_o_danfe_e_o_de_antes() {
+    if !com_fontes() {
+        return;
+    }
+    let mut c = cenario("pasta-cancelamento-sem-fontes").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let danfe = pasta_da_nota(&c, &nota).join(format!("{}-danfe.pdf", nota.chave));
+    let antes = std::fs::read(&danfe).unwrap();
+    c.estado.fontes_danfe = sem_fontes;
+    let r = cancelar_com(&c, &nota, evento_registrado("110111", 1)).await;
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+    let aviso = r.aviso_pasta.clone().unwrap();
+    assert!(aviso.contains("ainda é o DANFE de antes do cancelamento"), "{aviso}");
+    assert!(aviso.contains("Liberation Sans"), "{aviso}");
+    assert!(
+        aviso.contains("apague-o e use \"Gravar as que faltam na pasta\""),
+        "{aviso}"
+    );
+    assert!(std::fs::read(&danfe).unwrap() == antes);
+}
