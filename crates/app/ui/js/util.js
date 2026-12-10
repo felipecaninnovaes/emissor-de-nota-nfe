@@ -44,6 +44,11 @@ export async function chamar(comando, args) {
   }
 }
 
+/** Aviso de que a nota não foi gravada por completo na pasta das notas (spec 0009, R7): fica até fechar. */
+export function avisarPasta(r) {
+  if (r?.avisoPasta) toast(`Atenção: ${r.avisoPasta}`, true);
+}
+
 export function mostrarErro(el, e) {
   el.textContent = String(e);
   el.hidden = false;

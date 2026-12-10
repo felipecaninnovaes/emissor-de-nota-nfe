@@ -2,7 +2,7 @@
 // gravar nada e confirmação, que reserva o número e envia à SEFAZ-SP do ambiente do emitente. Também serve para
 // corrigir e reenviar a nota rejeitada.
 
-import { $, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
+import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { emitenteAtual, irPara } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -380,6 +380,7 @@ $("#form-revisao").addEventListener("submit", async (ev) => {
     $("#dlg-revisao").close();
     limpar();
     avisarDesfecho(nota);
+    avisarPasta(nota);
     irPara("notas");
     document.dispatchEvent(new CustomEvent("abrir-nota", { detail: nota.id }));
   } catch (e) {

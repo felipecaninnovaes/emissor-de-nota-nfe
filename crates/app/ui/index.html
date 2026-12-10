@@ -42,6 +42,7 @@
     <button type="button" data-tela="produtos" title="Produtos"><span class="nav-sigla" aria-hidden="true">PROD.</span><span class="nav-rotulo">Produtos</span></button>
     <button type="button" data-tela="empresas" class="ativo" aria-current="page" title="Emitentes"><span class="nav-sigla" aria-hidden="true">EMITENTES</span><span class="nav-rotulo">Emitentes</span></button>
     <button type="button" data-tela="responsavel" title="Responsável técnico"><span class="nav-sigla" aria-hidden="true">RESP.</span><span class="nav-rotulo">Responsável técnico</span></button>
+    <button type="button" data-tela="configuracoes" title="Configurações"><span class="nav-sigla" aria-hidden="true">CONFIG.</span><span class="nav-rotulo">Configurações</span></button>
     <button type="button" id="bloquear" title="Bloquear (pede a senha mestra de novo)"><span class="nav-sigla" aria-hidden="true">BLOQ.</span><span class="nav-rotulo">Bloquear</span></button>
     <div class="rodape">NF-e modelo 55 · <span id="versao-app"></span></div>
   </nav>
@@ -112,6 +113,14 @@
       <!-- ---------- notas ---------- -->
       <section data-tela="notas" hidden>
         <h1 tabindex="-1">Notas</h1>
+        <div class="cartao barra">
+          <p class="barra-texto ajuda">O XML e o DANFE de cada nota autorizada, denegada ou cancelada são gravados sozinhos na pasta
+            das notas (veja Configurações).</p>
+          <div class="barra-acoes">
+            <button type="button" class="botao" id="notas-abrir-pasta" title="Abre a pasta do emitente no ambiente escolhido abaixo">Abrir pasta</button>
+            <button type="button" class="botao" id="notas-gravar-faltam" title="Grava na pasta os arquivos que faltam das notas deste emitente, nos dois ambientes">Gravar as que faltam na pasta</button>
+          </div>
+        </div>
         <div class="linha-campo"><label for="notas-ambiente">Ambiente</label>
           <select id="notas-ambiente">
             <option value="producao">Produção</option>
@@ -194,6 +203,27 @@
           <div id="erro-responsavel" class="aviso erro" role="alert" hidden></div>
           <div class="acoes"><button class="botao primario">Salvar</button></div>
         </form>
+      </section>
+
+      <!-- ---------- configurações (spec 0009) ---------- -->
+      <section data-tela="configuracoes" hidden>
+        <h1 tabindex="-1">Configurações</h1>
+        <div class="cartao">
+          <h2>Pasta das notas</h2>
+          <p class="ajuda">O app grava aqui, sozinho, o XML e o DANFE de cada nota autorizada, denegada ou cancelada, numa pasta
+            por emitente e por mês (as de homologação ficam em <span class="dado">Homologação</span>). Vale para todos os emitentes.</p>
+          <p><span class="dado" id="config-pasta"></span> <span class="ajuda" id="config-pasta-padrao"></span></p>
+          <div class="aviso atencao" role="note"><span><strong>Os arquivos ficam em claro, fora do banco cifrado.</strong> Quem
+            abrir esta pasta vê as notas. Copie a pasta para fora do computador com regularidade: o banco ainda não tem backup.</span></div>
+          <p class="ajuda">Trocar a pasta vale só para as próximas gravações: os arquivos já gravados ficam onde estão. Para
+            trazê-los, use "Gravar as que faltam na pasta" na tela Notas.</p>
+          <div id="erro-config-pasta" class="aviso erro" role="alert" hidden></div>
+          <div class="acoes inicio">
+            <button type="button" class="botao" id="config-escolher">Escolher pasta…</button>
+            <button type="button" class="botao" id="config-padrao">Voltar ao padrão</button>
+            <button type="button" class="botao" id="config-abrir">Abrir</button>
+          </div>
+        </div>
       </section>
     </div>
   </main>
@@ -318,8 +348,9 @@
     <div class="dialogo-corpo">
       <div class="aviso erro" role="note"><span><strong>As notas passam a ter valor fiscal.</strong> Em Produção, cada NF-e
         autorizada é um documento fiscal real: gera imposto, entra na escrituração, e o cancelamento não devolve o número.</span></div>
-      <div class="aviso atencao" role="note"><span><strong>O app ainda não faz backup.</strong> Exporte o XML e o DANFE de cada
-        nota autorizada e guarde-os fora deste computador.</span></div>
+      <div class="aviso atencao" role="note"><span><strong>Copie a pasta das notas para fora deste computador.</strong> O XML e o
+        DANFE de cada nota são gravados na pasta das notas (veja Configurações), mas o banco do app ainda não tem backup:
+        copie essa pasta com regularidade para outro lugar.</span></div>
       <div class="aviso atencao" role="note"><span><strong>O credenciamento é da empresa.</strong> A empresa precisa estar
         credenciada na SEFAZ-SP para emitir NF-e em Produção; confirme com o contador antes de ativar.</span></div>
       <div id="producao-pendencia" class="aviso erro" role="alert" hidden></div>
@@ -473,6 +504,7 @@
       <button type="button" class="botao" id="nota-corrigir" hidden>Carta de correção</button>
       <button type="button" class="botao perigo" id="nota-cancelar" hidden>Cancelar nota</button>
       <span class="espaco"></span>
+      <button type="button" class="botao" id="nota-abrir-pasta" hidden>Abrir pasta</button>
       <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
       <button class="botao primario" value="fechar">Fechar</button>
     </div>

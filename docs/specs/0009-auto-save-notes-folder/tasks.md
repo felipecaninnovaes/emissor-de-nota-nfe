@@ -85,7 +85,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - `pasta_do_emitente` por ambiente.
   - Verificar: `just test -p emissor-nfe --test pasta_notas`
 
-- [ ] **T9** — interface: Configurações, botões, avisos e texto do "Ativar Produção"
+- [x] **T9** — interface: Configurações, botões, avisos e texto do "Ativar Produção"
   - Requisitos: R9, R10, R12
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/app.js`, `crates/app/ui/js/{configuracoes,notas,emitir}.js`, `crates/app/ui/estilo.css`
   - Teste: as regras ficam nos testes de serviço; a conferência visual é manual, pela pessoa, em homologação.

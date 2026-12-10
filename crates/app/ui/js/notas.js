@@ -5,7 +5,7 @@
 // de correção" (autorizada), o selo "CC-e" na lista, o histórico junto dos cancelamentos e o
 // "Consultar na SEFAZ" da carta incerta. O app nunca reenvia sozinho.
 
-import { $, chamar, dataHora, destinoSefaz, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
+import { $, avisarPasta, chamar, dataHora, destinoSefaz, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { ambienteAtual, emitenteAtual } from "./navegacao.js";
 import { corrigirEReenviar } from "./emitir.js";
 
@@ -186,6 +186,8 @@ function renderizar() {
   $("#nota-corrigir").hidden = !atual.podeCorrigir;
   $("#nota-consultar-carta").hidden = !atual.podeConsultarCartaCorrecao;
   $("#nota-exportar").hidden = !atual.podeExportar;
+  // Spec 0009, R10: a pasta do mês da nota que vai para a pasta das notas.
+  $("#nota-abrir-pasta").hidden = !["autorizada", "denegada", "cancelada"].includes(n.situacao);
   $("#nota-exportar").textContent =
     n.situacao === "denegada"
       ? "Exportar XML…"
@@ -206,6 +208,7 @@ $("#nota-consultar").addEventListener("click", async () => {
   try {
     const n = await chamar("consultar_nota", { empresaId: atual.nota.empresaId, notaId: atual.nota.id });
     toast(n.situacao === "incerta" ? "A situação continua incerta; consulte de novo mais tarde." : `Nota ${ROTULOS[n.situacao].toLowerCase()}.`, n.situacao !== "autorizada");
+    avisarPasta(n);
     await abrirNota(n.id);
     await carregarNotas();
   } catch (e) {
@@ -286,6 +289,7 @@ $("#cancelar-confirmar").addEventListener("click", async () => {
       incerto: 'Não se sabe se a SEFAZ registrou o cancelamento. Use "Consultar na SEFAZ".',
     };
     toast(mensagens[c.situacao] ?? "Cancelamento enviado.", c.situacao !== "registrado");
+    avisarPasta(c);
     await abrirNota(atual.nota.id);
     await carregarNotas();
   } catch (e) {
@@ -308,6 +312,7 @@ $("#nota-consultar-cancelamento").addEventListener("click", async () => {
       incerto: "O cancelamento continua pendente; consulte de novo mais tarde.",
     };
     toast(mensagens[c.situacao] ?? "Consulta feita.", c.situacao !== "registrado");
+    avisarPasta(c);
     await abrirNota(atual.nota.id);
     await carregarNotas();
   } catch (e) {
@@ -383,6 +388,7 @@ $("#carta-confirmar").addEventListener("click", async () => {
       incerto: 'Não se sabe se a SEFAZ registrou a carta de correção. Use "Consultar na SEFAZ".',
     };
     toast(mensagens[c.situacao] ?? "Carta de correção enviada.", c.situacao !== "registrado");
+    avisarPasta(c);
     await abrirNota(atual.nota.id);
     await carregarNotas();
   } catch (e) {
@@ -405,6 +411,7 @@ $("#nota-consultar-carta").addEventListener("click", async () => {
       incerto: "A carta de correção continua pendente; consulte de novo mais tarde.",
     };
     toast(mensagens[c.situacao] ?? "Consulta feita.", c.situacao !== "registrado");
+    avisarPasta(c);
     await abrirNota(atual.nota.id);
     await carregarNotas();
   } catch (e) {
@@ -412,5 +419,51 @@ $("#nota-consultar-carta").addEventListener("click", async () => {
   } finally {
     botao.disabled = false;
     botao.textContent = "Consultar na SEFAZ";
+  }
+});
+
+// ---------- pasta das notas (spec 0009) ----------
+
+$("#nota-abrir-pasta").addEventListener("click", async () => {
+  try {
+    await chamar("abrir_pasta_nota", { empresaId: atual.nota.empresaId, notaId: atual.nota.id });
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#notas-abrir-pasta").addEventListener("click", async () => {
+  const empresaId = emitenteAtual();
+  if (!empresaId) return toast("Escolha um emitente no topo.", true);
+  try {
+    await chamar("abrir_pasta_emitente", { empresaId, ambiente: $("#notas-ambiente").value });
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+/** "Série 1 número 2 (Homologação)" de uma nota do resumo. */
+const identificar = (n) => `série ${n.serie} número ${n.numero} (${nomeAmbiente(n.ambiente)})`;
+
+$("#notas-gravar-faltam").addEventListener("click", async () => {
+  const empresaId = emitenteAtual();
+  if (!empresaId) return toast("Escolha um emitente no topo.", true);
+  const botao = $("#notas-gravar-faltam");
+  // Desabilitado enquanto grava: uma rodada por vez.
+  if (botao.disabled) return;
+  botao.disabled = true;
+  botao.textContent = "Gravando…";
+  try {
+    const r = await chamar("gravar_notas_que_faltam", { empresaId });
+    toast(
+      `Pasta das notas: ${r.gravadas} nota(s) com arquivos gravados agora, ${r.completas} já completa(s).`,
+    );
+    for (const p of r.puladas) toast(`NF-e ${identificar(p)} pulada: ${p.motivo}.`, true);
+    for (const f of r.falhas) toast(`NF-e ${identificar(f)}: ${f.motivo}.`, true);
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Gravar as que faltam na pasta";
   }
 });

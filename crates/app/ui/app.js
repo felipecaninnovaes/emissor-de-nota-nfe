@@ -10,6 +10,7 @@ import "./js/detalhe.js";
 import "./js/cadastros.js";
 import "./js/emitir.js";
 import "./js/notas.js";
+import "./js/configuracoes.js";
 
 invoke("versao_app")
   .then((v) => {
