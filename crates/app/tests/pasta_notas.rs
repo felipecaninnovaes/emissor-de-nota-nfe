@@ -910,3 +910,43 @@ async fn ca13_cancelada_incompleta() {
     assert!(evento.exists());
     assert_eq!(std::fs::read(&danfe).unwrap(), b"DANFE de antes");
 }
+
+/// CA15: a pasta da nota de Homologação gravada é a do mês em `Homologação\`; a do emitente segue o
+/// ambiente; uma pasta que não existe dá erro e não é criada.
+#[tokio::test]
+async fn ca15_pastas_para_abrir() {
+    let mut c = cenario("pasta-ca15").await;
+    c.estado.fontes_danfe = sem_fontes;
+    let nota = emitir(&c, 1, DENEGADA).await;
+    let pasta = arquivamento::pasta_da_nota(&c.estado, c.empresa, nota.id)
+        .await
+        .unwrap();
+    assert_eq!(pasta, pasta_da_nota(&c, &nota));
+    assert!(pasta.starts_with(raiz_notas(&c.estado).join("Homologação")));
+    let (ano, mes) = ChaveAcesso::parse(&nota.chave).unwrap().ano_mes();
+    assert!(pasta.ends_with(format!("{ano:04}-{mes:02}")));
+    assert_eq!(
+        arquivamento::pasta_do_emitente(&c.estado, c.empresa, Ambiente::Homologacao)
+            .await
+            .unwrap(),
+        pasta.parent().unwrap()
+    );
+    assert!(
+        arquivamento::pasta_da_nota(&c.estado, c.empresa + 1, nota.id)
+            .await
+            .is_err()
+    );
+
+    // A de Produção ainda não existe: erro, e nada é criado.
+    let erro = arquivamento::pasta_do_emitente(&c.estado, c.empresa, Ambiente::Producao)
+        .await
+        .unwrap_err();
+    assert!(erro.contains("ainda não existe"), "{erro}");
+    limpar(&c);
+    let erro = arquivamento::pasta_da_nota(&c.estado, c.empresa, nota.id)
+        .await
+        .unwrap_err();
+    assert!(erro.contains("ainda não existe"), "{erro}");
+    assert!(arquivamento::pasta_raiz_existente(&c.estado).await.is_err());
+    assert!(!raiz_notas(&c.estado).exists());
+}

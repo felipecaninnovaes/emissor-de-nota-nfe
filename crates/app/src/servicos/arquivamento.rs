@@ -417,3 +417,75 @@ pub async fn gravar_as_que_faltam(estado: &Estado, empresa_id: i64) -> R<ResumoG
     );
     Ok(resumo)
 }
+
+/// A pasta, se já existe. Abrir nunca cria a pasta (R10, CA15).
+fn existente(pasta: PathBuf) -> R<PathBuf> {
+    if pasta.is_dir() {
+        Ok(pasta)
+    } else {
+        Err(format!(
+            "a pasta {} ainda não existe: nenhuma nota foi gravada nela",
+            pasta.display()
+        ))
+    }
+}
+
+/// A pasta raiz das notas, para "Abrir" em Configurações.
+pub async fn pasta_raiz_existente(estado: &Estado) -> R<PathBuf> {
+    existente(pasta_raiz(&estado.sessao()?.banco).await?)
+}
+
+/// A pasta do emitente no ambiente (`[Homologação\]<RAZÃO - CNPJ>`), para "Abrir pasta" na tela
+/// Notas (R10).
+pub async fn pasta_do_emitente(estado: &Estado, empresa_id: i64, ambiente: Ambiente) -> R<PathBuf> {
+    let banco = estado.sessao()?.banco;
+    let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
+    let raiz = pasta_raiz(&banco).await?;
+    existente(pasta_notas::pasta_emitente(
+        &raiz,
+        ambiente,
+        &empresa.razao_social,
+        empresa.cnpj.as_str(),
+    ))
+}
+
+/// A pasta do mês da nota autorizada, denegada ou cancelada, para "Abrir pasta" no detalhe (R10).
+pub async fn pasta_da_nota(estado: &Estado, empresa_id: i64, nota_id: i64) -> R<PathBuf> {
+    let banco = estado.sessao()?.banco;
+    let nota = banco.nota(nota_id).await.map_err(texto)?;
+    if nota.empresa_id != empresa_id {
+        return Err("esta nota não é do emitente escolhido".into());
+    }
+    if !matches!(
+        nota.situacao,
+        Situacao::Autorizada | Situacao::Denegada | Situacao::Cancelada
+    ) {
+        return Err("só a nota autorizada, denegada ou cancelada fica na pasta das notas".into());
+    }
+    let empresa = banco.empresa(empresa_id).await.map_err(texto)?;
+    let raiz = pasta_raiz(&banco).await?;
+    existente(pasta_notas::pasta_mes(
+        &raiz,
+        nota.ambiente,
+        &empresa.razao_social,
+        empresa.cnpj.as_str(),
+        ChaveAcesso::parse(&nota.chave).map_err(texto)?.ano_mes(),
+    ))
+}
+
+/// Abre a pasta no gerenciador de arquivos do sistema. O caminho vai como argumento, nunca por
+/// shell (restrição de segurança da spec). Adaptado de `abrir_no_sistema` do Emissor de NFS-e.
+pub fn abrir_no_sistema(pasta: &Path) -> R<()> {
+    let programa = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(programa)
+        .arg(pasta)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("não foi possível abrir {}: {e}", pasta.display()))
+}

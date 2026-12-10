@@ -76,7 +76,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - a auditoria `notas_gravadas_na_pasta` traz o resumo.
   - Verificar: `just test -p emissor-nfe --test pasta_notas`
 
-- [ ] **T8** — abrir pastas e comandos da pasta raiz
+- [x] **T8** — abrir pastas e comandos da pasta raiz
   - Requisitos: R9, R10
   - Arquivos: `crates/app/src/servicos/arquivamento.rs`, `crates/app/src/{comandos,main}.rs`, `crates/app/tests/pasta_notas.rs`
   - Teste:

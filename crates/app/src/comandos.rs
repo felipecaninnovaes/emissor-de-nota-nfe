@@ -8,7 +8,7 @@ use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::ambiente::{self, PreparoAtivacao};
-use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResumoGravacao};
+use emissor_nfe::servicos::arquivamento::{self, ComAviso, PastaNotas, ResumoGravacao};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -486,4 +486,53 @@ pub async fn gravar_notas_que_faltam(app: AppHandle, empresa_id: i64) -> R<Resum
     )
     .await
     .map_err(texto)?
+}
+
+/// A pasta raiz das notas, para a tela Configurações (spec 0009, R9).
+#[tauri::command]
+pub async fn obter_pasta_notas(estado: State<'_, Estado>) -> R<PastaNotas> {
+    arquivamento::obter(&estado).await
+}
+
+/// Troca a pasta raiz das notas pela escolhida no seletor do sistema; o caminho fica no lado Rust.
+/// `None` se cancelar.
+#[tauri::command]
+pub async fn escolher_pasta_notas(app: AppHandle, estado: State<'_, Estado>) -> R<Option<PastaNotas>> {
+    estado.sessao()?;
+    let (envio, recebimento) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Escolher a pasta das notas")
+        .pick_folder(move |pasta| {
+            let _ = envio.send(pasta);
+        });
+    let Some(pasta) = recebimento.await.map_err(texto)? else {
+        return Ok(None);
+    };
+    let pasta = pasta.into_path().map_err(texto)?;
+    arquivamento::definir(&estado, &pasta).await.map(Some)
+}
+
+/// Volta à pasta padrão das notas (spec 0009, R9).
+#[tauri::command]
+pub async fn voltar_pasta_notas_padrao(estado: State<'_, Estado>) -> R<PastaNotas> {
+    arquivamento::voltar_ao_padrao(&estado).await
+}
+
+/// Abre a pasta raiz das notas no gerenciador de arquivos.
+#[tauri::command]
+pub async fn abrir_pasta_notas(estado: State<'_, Estado>) -> R<()> {
+    arquivamento::abrir_no_sistema(&arquivamento::pasta_raiz_existente(&estado).await?)
+}
+
+/// Abre a pasta do emitente no ambiente (spec 0009, R10).
+#[tauri::command]
+pub async fn abrir_pasta_emitente(estado: State<'_, Estado>, empresa_id: i64, ambiente: Ambiente) -> R<()> {
+    arquivamento::abrir_no_sistema(&arquivamento::pasta_do_emitente(&estado, empresa_id, ambiente).await?)
+}
+
+/// Abre a pasta do mês da nota (spec 0009, R10).
+#[tauri::command]
+pub async fn abrir_pasta_nota(estado: State<'_, Estado>, empresa_id: i64, nota_id: i64) -> R<()> {
+    arquivamento::abrir_no_sistema(&arquivamento::pasta_da_nota(&estado, empresa_id, nota_id).await?)
 }
