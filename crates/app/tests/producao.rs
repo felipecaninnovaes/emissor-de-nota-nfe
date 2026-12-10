@@ -16,6 +16,7 @@ use nfe_db::notas::{Nota, Situacao};
 use nfe_db::numeracao::Numeracao;
 use nfe_sefaz::{ErroSefaz, Servico};
 use nfe_xml::retornos::exemplos::*;
+use nfe_xml::{Esquema, ValidadorXsd};
 
 const XNOME_HOMOLOGACAO: &str = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
 
@@ -438,4 +439,112 @@ async fn ca13_homologacao_em_2027_segue() {
         (Ambiente::Homologacao, Situacao::Autorizada)
     );
     assert_eq!(dh_emi(&sefaz.pedido(0)), meia_noite);
+}
+
+/// Duas notas de Produção com o XSD de verdade (`xmllint`): a primeira cancelada e a segunda com
+/// CC-e. Devolve o cenário e os lotes enviados: NF-e, cancelamento e CC-e.
+async fn producao_com_xmllint(nome: &str) -> (Cenario, String, String, String) {
+    let c = cenario(nome).await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    ativar(&c, Numeracao::INICIAL).await;
+    let mut lotes = Vec::new();
+    let mut ids = Vec::new();
+    for numero in [1, 2] {
+        let sefaz = SefazSimulada::com(vec![autorizacao()]);
+        let nota = notas::confirmar(
+            &c.estado,
+            c.empresa,
+            formulario(&c),
+            producao(numero),
+            &validador,
+            sefaz.cliente(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (nota.ambiente, nota.situacao),
+            (Ambiente::Producao, Situacao::Autorizada)
+        );
+        lotes.push(sefaz.pedido(0));
+        ids.push(nota.id);
+    }
+    let sefaz = SefazSimulada::com(vec![Ok(ret_evento(
+        "{CHAVE}",
+        "135",
+        "Evento registrado e vinculado a NF-e",
+        Some("135260000000002"),
+    ))]);
+    cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        ids[0],
+        "Nota emitida com o destinatario errado",
+        &validador,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    let cancelamento = sefaz.pedido(0);
+    let sefaz = SefazSimulada::com(vec![Ok(ret_evento_de(
+        "{CHAVE}",
+        "110110",
+        1,
+        "135",
+        "Evento registrado e vinculado a NF-e",
+        Some("135260000000003"),
+    ))]);
+    carta_correcao::enviar(
+        &c.estado,
+        c.empresa,
+        ids[1],
+        "Correcao do endereco de entrega",
+        &validador,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    let carta = sefaz.pedido(0);
+    for lote in [&lotes[0], &cancelamento, &carta] {
+        assert!(lote.contains("<tpAmb>1</tpAmb>") && !lote.contains("<tpAmb>2</tpAmb>"));
+    }
+    (c, lotes.remove(0), cancelamento, carta)
+}
+
+/// CA10: em Produção, o lote da NF-e e os eventos de cancelamento e de CC-e passam no XSD oficial.
+#[tokio::test]
+#[ignore = "precisa do xmllint no PATH (just test-xml)"]
+async fn ca10_producao_valida_no_xsd() {
+    let (c, nfe, cancelamento, carta) = producao_com_xmllint("producao-ca10-xsd").await;
+    let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
+    validador.validar(&nfe, Esquema::EnviNFe).unwrap();
+    validador
+        .validar(&cancelamento, Esquema::EnvEventoCancelamento)
+        .unwrap();
+    validador.validar(&carta, Esquema::EnvEventoCartaCorrecao).unwrap();
+}
+
+/// CA10: as assinaturas da NF-e e dos eventos de Produção conferem com o `xmlsec1`.
+#[tokio::test]
+#[ignore = "precisa do xmllint e do xmlsec1 no PATH (just test-xml)"]
+async fn ca10_producao_assinaturas_conferem_xmlsec1() {
+    let (c, nfe, cancelamento, carta) = producao_com_xmllint("producao-ca10-xmlsec1").await;
+    for (nome, xml, elemento) in [
+        ("lote-nfe.xml", &nfe, "infNFe"),
+        ("lote-cancelamento.xml", &cancelamento, "infEvento"),
+        ("lote-carta.xml", &carta, "infEvento"),
+    ] {
+        let arquivo = c.estado.dados.join(nome);
+        std::fs::write(&arquivo, xml).unwrap();
+        let saida = std::process::Command::new("xmlsec1")
+            .args(["--verify", "--insecure", "--id-attr:Id"])
+            .arg(format!("http://www.portalfiscal.inf.br/nfe:{elemento}"))
+            .arg(&arquivo)
+            .output()
+            .expect("xmlsec1 no PATH");
+        assert!(
+            saida.status.success(),
+            "{nome}: {}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+    }
 }

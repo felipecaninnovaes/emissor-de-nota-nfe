@@ -123,7 +123,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste (CA16): ativação recusada, ativação, emissão, cancelamento e volta para homologação. Cada passo fica registrado com o ambiente, e nem a auditoria nem o log contêm `<`, a senha, os bytes do `.pfx` ou o CNPJ digitado.
   - Verificar: `just test -p emissor-nfe --test fluxo_producao`
 
-- [ ] **T12** — XSD e assinatura reais em Produção no app
+- [x] **T12** — XSD e assinatura reais em Produção no app
   - Requisitos: R7
   - Arquivos: `crates/app/tests/producao.rs` (`#[ignore = "precisa do xmllint no PATH (just test-xml)"]`)
   - Teste (CA10): o lote de NF-e e os eventos de cancelamento e CC-e de uma nota de Produção passam no XSD, e o `xmlsec1` confere as assinaturas.
@@ -145,3 +145,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T8: a barreira não entrou em `motivos_de_bloqueio`, porque o reenvio usa o ambiente da nota e não o do emitente. A disponibilidade, a revisão e a confirmação conferem a barreira no ambiente do emitente; o reenvio confere no ambiente da nota. Os testes do CA13 ficaram em `app/tests/producao.rs`, e a nova `certificado_valido_em_2027` garante que o certificado de teste não vence antes da data.
 - T9: entrou `Banco::conferir_nova_numeracao`, que confere a numeração pedida antes de consultar a SEFAZ (o CA4 exige recusar sem consultar). `PreparoAtivacao.pendencia` mostra o envio sem resposta já no diálogo. O CNPJ alfanumérico em minúsculas fica coberto pelo teste de unidade `cnpj_confere`, porque o cenário do app tem CNPJ numérico. Os casos de cancelamento e CC-e pendentes do CA5 estão em `nfe-db/tests/ambiente.rs`.
 - T10: o JS passou no `node --check`. O app não foi aberto pelo agente, porque usaria o cofre e o banco reais; a conferência visual (CA14, CA15) fica no roteiro. Fora do plano: a lista de emitentes mostra o selo "Produção", e a revisão de um reenvio mostra o ambiente da nota.
+- T12: `ca10_producao_valida_no_xsd` passou localmente com o `xmllint`. `ca10_producao_assinaturas_conferem_xmlsec1` não roda aqui, porque esta máquina não tem o `xmlsec1`; ele roda no job `xml` do CI.
