@@ -126,7 +126,7 @@ fn executar(cli: Cli) -> anyhow::Result<bool> {
         .iter()
         .map(|p| std::fs::read(p).with_context(|| format!("não foi possível ler {}", p.display())))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let sefaz = ClienteSefaz::novo(&certificado, &raizes)?;
+    let sefaz = ClienteSefaz::novo(&certificado, &raizes, nfe_sefaz::Ambiente::Homologacao)?;
     let pasta_xsd = config.xsd.clone().unwrap_or_else(pasta_xsd_do_repositorio);
     let validador = Xmllint::new(&config.xmllint, pasta_xsd);
     let saida = Saida::new(&config.saida);

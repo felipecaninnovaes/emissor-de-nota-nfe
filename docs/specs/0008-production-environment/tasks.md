@@ -14,7 +14,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: `ambiente::tests` (`tp_amb`, `texto`/`de`, serde em minúsculas)
   - Verificar: `just test -p nfe-core ambiente`
 
-- [ ] **T2** — URLs de Produção e ambiente no `ClienteSefaz`
+- [x] **T2** — URLs de Produção e ambiente no `ClienteSefaz`
   - Requisitos: R7
   - Antes de codificar: conferir no Portal da NF-e a tabela de web services de Produção da SEFAZ-SP
   - Arquivos:

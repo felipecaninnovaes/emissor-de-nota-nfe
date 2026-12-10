@@ -25,7 +25,7 @@ use nfe_db::notas::Nota;
 use nfe_db::numeracao::Numeracao;
 use nfe_db::produtos::{FormularioProduto, Produto};
 use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
-use nfe_sefaz::ClienteSefaz;
+use nfe_sefaz::{Ambiente, ClienteSefaz};
 
 /// Roda o trabalho numa thread bloqueante. As migrações do sqlx usam `&mut conexão`, e o rustc não
 /// consegue provar `Send` para isso dentro de um comando do Tauri; ali o futuro nunca cruza
@@ -224,7 +224,7 @@ pub async fn reativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
 #[tauri::command]
 pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<ResultadoStatus> {
     status::consultar(&estado, empresa_id, |certificado| {
-        ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+        ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
     })
     .await
 }
@@ -267,7 +267,7 @@ pub async fn confirmar_emissao(
             formulario,
             numero_esperado,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
         )
         .await
     })
@@ -296,7 +296,7 @@ pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formul
             nota_id,
             formulario,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
         )
         .await
     })
@@ -310,7 +310,7 @@ pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
         })
         .await
     })
@@ -335,7 +335,7 @@ pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justif
             nota_id,
             &justificativa,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
         )
         .await
     })
@@ -349,7 +349,7 @@ pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i6
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
         })
         .await
     })
@@ -384,7 +384,7 @@ pub async fn enviar_carta_correcao(
             nota_id,
             &correcao,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto),
+            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
         )
         .await
     })
@@ -398,7 +398,7 @@ pub async fn consultar_carta_correcao(app: AppHandle, empresa_id: i64, nota_id: 
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         carta_correcao::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas()).map_err(texto)
+            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
         })
         .await
     })

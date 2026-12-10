@@ -1,5 +1,6 @@
-//! Comunicação SOAP 1.2 com mTLS com os web services de **homologação** da SEFAZ-SP
-//! (spec 0001, R8). Não existe URL de Produção neste crate.
+//! Comunicação SOAP 1.2 com mTLS com os web services da SEFAZ-SP, em homologação (spec 0001, R8)
+//! ou em Produção (spec 0008, R7). O ambiente é escolhido ao criar o [`ClienteSefaz`]; a CLI só
+//! cria clientes de homologação.
 //!
 //! O cliente segue o do Emissor de NFS-e (`nfse-nacional`, ADR 0004): identidade PKCS#12 do
 //! e-CNPJ A1, TLS 1.2 ou mais, sem redirecionamentos, timeouts de 15 s/90 s e teto de resposta.
@@ -10,11 +11,14 @@
 use std::time::Duration;
 
 use nfe_cert::CertificadoA1;
+pub use nfe_core::Ambiente;
 use roxmltree::Document;
 
 const NS_SOAP12: &str = "http://www.w3.org/2003/05/soap-envelope";
 const NS_WSDL: &str = "http://www.portalfiscal.inf.br/nfe/wsdl/";
 const BASE_HOMOLOGACAO_SP: &str = "https://homologacao.nfe.fazenda.sp.gov.br/ws/";
+/// Produção da SEFAZ-SP, conferida na "Relação de Serviços Web" do Portal da NF-e em 2026-12-10.
+const BASE_PRODUCAO_SP: &str = "https://nfe.fazenda.sp.gov.br/ws/";
 
 /// Teto da resposta: os retornos têm poucos KB; sem teto, uma resposta adulterada esgotaria a memória.
 const TETO_RESPOSTA: usize = 10 * 1024 * 1024;
@@ -64,17 +68,21 @@ impl Servico {
         }
     }
 
-    /// Endereço do serviço na homologação da SEFAZ-SP (mesmos caminhos da Produção publicados no
-    /// Portal da NF-e, no host `homologacao.`).
-    pub fn url_homologacao_sp(self) -> &'static str {
+    /// Caminho do serviço, igual em homologação e em Produção na SEFAZ-SP.
+    fn caminho_sp(self) -> &'static str {
         match self {
-            Servico::StatusServico => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
-            Servico::Autorizacao => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
-            Servico::RetAutorizacao => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
-            Servico::ConsultaProtocolo => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
-            Servico::RecepcaoEvento => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferecepcaoevento4.asmx",
-            Servico::Inutilizacao => "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeinutilizacao4.asmx",
+            Servico::StatusServico => "nfestatusservico4.asmx",
+            Servico::Autorizacao => "nfeautorizacao4.asmx",
+            Servico::RetAutorizacao => "nferetautorizacao4.asmx",
+            Servico::ConsultaProtocolo => "nfeconsultaprotocolo4.asmx",
+            Servico::RecepcaoEvento => "nferecepcaoevento4.asmx",
+            Servico::Inutilizacao => "nfeinutilizacao4.asmx",
         }
+    }
+
+    /// Endereço do serviço na SEFAZ-SP, no ambiente dado.
+    pub fn url_sp(self, ambiente: Ambiente) -> String {
+        format!("{}{}", base_sp(ambiente), self.caminho_sp())
     }
 
     fn content_type(self) -> String {
@@ -83,6 +91,13 @@ impl Servico {
             self.nome(),
             self.operacao()
         )
+    }
+}
+
+fn base_sp(ambiente: Ambiente) -> &'static str {
+    match ambiente {
+        Ambiente::Homologacao => BASE_HOMOLOGACAO_SP,
+        Ambiente::Producao => BASE_PRODUCAO_SP,
     }
 }
 
@@ -168,15 +183,17 @@ pub fn extrair_retorno(resposta: &str) -> Result<String, ErroSefaz> {
     Ok(resposta[retorno.range()].to_string())
 }
 
-/// Cliente HTTPS com mTLS para a homologação da SEFAZ-SP.
+/// Cliente HTTPS com mTLS para a SEFAZ-SP, preso a um ambiente.
 pub struct ClienteSefaz {
     http: reqwest::Client,
+    ambiente: Ambiente,
 }
 
 impl ClienteSefaz {
     /// `raizes_extras`: certificados PEM de raízes/intermediárias ICP-Brasil que o repositório do
-    /// sistema não tenha (o servidor de homologação de SP usa a cadeia ICP-Brasil).
-    pub fn novo(certificado: &CertificadoA1, raizes_extras: &[Vec<u8>]) -> Result<Self, ErroSefaz> {
+    /// sistema não tenha (os servidores da SEFAZ-SP usam a cadeia ICP-Brasil). `ambiente` decide
+    /// a que endereços os pedidos vão.
+    pub fn novo(certificado: &CertificadoA1, raizes_extras: &[Vec<u8>], ambiente: Ambiente) -> Result<Self, ErroSefaz> {
         let (pfx, senha) = certificado.pkcs12();
         let identidade =
             reqwest::Identity::from_pkcs12_der(pfx, senha).map_err(|e| ErroSefaz::Identidade(e.to_string()))?;
@@ -195,7 +212,7 @@ impl ClienteSefaz {
             construtor = construtor.add_root_certificate(raiz);
         }
         let http = construtor.build().map_err(|e| ErroSefaz::Identidade(e.to_string()))?;
-        Ok(Self { http })
+        Ok(Self { http, ambiente })
     }
 }
 
@@ -210,8 +227,8 @@ fn classificar(e: reqwest::Error) -> ErroSefaz {
 
 impl Sefaz for ClienteSefaz {
     async fn enviar(&self, servico: Servico, pedido: &str) -> Result<String, ErroSefaz> {
-        let url = servico.url_homologacao_sp();
-        debug_assert!(url.starts_with(BASE_HOMOLOGACAO_SP));
+        let url = servico.url_sp(self.ambiente);
+        debug_assert!(url.starts_with(base_sp(self.ambiente)));
         let mut resposta = self
             .http
             .post(url)
@@ -268,10 +285,69 @@ mod tests {
     }
 
     #[test]
-    fn so_homologacao() {
-        for s in Servico::TODOS {
-            let url = s.url_homologacao_sp();
-            assert!(url.starts_with(BASE_HOMOLOGACAO_SP), "{url}");
+    fn urls_de_homologacao_inalteradas() {
+        let esperadas = [
+            (
+                Servico::StatusServico,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
+            ),
+            (
+                Servico::Autorizacao,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
+            ),
+            (
+                Servico::RetAutorizacao,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
+            ),
+            (
+                Servico::ConsultaProtocolo,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
+            ),
+            (
+                Servico::RecepcaoEvento,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferecepcaoevento4.asmx",
+            ),
+            (
+                Servico::Inutilizacao,
+                "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeinutilizacao4.asmx",
+            ),
+        ];
+        for (s, url) in esperadas {
+            assert_eq!(s.url_sp(Ambiente::Homologacao), url);
+        }
+    }
+
+    /// CA11: tabela de Produção da SEFAZ-SP no Portal da NF-e. Só compara texto; nada se conecta.
+    #[test]
+    fn urls_de_producao_sp() {
+        let esperadas = [
+            (
+                Servico::StatusServico,
+                "https://nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
+            ),
+            (
+                Servico::Autorizacao,
+                "https://nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
+            ),
+            (
+                Servico::RetAutorizacao,
+                "https://nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
+            ),
+            (
+                Servico::ConsultaProtocolo,
+                "https://nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
+            ),
+            (
+                Servico::RecepcaoEvento,
+                "https://nfe.fazenda.sp.gov.br/ws/nferecepcaoevento4.asmx",
+            ),
+            (
+                Servico::Inutilizacao,
+                "https://nfe.fazenda.sp.gov.br/ws/nfeinutilizacao4.asmx",
+            ),
+        ];
+        for (s, url) in esperadas {
+            assert_eq!(s.url_sp(Ambiente::Producao), url);
             assert!(
                 url.to_ascii_lowercase()
                     .ends_with(&format!("{}.asmx", s.nome().to_ascii_lowercase()))
@@ -322,9 +398,9 @@ mod tests {
         let pfx = include_bytes!("../../nfe-cert/tests/fixtures/teste-ecnpj-legacy.pfx");
         let cert = CertificadoA1::carregar(pfx, "1234").unwrap();
         // Só monta o cliente (SChannel no Windows); não faz requisição.
-        ClienteSefaz::novo(&cert, &[]).unwrap();
+        ClienteSefaz::novo(&cert, &[], Ambiente::Homologacao).unwrap();
         assert!(matches!(
-            ClienteSefaz::novo(&cert, &[b"nao e pem".to_vec()]),
+            ClienteSefaz::novo(&cert, &[b"nao e pem".to_vec()], Ambiente::Homologacao),
             Err(ErroSefaz::Raiz(_))
         ));
     }

@@ -3060,6 +3060,7 @@ name = "nfe-sefaz"
 version = "0.1.0"
 dependencies = [
  "nfe-cert",
+ "nfe-core",
  "reqwest",
  "roxmltree",
  "thiserror 2.0.21",

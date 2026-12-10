@@ -59,7 +59,8 @@ mod testes {
         }
         let pfx = include_bytes!("../../nfe-cert/tests/fixtures/teste-ecnpj-aes.pfx");
         let certificado = nfe_cert::CertificadoA1::carregar(pfx, "1234").unwrap();
-        nfe_sefaz::ClienteSefaz::novo(&certificado, &todas()).expect("cliente com as raízes embutidas");
+        nfe_sefaz::ClienteSefaz::novo(&certificado, &todas(), nfe_sefaz::Ambiente::Homologacao)
+            .expect("cliente com as raízes embutidas");
     }
 
     fn hex(bytes: &[u8]) -> String {
