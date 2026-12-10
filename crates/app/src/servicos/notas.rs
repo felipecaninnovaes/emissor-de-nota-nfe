@@ -372,8 +372,8 @@ async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Not
 }
 
 /// Reenvia a nota rejeitada (R9) com o formulário corrigido: mesma série e mesmo número, chave
-/// nova (outro cNF e, se mudou, outro conteúdo), no ambiente da nota, onde o número está reservado
-/// (spec 0008). Só a rejeitada reenviável.
+/// nova (outro cNF e, se mudou, outro conteúdo), no ambiente da nota, onde o número está reservado,
+/// e só com o emitente nesse ambiente (spec 0008). Só a rejeitada reenviável.
 pub async fn reenviar<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
@@ -412,11 +412,22 @@ where
     if nota.situacao != Situacao::Rejeitada || !nota.reenviavel {
         return Err("só a nota rejeitada que pode ser reenviada aceita o reenvio".into());
     }
+    // O reenvio é uma emissão: só sai com o emitente no ambiente da nota, onde o número está
+    // reservado (spec 0008, R6 e restrições; ADR 0011).
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    if nota.ambiente != ambiente {
+        return Err(format!(
+            "esta nota é de {}, e o emitente está em {}; volte para {} para reenviá-la",
+            nota.ambiente.nome(),
+            ambiente.nome(),
+            nota.ambiente.nome()
+        ));
+    }
     let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
-    // No ambiente da nota: em Produção, a barreira de 2027 vale também para o reenvio.
+    // Em Produção, a barreira de 2027 vale também para o reenvio.
     let emissao = dh_emi(agora);
     barreira::exigir_regras_vigentes(nota.ambiente, emissao)?;
     let numero = NumeroNf::new(u64::from(nota.numero)).map_err(texto)?;

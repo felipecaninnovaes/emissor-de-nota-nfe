@@ -49,13 +49,18 @@ async fn ativar(c: &Cenario, numeracao: Numeracao) {
 
 /// Revisa e confirma no ambiente atual do emitente; devolve a nota e a SEFAZ usada.
 async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> (Nota, SefazSimulada) {
+    emitir_com(c, vec![resposta]).await
+}
+
+/// Como [`emitir`], com várias respostas (ex.: recibo e consulta do recibo).
+async fn emitir_com(c: &Cenario, respostas: Vec<Result<String, ErroSefaz>>) -> (Nota, SefazSimulada) {
     let r = notas::preparar(&c.estado, c.empresa, formulario(c)).await.unwrap();
     let esperado = Esperado {
         ambiente: r.ambiente,
         serie: r.serie,
         numero: r.numero,
     };
-    let sefaz = SefazSimulada::com(vec![resposta]);
+    let sefaz = SefazSimulada::com(respostas);
     let nota = notas::confirmar(
         &c.estado,
         c.empresa,
@@ -547,4 +552,124 @@ async fn ca10_producao_assinaturas_conferem_xmlsec1() {
             String::from_utf8_lossy(&saida.stderr)
         );
     }
+}
+
+fn rejeicao_629() -> Result<String, ErroSefaz> {
+    Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))
+}
+
+/// Revisão: o reenvio só sai com o emitente no ambiente da nota. Rejeitada em Produção e o emitente
+/// de volta em homologação, "Corrigir e reenviar" é recusado sem enviar; reativada a Produção, o
+/// reenvio vai à Produção com `tpAmb` 1, na mesma série e número.
+#[tokio::test]
+async fn reenvio_so_no_ambiente_do_emitente() {
+    let c = cenario("producao-reenvio").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let (rejeitada, _) = emitir(&c, rejeicao_629()).await;
+    assert_eq!(
+        (rejeitada.ambiente, rejeitada.situacao),
+        (Ambiente::Producao, Situacao::Rejeitada)
+    );
+    banco(&c).voltar_homologacao(c.empresa).await.unwrap();
+
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let erro = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert!(erro.contains("Produção") && erro.contains("Homologação"), "{erro}");
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(sefaz.ambientes.borrow().is_empty());
+    assert_eq!(
+        notas::detalhe(&c.estado, rejeitada.id).await.unwrap().tentativas.len(),
+        1
+    );
+
+    let guardada = banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap();
+    ativar(&c, guardada).await;
+    let nota = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!((nota.ambiente, nota.serie, nota.numero), (Ambiente::Producao, 1, 1));
+    assert_eq!(*sefaz.ambientes.borrow(), [Ambiente::Producao]);
+    assert!(sefaz.pedido(0).contains("<tpAmb>1</tpAmb>"));
+}
+
+/// R7: o lote em Produção que volta com recibo (103) é consultado na Produção, com `tpAmb` 1.
+#[tokio::test]
+async fn recibo_em_producao() {
+    let c = cenario("producao-recibo").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let prot = prot_nfe("{CHAVE}", "100", "Autorizado o uso da NF-e", Some("135260000000001"));
+    let (nota, sefaz) = emitir_com(
+        &c,
+        vec![Ok(ret_envi_recibo("351000000000001")), Ok(ret_cons_reci(&prot))],
+    )
+    .await;
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(sefaz.servicos(), [Servico::Autorizacao, Servico::RetAutorizacao]);
+    let pedido = sefaz.pedido(1);
+    assert!(
+        pedido.contains("<tpAmb>1</tpAmb>") && !pedido.contains("<tpAmb>2</tpAmb>"),
+        "{pedido}"
+    );
+}
+
+/// CA9 (consultas de evento): o cancelamento e a CC-e incertos de uma nota de Produção são
+/// consultados na Produção, com `tpAmb` 1.
+#[tokio::test]
+async fn consultas_de_evento_no_ambiente_da_nota() {
+    let c = cenario("producao-consulta-eventos").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let (cancelar, _) = emitir(&c, autorizacao()).await;
+    let (corrigir, _) = emitir(&c, autorizacao()).await;
+    let incerto = || SefazSimulada::com(vec![Err(ErroSefaz::Incerto("tempo esgotado".into()))]);
+
+    let sefaz = incerto();
+    cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        cancelar.id,
+        "Nota emitida com o destinatario errado",
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    let sefaz = incerto();
+    let _ = cancelamento::consultar(&c.estado, c.empresa, cancelar.id, &ValidadorAceita, sefaz.cliente()).await;
+    assert_eq!(sefaz.servicos(), [Servico::ConsultaProtocolo]);
+    assert_eq!(*sefaz.ambientes.borrow(), [Ambiente::Producao]);
+    assert!(sefaz.pedido(0).contains("<tpAmb>1</tpAmb>"));
+
+    let sefaz = incerto();
+    carta_correcao::enviar(
+        &c.estado,
+        c.empresa,
+        corrigir.id,
+        "Correcao do endereco de entrega",
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    let sefaz = incerto();
+    let _ = carta_correcao::consultar(&c.estado, c.empresa, corrigir.id, &ValidadorAceita, sefaz.cliente()).await;
+    assert_eq!(sefaz.servicos(), [Servico::ConsultaProtocolo]);
+    assert_eq!(*sefaz.ambientes.borrow(), [Ambiente::Producao]);
+    assert!(sefaz.pedido(0).contains("<tpAmb>1</tpAmb>"));
 }
