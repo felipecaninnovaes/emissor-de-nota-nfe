@@ -61,9 +61,9 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - `notas(empresa, ambiente)` filtra.
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T6** — ativação e volta no banco
+- [x] **T6** — ativação e volta no banco
   - Requisitos: R4, R5, R12
-  - Arquivos: `crates/nfe-db/src/{empresas,notas,cancelamentos,cartas_correcao}.rs`, `crates/nfe-db/tests/ambiente.rs`
+  - Arquivos: `crates/nfe-db/src/{ambiente,lib,cancelamentos,cartas_correcao}.rs`, `crates/nfe-db/tests/ambiente.rs`
   - Teste:
     - `envio_sem_resposta` acusa nota, cancelamento ou CC-e pendente, em qualquer ambiente;
     - `ativar_producao` e `voltar_homologacao` recusam com pendência e preservam a numeração de cada ambiente nas trocas;

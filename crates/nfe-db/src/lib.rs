@@ -5,6 +5,7 @@
 //! migrações ficam em `migrations/` e rodam ao abrir o banco.
 
 mod abertura;
+pub mod ambiente;
 pub mod cancelamentos;
 pub mod cartas_correcao;
 pub mod certificados;

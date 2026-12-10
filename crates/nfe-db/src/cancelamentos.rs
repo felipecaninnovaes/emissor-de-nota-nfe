@@ -152,10 +152,11 @@ async fn inserir_xml(
     Ok(())
 }
 
-/// Série, número e chave da nota, para a auditoria.
+/// Ambiente, série, número e chave da nota, para a auditoria.
 fn identificacao(r: &SqliteRow) -> String {
     format!(
-        "série {}, número {}, chave {}",
+        "ambiente {}, série {}, número {}, chave {}",
+        r.get::<String, _>("ambiente"),
         r.get::<i64, _>("serie"),
         r.get::<i64, _>("numero"),
         r.get::<String, _>("chave")
@@ -228,7 +229,7 @@ impl Banco {
     ) -> Resultado<Cancelamento> {
         let mut tx = self.transacao().await?;
         let r = sqlx::query(
-            "SELECT c.situacao, n.empresa_id, n.serie, n.numero, n.chave
+            "SELECT c.situacao, n.empresa_id, n.serie, n.numero, n.ambiente, n.chave
              FROM cancelamento c JOIN nota n ON n.id = c.nota_id WHERE c.id = ?",
         )
         .bind(id)
@@ -362,7 +363,7 @@ impl Banco {
     pub async fn marcar_cancelamentos_interrompidos(&self) -> Resultado<u64> {
         let mut tx = self.transacao().await?;
         let interrompidos = sqlx::query(
-            "SELECT c.id, n.empresa_id, n.serie, n.numero, n.chave
+            "SELECT c.id, n.empresa_id, n.serie, n.numero, n.ambiente, n.chave
              FROM cancelamento c JOIN nota n ON n.id = c.nota_id WHERE c.situacao = 'enviando'",
         )
         .fetch_all(&mut *tx)

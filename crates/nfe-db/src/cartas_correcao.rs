@@ -74,10 +74,11 @@ async fn inserir_xml(
     Ok(())
 }
 
-/// Série, número, chave e sequência, para a auditoria. Nunca a correção.
+/// Ambiente, série, número, chave e sequência, para a auditoria. Nunca a correção.
 fn identificacao(r: &SqliteRow) -> String {
     format!(
-        "série {}, número {}, chave {}, nSeqEvento {}",
+        "ambiente {}, série {}, número {}, chave {}, nSeqEvento {}",
+        r.get::<String, _>("ambiente"),
         r.get::<i64, _>("serie"),
         r.get::<i64, _>("numero"),
         r.get::<String, _>("chave"),
@@ -180,7 +181,7 @@ impl Banco {
     ) -> Resultado<CartaCorrecao> {
         let mut tx = self.transacao().await?;
         let r = sqlx::query(
-            "SELECT c.situacao, n.empresa_id, n.serie, n.numero, n.chave, c.n_seq_evento
+            "SELECT c.situacao, n.empresa_id, n.serie, n.numero, n.ambiente, n.chave, c.n_seq_evento
              FROM carta_correcao c JOIN nota n ON n.id = c.nota_id WHERE c.id = ?",
         )
         .bind(id)
@@ -314,7 +315,7 @@ impl Banco {
     pub async fn marcar_cartas_correcao_interrompidas(&self) -> Resultado<u64> {
         let mut tx = self.transacao().await?;
         let interrompidas = sqlx::query(
-            "SELECT c.id, n.empresa_id, n.serie, n.numero, n.chave, c.n_seq_evento
+            "SELECT c.id, n.empresa_id, n.serie, n.numero, n.ambiente, n.chave, c.n_seq_evento
              FROM carta_correcao c JOIN nota n ON n.id = c.nota_id WHERE c.situacao = 'enviando'",
         )
         .fetch_all(&mut *tx)
