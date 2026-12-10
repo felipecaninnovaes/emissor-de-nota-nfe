@@ -233,24 +233,17 @@ mod testes {
     }
 
     /// CA3: razão de 100 caracteres terminando em ponto: até 80 no total, a razão cortada não
-    /// termina em ponto nem espaço e o CNPJ fica inteiro no fim.
+    /// termina em ponto nem espaço e o CNPJ fica inteiro no fim. Aqui o corte (63 caracteres)
+    /// cai logo depois de " .", que sai.
     #[test]
     fn razao_longa_e_cortada_sem_cortar_o_cnpj() {
-        let razao = format!(
-            "{}.",
-            "Empresa Muito Grande Comercio. "
-                .repeat(4)
-                .chars()
-                .take(99)
-                .collect::<String>()
-        );
+        let inicio = "Comercio de Pecas e Acessorios para Veiculos Automotores ABCD";
+        assert_eq!(inicio.chars().count(), 61);
+        let razao = format!("{inicio} .{}.", "X".repeat(36));
         assert_eq!(razao.chars().count(), 100);
         let nome = nome_pasta_emitente(&razao, "12345678000195");
+        assert_eq!(nome, format!("{inicio} - 12345678000195"));
         assert!(nome.chars().count() <= LIMITE_NOME, "{nome}");
-        assert!(nome.ends_with(" - 12345678000195"), "{nome}");
-        let cortada = nome.strip_suffix(" - 12345678000195").unwrap();
-        assert!(!cortada.ends_with('.') && !cortada.ends_with(' '), "{nome}");
-        assert!(razao.starts_with(cortada));
     }
 
     /// Uma razão que cabe inteira mantém o ponto do fim (ele não está no fim do nome).
