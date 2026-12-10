@@ -251,10 +251,22 @@ const MARGEM_CELULA: f32 = 0.1;
 /// Altura de uma linha de texto do item e o respiro da célula, em cm.
 const ALTURA_TEXTO: f32 = 0.32;
 const RESPIRO: f32 = 0.18;
-/// Linha com os rótulos das colunas, repetida em toda folha.
+/// Linha com os rótulos das colunas, repetida em toda folha: altura com uma linha de rótulo; cada
+/// linha a mais (rótulo quebrado) soma [`ROTULO_PASSO`].
 const ALTURA_ROTULOS: f32 = 0.45;
 /// Título de um quadro ("DESTINATÁRIO / REMETENTE"), em cm.
 const ALTURA_TITULO: f32 = 0.35;
+
+/// Dados adicionais: largura de "INFORMAÇÕES COMPLEMENTARES" (o resto é "RESERVADO AO FISCO"),
+/// linhas de texto que cabem na 1ª folha, o passo entre linhas e a altura da caixa sem nenhuma
+/// linha (rótulo e respiro), em cm.
+const LARGURA_COMPLEMENTARES: f32 = 12.5;
+const LINHAS_DADOS: usize = 7;
+const PASSO_DADOS: f32 = 0.3;
+const CAIXA_DADOS: f32 = 0.45;
+const TAMANHO_DADOS: f32 = 7.0;
+/// Altura do quadro de dados adicionais da 1ª folha, com o título e o espaço acima.
+const ALTURA_DADOS: f32 = 0.1 + ALTURA_TITULO + CAIXA_DADOS + PASSO_DADOS * LINHAS_DADOS as f32;
 
 /// Campo com rótulo e valor: corpos (pt) e, em cm, a base da 1ª linha do rótulo, o passo entre
 /// linhas do rótulo, a distância da última linha do rótulo à 1ª do valor, o passo entre linhas do
@@ -378,27 +390,79 @@ pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32
         .collect()
 }
 
-/// Distribui as linhas (pelas alturas, em cm) nas folhas: quantas couberem em `primeira` (a área de
-/// itens da 1ª folha, que pode não comportar nenhuma), depois em `demais`. Devolve, por folha, o
-/// intervalo de itens; sempre ao menos uma folha, e uma linha mais alta que uma folha de
-/// continuação inteira ganha uma folha só para ela.
-pub(crate) fn paginar(alturas: &[f32], primeira: f32, demais: f32) -> Vec<Range<usize>> {
-    let mut folhas = Vec::new();
-    let mut inicio = 0;
+/// Espaço das folhas para a paginação, em cm: a área de itens da 1ª folha (abaixo do título e
+/// dos rótulos das colunas, acima dos dados adicionais), a área útil das folhas de continuação
+/// (abaixo do cabeçalho) e quanto custa abrir ali um bloco de dados adicionais ou de itens.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Areas {
+    pub primeira: f32,
+    pub demais: f32,
+    pub abre_dados: f32,
+    pub abre_itens: f32,
+}
+
+/// O que vai em cada folha: as linhas de continuação dos dados adicionais e os itens.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Folha {
+    pub dados: Range<usize>,
+    pub itens: Range<usize>,
+}
+
+/// Distribui as peças nas folhas, pelas alturas (cm). A 1ª folha leva os itens que couberem
+/// (talvez nenhum). As seguintes levam, nesta ordem, as linhas de continuação dos dados adicionais
+/// e os itens restantes; cada bloco paga a abertura (título e rótulos) na folha em que começa ou
+/// continua. Sempre há ao menos uma folha, e uma peça mais alta que uma folha inteira ganha uma
+/// folha só para ela.
+pub(crate) fn paginar(dados: &[f32], itens: &[f32], a: &Areas) -> Vec<Folha> {
+    // Tolerância para a soma de `f32`: a peça que fecha a área exatamente ainda cabe.
+    const FOLGA: f32 = 1e-4;
+    let mut na_primeira = 0;
     let mut usado = 0.0;
-    for (i, &h) in alturas.iter().enumerate() {
-        let area = if folhas.is_empty() { primeira } else { demais };
-        // A 1ª folha pode ficar sem item; as de continuação levam ao menos um. Tolerância para a
-        // soma de `f32`: um item que fecha a folha exatamente ainda cabe nela.
-        let pode_fechar = i > inicio || folhas.is_empty();
-        if pode_fechar && usado + h > area + 1e-4 {
-            folhas.push(inicio..i);
-            inicio = i;
-            usado = 0.0;
-        }
-        usado += h;
+    while na_primeira < itens.len() && usado + itens[na_primeira] <= a.primeira + FOLGA {
+        usado += itens[na_primeira];
+        na_primeira += 1;
     }
-    folhas.push(inicio..alturas.len());
+    let mut folhas = vec![Folha {
+        dados: 0..0,
+        itens: 0..na_primeira,
+    }];
+    let (mut prox_dado, mut prox_item) = (0, na_primeira);
+    let nova = |d: usize, i: usize| Folha {
+        dados: d..d,
+        itens: i..i,
+    };
+    let mut atual = nova(prox_dado, prox_item);
+    let mut usado = 0.0;
+    let pecas = dados
+        .iter()
+        .map(|&h| (true, h))
+        .chain(itens[na_primeira..].iter().map(|&h| (false, h)));
+    for (e_dado, h) in pecas {
+        let abertura = if e_dado { a.abre_dados } else { a.abre_itens };
+        let aberto = if e_dado {
+            !atual.dados.is_empty()
+        } else {
+            !atual.itens.is_empty()
+        };
+        let mut custo = h + if aberto { 0.0 } else { abertura };
+        let vazia = atual.dados.is_empty() && atual.itens.is_empty();
+        if !vazia && usado + custo > a.demais + FOLGA {
+            folhas.push(std::mem::replace(&mut atual, nova(prox_dado, prox_item)));
+            usado = 0.0;
+            custo = h + abertura;
+        }
+        usado += custo;
+        if e_dado {
+            prox_dado += 1;
+            atual.dados.end = prox_dado;
+        } else {
+            prox_item += 1;
+            atual.itens.end = prox_item;
+        }
+    }
+    if !(atual.dados.is_empty() && atual.itens.is_empty()) {
+        folhas.push(atual);
+    }
     folhas
 }
 
@@ -408,6 +472,9 @@ pub(crate) fn paginar(alturas: &[f32], primeira: f32, demais: f32) -> Vec<Range<
 struct Registro {
     textos: Vec<String>,
     campos: Vec<(String, String)>,
+    /// Linhas de informações complementares e do fisco desenhadas na folha.
+    complementares: Vec<String>,
+    fisco: Vec<String>,
 }
 
 /// Desenha numa folha; sem superfície, só mede (para saber onde os quadros acabam antes de
@@ -885,19 +952,75 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     y + 0.1
 }
 
+/// Quadro de dados adicionais a partir de `y`, com as linhas já quebradas de cada lado e ao
+/// menos `minimo` linhas de altura; devolve onde acaba.
+fn dados_adicionais(
+    p: &mut Pintor,
+    titulo: &str,
+    mut y: f32,
+    complementares: &[String],
+    fisco: &[String],
+    minimo: usize,
+) -> f32 {
+    let f = p.f;
+    y += p.titulo(y, titulo);
+    let n = complementares.len().max(fisco.len()).max(minimo);
+    let altura = CAIXA_DADOS + PASSO_DADOS * n as f32;
+    let lados = [
+        (
+            ESQ,
+            LARGURA_COMPLEMENTARES,
+            "INFORMAÇÕES COMPLEMENTARES",
+            complementares,
+        ),
+        (
+            ESQ + LARGURA_COMPLEMENTARES,
+            LARGURA - LARGURA_COMPLEMENTARES,
+            "RESERVADO AO FISCO",
+            fisco,
+        ),
+    ];
+    for (x, w, rotulo, linhas) in lados {
+        p.caixa(x, y, w, altura);
+        p.texto(x + MARGEM_CELULA, y + ROTULO_BASE, &f.titulo, TAMANHO_ROTULO, rotulo);
+        for (i, l) in linhas.iter().enumerate() {
+            let base = y + CAIXA_DADOS - 0.15 + PASSO_DADOS * (i + 1) as f32;
+            p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_DADOS, l);
+        }
+    }
+    p.reg.complementares.extend_from_slice(complementares);
+    p.reg.fisco.extend_from_slice(fisco);
+    y + altura
+}
+
+/// Rótulos das colunas quebrados na largura de cada uma e a altura da linha de rótulos (cm).
+fn rotulos_das_colunas(f: &Fontes) -> (Vec<Vec<String>>, f32) {
+    let medir = |t: &str| f.titulo.largura(t, TAMANHO_ROTULO) / CM;
+    let rotulos: Vec<Vec<String>> = COLUNAS
+        .iter()
+        .map(|c| quebrar(c.rotulo, c.largura - 2.0 * MARGEM_CELULA, &medir))
+        .collect();
+    let n = rotulos.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    (rotulos, ALTURA_ROTULOS + ROTULO_PASSO * (n - 1) as f32)
+}
+
 /// Quadro de produtos a partir de `y`: título, rótulos das colunas e as linhas, cada uma com a
 /// altura do texto mais longo dela.
 fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
     let f = p.f;
     y += p.titulo(y, titulo);
+    let (rotulos, altura) = rotulos_das_colunas(f);
     let mut x = ESQ;
-    for c in &COLUNAS {
-        p.caixa(x, y, c.largura, ALTURA_ROTULOS);
-        p.texto(x + MARGEM_CELULA, y + 0.3, &f.titulo, TAMANHO_ROTULO, c.rotulo);
+    for (c, rotulo) in COLUNAS.iter().zip(&rotulos) {
+        p.caixa(x, y, c.largura, altura);
+        for (i, l) in rotulo.iter().enumerate() {
+            let base = y + ROTULO_BASE + ROTULO_PASSO * i as f32;
+            p.texto(x + MARGEM_CELULA, base, &f.titulo, TAMANHO_ROTULO, l);
+        }
         x += c.largura;
     }
     debug_assert!((x - ESQ - LARGURA).abs() < 0.01);
-    y += ALTURA_ROTULOS;
+    y += altura;
     for linha in linhas {
         let mut x = ESQ;
         for (c, texto) in COLUNAS.iter().zip(&linha.celulas) {
@@ -915,6 +1038,8 @@ fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
 
 const TITULO_ITENS: &str = "DADOS DOS PRODUTOS / SERVIÇOS";
 const TITULO_ITENS_CONTINUACAO: &str = "DADOS DOS PRODUTOS / SERVIÇOS (CONTINUAÇÃO)";
+const TITULO_DADOS: &str = "DADOS ADICIONAIS";
+const TITULO_DADOS_CONTINUACAO: &str = "DADOS ADICIONAIS (CONTINUAÇÃO)";
 
 /// Gera o PDF do DANFE a partir do `nfeProc`.
 pub fn gerar_danfe(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>, ErroPdf> {
@@ -950,16 +1075,42 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
     let barras = code128::codificar(&d.chave)?;
     let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
     let linhas = linhas_dos_itens(&d.itens, &medir);
+
+    // Dados adicionais quebrados na largura de cada lado: as primeiras linhas ficam no rodapé da
+    // 1ª folha; o resto continua, linha a linha, nas folhas seguintes.
+    let medir_dados = |t: &str| fontes.conteudo.largura(t, TAMANHO_DADOS) / CM;
+    let quebrar_dados = |texto: &str, w: f32| -> Vec<String> {
+        if texto.trim().is_empty() {
+            Vec::new()
+        } else {
+            quebrar(texto, w - 2.0 * MARGEM_CELULA, &medir_dados)
+        }
+    };
+    let complementares = quebrar_dados(&d.info_complementar, LARGURA_COMPLEMENTARES);
+    let fisco = quebrar_dados(&d.info_fisco, LARGURA - LARGURA_COMPLEMENTARES);
+    let resto = |v: &[String]| v.get(LINHAS_DADOS..).unwrap_or_default().to_vec();
+    let (resto_complementares, resto_fisco) = (resto(&complementares), resto(&fisco));
+    let continuacao = resto_complementares.len().max(resto_fisco.len());
+
     let (inicio_primeira, inicio_demais) = inicio_dos_itens(&d, fontes, &barras);
-    let area = |inicio: f32| FIM_DA_FOLHA - inicio - ALTURA_TITULO - ALTURA_ROTULOS;
+    let (_, altura_rotulos) = rotulos_das_colunas(fontes);
+    let areas = Areas {
+        primeira: FIM_DA_FOLHA - ALTURA_DADOS - inicio_primeira - ALTURA_TITULO - altura_rotulos,
+        demais: FIM_DA_FOLHA - inicio_demais,
+        abre_dados: ALTURA_TITULO + CAIXA_DADOS,
+        abre_itens: ALTURA_TITULO + altura_rotulos,
+    };
     let folhas = paginar(
+        &vec![PASSO_DADOS; continuacao],
         &linhas.iter().map(|l| l.altura).collect::<Vec<_>>(),
-        area(inicio_primeira),
-        area(inicio_demais),
+        &areas,
     );
+    // Um lado pode ter menos linhas que o outro: a faixa dele termina antes.
+    let fatia =
+        |v: &[String], r: &Range<usize>| -> Vec<String> { v.iter().skip(r.start).take(r.len()).cloned().collect() };
     let mut documento = Document::new();
     let mut registros = Vec::with_capacity(folhas.len());
-    for (n, faixa) in folhas.iter().enumerate() {
+    for (n, folha) in folhas.iter().enumerate() {
         let mut pagina = documento.start_page_with(PageSettings::from_wh(595.28, 841.89).expect("A4"));
         {
             let mut p = Pintor {
@@ -972,10 +1123,23 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
                 let y = canhoto(&mut p, &d, TOPO);
                 let y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), y);
                 let y = quadros_da_primeira(&mut p, &d, y);
-                itens(&mut p, TITULO_ITENS, y, &linhas[faixa.clone()]);
+                itens(&mut p, TITULO_ITENS, y, &linhas[folha.itens.clone()]);
+                let primeiras = |v: &[String]| v[..v.len().min(LINHAS_DADOS)].to_vec();
+                let y = FIM_DA_FOLHA - ALTURA_DADOS + 0.1;
+                let (c, f) = (primeiras(&complementares), primeiras(&fisco));
+                dados_adicionais(&mut p, TITULO_DADOS, y, &c, &f, LINHAS_DADOS);
             } else {
-                let y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), TOPO);
-                itens(&mut p, TITULO_ITENS_CONTINUACAO, y, &linhas[faixa.clone()]);
+                let mut y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), TOPO);
+                if !folha.dados.is_empty() {
+                    let (c, f) = (
+                        fatia(&resto_complementares, &folha.dados),
+                        fatia(&resto_fisco, &folha.dados),
+                    );
+                    y = dados_adicionais(&mut p, TITULO_DADOS_CONTINUACAO, y, &c, &f, 0);
+                }
+                if !folha.itens.is_empty() {
+                    itens(&mut p, TITULO_ITENS_CONTINUACAO, y, &linhas[folha.itens.clone()]);
+                }
             }
             if let Some(s) = p.s.take() {
                 s.finish();
@@ -1037,9 +1201,20 @@ mod tests {
         t.chars().count() as f32 * 0.1
     }
 
-    /// Áreas de itens de teste: 1ª folha e continuação (cm).
+    /// Áreas de teste (cm): sem custo de abertura, a continuação comporta 22 cm de peças.
     const AREA_PRIMEIRA: f32 = 8.0;
     const AREA_DEMAIS: f32 = 22.0;
+    const AREAS: Areas = Areas {
+        primeira: AREA_PRIMEIRA,
+        demais: AREA_DEMAIS,
+        abre_dados: 0.0,
+        abre_itens: 0.0,
+    };
+
+    /// Os intervalos de itens por folha, para quando não há dados adicionais.
+    fn so_itens(alturas: &[f32], areas: &Areas) -> Vec<Range<usize>> {
+        paginar(&[], alturas, areas).into_iter().map(|f| f.itens).collect()
+    }
 
     #[test]
     fn le_todos_os_det_na_ordem() {
@@ -1166,7 +1341,7 @@ mod tests {
         let d = ler(PROC).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
         let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
-        let folhas = paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS);
+        let folhas = so_itens(&alturas, &AREAS);
         assert_eq!(folhas, vec![0..1]);
     }
 
@@ -1177,7 +1352,7 @@ mod tests {
         let d = ler(&proc_com(50, 30)).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
         let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
-        let folhas = paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS);
+        let folhas = so_itens(&alturas, &AREAS);
         assert_eq!(folhas.len(), 3, "{folhas:?}");
         assert_eq!(folhas[0].start, 0);
         assert!(folhas.windows(2).all(|f| f[0].end == f[1].start));
@@ -1208,15 +1383,34 @@ mod tests {
         let mut alturas = vec![0.5; 10];
         alturas.push(AREA_PRIMEIRA - 5.0);
         alturas.push(0.5);
-        assert_eq!(paginar(&alturas, AREA_PRIMEIRA, AREA_DEMAIS), [0..11, 11..12]);
-        assert_eq!(paginar(&[], AREA_PRIMEIRA, AREA_DEMAIS), vec![0..0]);
+        assert_eq!(so_itens(&alturas, &AREAS), [0..11, 11..12]);
+        assert_eq!(so_itens(&[], &AREAS), vec![0..0]);
         // Item mais alto que a folha inteira: fica sozinho, sem laço infinito.
-        assert_eq!(
-            paginar(&[0.5, 40.0, 0.5], AREA_PRIMEIRA, AREA_DEMAIS),
-            [0..1, 1..2, 2..3]
-        );
+        assert_eq!(so_itens(&[0.5, 40.0, 0.5], &AREAS), [0..1, 1..2, 2..3]);
         // Sem espaço para nenhum item na 1ª folha: os itens vão todos para a continuação.
-        assert_eq!(paginar(&[0.5, 0.5], 0.2, AREA_DEMAIS), [0..0, 0..2]);
+        let apertada = Areas { primeira: 0.2, ..AREAS };
+        assert_eq!(so_itens(&[0.5, 0.5], &apertada), [0..0, 0..2]);
+    }
+
+    /// Spec 0007, R7: a continuação dos dados adicionais vem antes dos itens que sobraram, cada
+    /// bloco paga o seu título na folha em que aparece, e pode haver folha só de dados adicionais.
+    #[test]
+    fn paginar_dados_e_itens() {
+        let areas = Areas {
+            primeira: 1.0,
+            demais: 10.0,
+            abre_dados: 1.0,
+            abre_itens: 1.0,
+        };
+        let folha = |dados: Range<usize>, itens: Range<usize>| Folha { dados, itens };
+        // 2 itens na 1ª; na 2ª, 1 + 4 linhas de dados e 1 + 4 itens.
+        let f = paginar(&[1.0; 4], &[0.5, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0], &areas);
+        assert_eq!(f, [folha(0..0, 0..2), folha(0..4, 2..6), folha(4..4, 6..7)]);
+        // Dados que enchem a folha: uma folha só de dados, e o título dos dados repete.
+        let f = paginar(&[1.0; 12], &[0.5], &areas);
+        assert_eq!(f, [folha(0..0, 0..1), folha(0..9, 1..1), folha(9..12, 1..1)]);
+        // Sem continuação: uma folha.
+        assert_eq!(paginar(&[], &[0.5], &areas), [folha(0..0, 0..1)]);
     }
 
     /// O código `Cn` do início da 1ª linha da descrição ("C12 - Produto 12").
@@ -1484,6 +1678,102 @@ mod tests {
         assert_eq!(f.valor("PESO LÍQUIDO"), "10,500 kg");
     }
 
+    const MENCAO: &str =
+        "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI";
+
+    /// Spec 0007, CA7 e CA10: `infCpl` curto inteiro em "INFORMAÇÕES COMPLEMENTARES" na 1ª folha,
+    /// e 1 item numa folha só; sem `infAdic`, o quadro sai vazio e sem erro.
+    #[test]
+    fn infcpl_curto_na_primeira() {
+        let Some(folhas) = registro(PROC) else { return };
+        assert_eq!(folhas.len(), 1);
+        let f = &folhas[0];
+        for rotulo in ["DADOS ADICIONAIS", "INFORMAÇÕES COMPLEMENTARES", "RESERVADO AO FISCO"] {
+            assert!(f.tem(rotulo), "falta {rotulo}");
+        }
+        assert_eq!(f.complementares.join(" "), MENCAO);
+        assert!(f.fisco.is_empty());
+        let inicio = PROC.find("<infAdic>").unwrap();
+        let fim = PROC.find("</infAdic>").unwrap() + "</infAdic>".len();
+        let antiga = format!("{}{}", &PROC[..inicio], &PROC[fim..]);
+        let folhas = registro(&antiga).unwrap();
+        assert_eq!(folhas.len(), 1);
+        assert!(folhas[0].tem("INFORMAÇÕES COMPLEMENTARES"));
+        assert!(folhas[0].complementares.is_empty());
+        assert!(folhas[0].textos.iter().all(|t| !t.contains("DOCUMENTO EMITIDO")));
+    }
+
+    /// Texto de exatamente `n` caracteres, com palavras numeradas.
+    fn texto_longo(n: usize) -> String {
+        let mut t = String::new();
+        let mut i = 0;
+        while t.len() < n {
+            t.push_str(&format!("palavra{i} "));
+            i += 1;
+        }
+        t.truncate(n - 1);
+        t.push('x');
+        t
+    }
+
+    /// Spec 0007, CA7: `infCpl` de 5.000 caracteres sai inteiro, continuando em "DADOS ADICIONAIS
+    /// (CONTINUAÇÃO)" na folha seguinte, antes dos itens que sobraram, e a contagem de folhas inclui
+    /// a continuação. O mesmo vale para `infAdFisco`.
+    #[test]
+    fn infcpl_longo_continua() {
+        let longo = texto_longo(5000);
+        assert_eq!(longo.chars().count(), 5000);
+        let proc = PROC.replace(MENCAO, &longo);
+        let Some(folhas) = registro(&proc) else { return };
+        assert_eq!(folhas.len(), 2);
+        assert!(folhas[1].tem("FOLHA 2/2"));
+        assert_eq!(folhas[0].complementares.len(), LINHAS_DADOS);
+        assert!(!folhas[0].tem(TITULO_DADOS_CONTINUACAO));
+        assert!(folhas[1].tem(TITULO_DADOS_CONTINUACAO));
+        assert!(!folhas[1].tem(TITULO_ITENS_CONTINUACAO), "o item coube na 1ª");
+        let tudo: Vec<&String> = folhas.iter().flat_map(|f| &f.complementares).collect();
+        assert_eq!(tudo.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(" "), longo);
+
+        // Com muitos itens: na 2ª folha, a continuação dos dados vem antes dos itens.
+        let proc = proc_com(150, 50).replace(MENCAO, &longo);
+        let folhas = registro(&proc).unwrap();
+        let segunda = &folhas[1];
+        let dados = segunda
+            .textos
+            .iter()
+            .position(|t| t == TITULO_DADOS_CONTINUACAO)
+            .unwrap();
+        let itens = segunda
+            .textos
+            .iter()
+            .position(|t| t == TITULO_ITENS_CONTINUACAO)
+            .unwrap();
+        assert!(dados < itens);
+        let codigos: Vec<&str> = folhas
+            .iter()
+            .flat_map(|f| &f.textos)
+            .filter_map(|t| codigo(t))
+            .collect();
+        assert_eq!(codigos, (1..=150).map(|i| format!("C{i}")).collect::<Vec<_>>());
+
+        // infAdFisco longo também continua, ao lado das informações complementares.
+        let fisco = texto_longo(2000);
+        let proc = PROC.replace("</infCpl>", &format!("</infCpl><infAdFisco>{fisco}</infAdFisco>"));
+        let folhas = registro(&proc).unwrap();
+        assert_eq!(folhas.len(), 2);
+        let tudo: Vec<&str> = folhas.iter().flat_map(|f| &f.fisco).map(String::as_str).collect();
+        assert_eq!(tudo.join(" "), fisco);
+        assert_eq!(
+            folhas
+                .iter()
+                .flat_map(|f| &f.complementares)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" "),
+            MENCAO
+        );
+    }
+
     #[test]
     fn gera_pdf_de_varias_folhas() {
         let Some(fontes) = fontes_ou_pula() else {
@@ -1539,7 +1829,7 @@ mod tests {
         assert!(paginas(&pdf) > 3);
     }
 
-    /// Spec 0005, R9: a cancelada tem "CANCELADA" em todas as folhas, além de "SEM VALOR FISCAL".
+    /// Spec 0005, R9, e spec 0007, CA12: a cancelada tem "CANCELADA" em todas as folhas, além de "SEM VALOR FISCAL".
     #[test]
     fn cancelada_tem_a_marca_em_todas_as_folhas() {
         let Some(fontes) = fontes_ou_pula() else {
@@ -1551,6 +1841,8 @@ mod tests {
         for (i, folha) in folhas.iter().enumerate() {
             assert!(folha.tem("CANCELADA"), "folha {}", i + 1);
             assert!(folha.tem("SEM VALOR FISCAL"), "folha {}", i + 1);
+            // Spec 0007, CA12: o canhoto continua só na 1ª.
+            assert_eq!(folha.tem("DATA DE RECEBIMENTO"), i == 0, "folha {}", i + 1);
         }
         assert!(gerar_danfe_cancelada(PROC, &fontes).unwrap().starts_with(b"%PDF-"));
     }
@@ -1573,6 +1865,15 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 1000);
         assert_eq!(paginas(&pdf), 1);
+        // Rótulos das colunas quebrados dentro da largura de cada uma, sem invadir a vizinha.
+        let (rotulos, altura) = rotulos_das_colunas(&fontes);
+        for (c, linhas) in COLUNAS.iter().zip(&rotulos) {
+            for l in linhas {
+                let w = fontes.titulo.largura(l, TAMANHO_ROTULO) / CM;
+                assert!(w <= c.largura - 2.0 * MARGEM_CELULA, "{l}: {w} cm");
+            }
+        }
+        assert!(altura > ALTURA_ROTULOS, "a descrição quebra em 2 linhas");
         let f = &folhas[0];
         assert!(f.tem("FOLHA 1/1"));
         for esperado in [
