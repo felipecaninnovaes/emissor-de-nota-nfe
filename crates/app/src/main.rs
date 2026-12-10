@@ -113,6 +113,7 @@ fn main() {
             comandos::enviar_carta_correcao,
             comandos::consultar_carta_correcao,
             comandos::exportar_nota,
+            comandos::gravar_notas_que_faltam,
             comandos::responsavel_tecnico,
             comandos::salvar_responsavel_tecnico,
             comandos::numeracao,

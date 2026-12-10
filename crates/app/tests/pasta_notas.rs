@@ -6,14 +6,15 @@ mod comum;
 use std::path::{Path, PathBuf};
 
 use comum::*;
-use emissor_nfe::emissao::montagem::FormularioEmissao;
+use emissor_nfe::emissao::montagem::{Esperado, FormularioEmissao};
 use emissor_nfe::pasta_notas;
 use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResultadoGravacao};
 use emissor_nfe::servicos::{cancelamento, carta_correcao, exportar, notas};
-use nfe_core::ChaveAcesso;
+use nfe_core::{Ambiente, ChaveAcesso};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao};
 use nfe_db::notas::{Nota, Situacao, TipoXml};
+use nfe_db::numeracao::Numeracao;
 use nfe_pdf::{ErroFonte, Fontes};
 use nfe_sefaz::ErroSefaz;
 use nfe_xml::retornos::exemplos::*;
@@ -726,4 +727,186 @@ async fn ca11_eventos_registrados_com_aviso() {
     );
     assert_eq!(banco.nota(nota.id).await.unwrap().situacao, Situacao::Cancelada);
     assert_eq!(auditoria(&c, "nfe_gravacao_na_pasta_falhou").await.len(), 2);
+}
+
+/// Emite com o ambiente, a série e o número esperados.
+async fn emitir_esperado(c: &Cenario, esperado: Esperado, resposta: Result<String, ErroSefaz>) -> Nota {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        esperado,
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+    .valor
+}
+
+fn em_producao(numero: u32) -> Esperado {
+    Esperado {
+        ambiente: Ambiente::Producao,
+        serie: 1,
+        numero,
+    }
+}
+
+/// Data de modificação de cada arquivo debaixo de `dir`.
+fn datas(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+    let mut v = Vec::new();
+    let mut pilha = vec![dir.to_path_buf()];
+    while let Some(d) = pilha.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                pilha.push(e.path());
+            } else {
+                v.push((e.path(), e.metadata().unwrap().modified().unwrap()));
+            }
+        }
+    }
+    v.sort();
+    v
+}
+
+/// CA12: com notas autorizada, denegada, cancelada e rejeitada em Homologação e autorizada,
+/// autorizada com cancelamento incerto e incerta em Produção, e a pasta vazia, "Gravar as que
+/// faltam" grava as quatro que vão para a pasta, cada uma no ambiente dela, pula a do cancelamento
+/// incerto e ignora a rejeitada e a incerta. De novo, todas estão completas e nada é reescrito.
+#[tokio::test]
+async fn ca12_gravar_as_que_faltam_nos_dois_ambientes() {
+    if !com_fontes() {
+        return;
+    }
+    let c = cenario("pasta-ca12").await;
+    let h_autorizada = emitir(&c, 1, AUTORIZADA).await;
+    let h_denegada = emitir(&c, 2, DENEGADA).await;
+    let h_cancelada = emitir(&c, 3, AUTORIZADA).await;
+    cancelar(&c, &h_cancelada, evento_registrado("110111", 1)).await;
+    let h_rejeitada = emitir_esperado(
+        &c,
+        comum::esperado(4),
+        Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere")),
+    )
+    .await;
+    assert_eq!(h_rejeitada.situacao, Situacao::Rejeitada);
+    let banco = c.estado.sessao().unwrap().banco;
+    banco
+        .ativar_producao(
+            c.empresa,
+            Numeracao {
+                serie: 1,
+                proximo_numero: 1,
+            },
+            107,
+        )
+        .await
+        .unwrap();
+    let autorizacao = || {
+        Ok(ret_envi_protocolo(&prot_nfe(
+            "{CHAVE}",
+            "100",
+            "Autorizado o uso da NF-e",
+            Some("135260000000001"),
+        )))
+    };
+    let p_autorizada = emitir_esperado(&c, em_producao(1), autorizacao()).await;
+    let p_pendente = emitir_esperado(&c, em_producao(2), autorizacao()).await;
+    cancelar(&c, &p_pendente, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    let p_incerta = emitir_esperado(&c, em_producao(3), Err(ErroSefaz::Incerto("timeout".into()))).await;
+    assert_eq!(p_incerta.situacao, Situacao::Incerta);
+    limpar(&c);
+
+    let r = arquivamento::gravar_as_que_faltam(&c.estado, c.empresa).await.unwrap();
+    assert_eq!((r.gravadas, r.completas), (4, 0), "{r:?}");
+    assert!(r.falhas.is_empty(), "{r:?}");
+    assert_eq!(r.puladas.len(), 1);
+    assert_eq!(r.puladas[0].nota_id, p_pendente.id);
+    assert!(r.puladas[0].motivo.contains("cancelamento pendente"), "{r:?}");
+
+    for nota in [&h_autorizada, &h_cancelada, &p_autorizada] {
+        assert!(
+            pasta_da_nota(&c, nota)
+                .join(format!("{}-danfe.pdf", nota.chave))
+                .exists()
+        );
+    }
+    assert_eq!(
+        nomes(&pasta_da_nota(&c, &h_denegada)).len(),
+        6,
+        "a pasta de homologação tem 2 + 1 + 3 arquivos das três notas"
+    );
+    assert!(pasta_da_nota(&c, &p_autorizada).starts_with(raiz_notas(&c.estado)));
+    assert!(
+        !pasta_da_nota(&c, &p_autorizada)
+            .to_string_lossy()
+            .contains("Homologação")
+    );
+    assert_eq!(
+        nomes(&pasta_da_nota(&c, &p_autorizada)),
+        [
+            format!("{}-danfe.pdf", p_autorizada.chave),
+            format!("{}-procNFe.xml", p_autorizada.chave),
+        ]
+    );
+    for nota in [&h_rejeitada, &p_incerta, &p_pendente] {
+        assert!(
+            !pasta_da_nota(&c, nota)
+                .join(format!("{}-procNFe.xml", nota.chave))
+                .exists()
+        );
+    }
+
+    let antes = datas(&raiz_notas(&c.estado));
+    let r = arquivamento::gravar_as_que_faltam(&c.estado, c.empresa).await.unwrap();
+    assert_eq!((r.gravadas, r.completas, r.puladas.len()), (0, 4, 1), "{r:?}");
+    assert_eq!(datas(&raiz_notas(&c.estado)), antes);
+
+    let resumos = auditoria(&c, "notas_gravadas_na_pasta").await;
+    assert_eq!(resumos.len(), 2);
+    assert!(
+        resumos
+            .iter()
+            .any(|d| d.starts_with("gravadas 4, já completas 0, puladas 1")),
+        "{resumos:?}"
+    );
+    assert!(
+        resumos.iter().all(|d| d.contains("producao série 1 número 2")),
+        "{resumos:?}"
+    );
+}
+
+/// CA13: na cancelada com só o procNFe na pasta, grava o procEventoNFe e o DANFE cancelado; com o
+/// DANFE já na pasta, o DANFE não é refeito.
+#[tokio::test]
+async fn ca13_cancelada_incompleta() {
+    if !com_fontes() {
+        return;
+    }
+    let c = cenario("pasta-ca13").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    cancelar(&c, &nota, evento_registrado("110111", 1)).await;
+    let pasta = pasta_da_nota(&c, &nota);
+    let evento = pasta.join(format!("{}-110111-01-procEventoNFe.xml", nota.chave));
+    let danfe = pasta.join(format!("{}-danfe.pdf", nota.chave));
+    std::fs::remove_file(&evento).unwrap();
+    std::fs::remove_file(&danfe).unwrap();
+
+    let r = arquivamento::gravar_as_que_faltam(&c.estado, c.empresa).await.unwrap();
+    assert_eq!(r.gravadas, 1);
+    assert!(evento.exists());
+    let proc = String::from_utf8(proc_guardado(&c, &nota).await).unwrap();
+    assert_eq!(
+        std::fs::read(&danfe).unwrap(),
+        nfe_pdf::gerar_danfe_cancelada(&proc, &Fontes::do_sistema().unwrap()).unwrap()
+    );
+
+    std::fs::write(&danfe, b"DANFE de antes").unwrap();
+    std::fs::remove_file(&evento).unwrap();
+    let r = arquivamento::gravar_as_que_faltam(&c.estado, c.empresa).await.unwrap();
+    assert_eq!(r.gravadas, 1);
+    assert!(evento.exists());
+    assert_eq!(std::fs::read(&danfe).unwrap(), b"DANFE de antes");
 }

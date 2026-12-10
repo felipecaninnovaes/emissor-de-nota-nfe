@@ -67,7 +67,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - CA11 no cancelamento e na carta.
   - Verificar: `just test -p emissor-nfe`
 
-- [ ] **T7** — "Gravar as que faltam"
+- [x] **T7** — "Gravar as que faltam"
   - Requisitos: R8, R13
   - Arquivos: `crates/app/src/servicos/arquivamento.rs`, `crates/app/src/{comandos,main}.rs`, `crates/app/tests/pasta_notas.rs`
   - Teste:

@@ -8,7 +8,7 @@ use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::ambiente::{self, PreparoAtivacao};
-use emissor_nfe::servicos::arquivamento::ComAviso;
+use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResumoGravacao};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -476,4 +476,14 @@ pub async fn exportar_nota(
     };
     let pasta = pasta.into_path().map_err(texto)?;
     exportar::exportar(&estado, empresa_id, nota_id, &pasta).await.map(Some)
+}
+
+/// "Gravar as que faltam na pasta" do emitente, nos dois ambientes (spec 0009, R8).
+#[tauri::command]
+pub async fn gravar_notas_que_faltam(app: AppHandle, empresa_id: i64) -> R<ResumoGravacao> {
+    em_thread_bloqueante(
+        move || async move { arquivamento::gravar_as_que_faltam(&app.state::<Estado>(), empresa_id).await },
+    )
+    .await
+    .map_err(texto)?
 }

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use nfe_core::ChaveAcesso;
+use nfe_core::{Ambiente, ChaveAcesso};
 use nfe_db::Banco;
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao};
@@ -318,4 +318,102 @@ async fn gravar_arquivos(
         }
     }
     Ok((gravou, problemas))
+}
+
+/// Uma nota que "Gravar as que faltam" pulou ou não conseguiu gravar, com o motivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotaNaoGravada {
+    pub nota_id: i64,
+    pub ambiente: Ambiente,
+    pub serie: u16,
+    pub numero: u32,
+    pub motivo: String,
+}
+
+/// O que "Gravar as que faltam" fez (R8).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumoGravacao {
+    /// Notas com algum arquivo gravado agora.
+    pub gravadas: usize,
+    /// Notas que já tinham todos os arquivos na pasta.
+    pub completas: usize,
+    pub puladas: Vec<NotaNaoGravada>,
+    pub falhas: Vec<NotaNaoGravada>,
+}
+
+/// "Gravar as que faltam na pasta" (R8): para o emitente, nos dois ambientes, grava o que falta de
+/// cada nota autorizada, denegada ou cancelada (o DANFE só se não existir). Pula a nota com
+/// cancelamento pendente de confirmação. Não ocupa o emitente (só lê o banco), mas o cofre não é
+/// bloqueado no meio.
+pub async fn gravar_as_que_faltam(estado: &Estado, empresa_id: i64) -> R<ResumoGravacao> {
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let banco = estado.sessao()?.banco;
+    banco.empresa(empresa_id).await.map_err(texto)?;
+    let mut resumo = ResumoGravacao::default();
+    for ambiente in [Ambiente::Producao, Ambiente::Homologacao] {
+        for nota in banco.notas(empresa_id, ambiente).await.map_err(texto)? {
+            if !matches!(
+                nota.situacao,
+                Situacao::Autorizada | Situacao::Denegada | Situacao::Cancelada
+            ) {
+                continue;
+            }
+            let nao_gravada = |motivo: String| NotaNaoGravada {
+                nota_id: nota.id,
+                ambiente: nota.ambiente,
+                serie: nota.serie,
+                numero: nota.numero,
+                motivo,
+            };
+            if banco.cancelamento_pendente(nota.id).await.map_err(texto)?.is_some() {
+                resumo.puladas.push(nao_gravada(
+                    "cancelamento pendente de confirmação; use \"Consultar na SEFAZ\" antes".into(),
+                ));
+                continue;
+            }
+            match gravar_nota(estado, &banco, &nota, false).await {
+                Ok(ResultadoGravacao::Gravada) => resumo.gravadas += 1,
+                Ok(ResultadoGravacao::Completa) => resumo.completas += 1,
+                Ok(ResultadoGravacao::ComProblema(motivo)) | Err(motivo) => resumo.falhas.push(nao_gravada(motivo)),
+            }
+        }
+    }
+    let identificar = |lista: &[NotaNaoGravada]| {
+        lista
+            .iter()
+            .map(|n| format!("{} série {} número {}", n.ambiente.texto(), n.serie, n.numero))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut detalhe = format!(
+        "gravadas {}, já completas {}, puladas {}, com falha {}",
+        resumo.gravadas,
+        resumo.completas,
+        resumo.puladas.len(),
+        resumo.falhas.len()
+    );
+    if !resumo.puladas.is_empty() {
+        detalhe.push_str(&format!(
+            "; puladas por cancelamento pendente: {}",
+            identificar(&resumo.puladas)
+        ));
+    }
+    if !resumo.falhas.is_empty() {
+        detalhe.push_str(&format!("; com falha: {}", identificar(&resumo.falhas)));
+    }
+    banco
+        .auditar("notas_gravadas_na_pasta", Some(empresa_id), Some(&detalhe))
+        .await
+        .map_err(texto)?;
+    tracing::info!(
+        empresa_id,
+        gravadas = resumo.gravadas,
+        completas = resumo.completas,
+        puladas = resumo.puladas.len(),
+        falhas = resumo.falhas.len(),
+        "gravar as que faltam na pasta das notas"
+    );
+    Ok(resumo)
 }
