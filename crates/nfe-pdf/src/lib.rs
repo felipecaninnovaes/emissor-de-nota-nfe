@@ -3,7 +3,7 @@
 pub mod code128;
 pub mod danfe;
 pub mod fontes;
-pub mod formato;
+mod formato;
 mod leitura;
 
 pub use danfe::{DadosDanfe, ErroPdf, ItemDanfe, gerar_danfe, gerar_danfe_cancelada};
