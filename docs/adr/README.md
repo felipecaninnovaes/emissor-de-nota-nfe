@@ -15,3 +15,4 @@ Decisões difíceis de reverter, com contexto e alternativas. Crie com `/adr`. M
 | [0009](0009-notes-in-db-and-app-idempotency.md) | Notas no banco e idempotência da emissão no app | aceito |
 | [0010](0010-cancellation-table-and-derived-status.md) | Cancelamento em tabela própria e situação "cancelada" derivada | aceito |
 | [0011](0011-production-environment-and-numbering.md) | Ambiente por emitente, numeração por ambiente e recriação de `nota` | aceito |
+| [0012](0012-notes-folder-layout.md) | Pasta das notas: caminho, nomes dos arquivos e o que nunca é sobrescrito | aceito |
