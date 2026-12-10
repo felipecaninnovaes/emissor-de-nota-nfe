@@ -10,6 +10,8 @@ use serde::Serialize;
 
 use nfe_core::ChaveAcesso;
 use nfe_db::Banco;
+use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
+use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao};
 use nfe_db::notas::{Nota, Situacao};
 
 use crate::estado::GravacaoEmAndamento;
@@ -161,6 +163,43 @@ pub(crate) async fn apos_emissao(estado: &Estado, nota: Nota) -> ComAviso<Nota> 
     ComAviso {
         valor: nota,
         aviso_pasta: aviso,
+    }
+}
+
+/// Depois do desfecho de um cancelamento ou de uma carta de correção (R4b, R4c): com o evento
+/// registrado, grava o que falta da nota; o cancelamento troca o DANFE pelo cancelado. Evento
+/// rejeitado ou incerto não grava nada (CA8).
+pub(crate) async fn apos_evento<T: EventoRegistrado>(
+    estado: &Estado,
+    nota_id: i64,
+    evento: T,
+    cancelamento: bool,
+) -> ComAviso<T> {
+    let aviso = if evento.registrado() {
+        aviso_apos_desfecho(estado, nota_id, cancelamento).await
+    } else {
+        None
+    };
+    ComAviso {
+        valor: evento,
+        aviso_pasta: aviso,
+    }
+}
+
+/// Cancelamento ou carta de correção que a SEFAZ registrou.
+pub(crate) trait EventoRegistrado {
+    fn registrado(&self) -> bool;
+}
+
+impl EventoRegistrado for Cancelamento {
+    fn registrado(&self) -> bool {
+        self.situacao == SituacaoCancelamento::Registrado
+    }
+}
+
+impl EventoRegistrado for CartaCorrecao {
+    fn registrado(&self) -> bool {
+        self.situacao == SituacaoCartaCorrecao::Registrado
     }
 }
 

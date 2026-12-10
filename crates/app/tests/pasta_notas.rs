@@ -9,8 +9,10 @@ use comum::*;
 use emissor_nfe::emissao::montagem::FormularioEmissao;
 use emissor_nfe::pasta_notas;
 use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResultadoGravacao};
-use emissor_nfe::servicos::{cancelamento, exportar, notas};
+use emissor_nfe::servicos::{cancelamento, carta_correcao, exportar, notas};
 use nfe_core::ChaveAcesso;
+use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
+use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao};
 use nfe_db::notas::{Nota, Situacao, TipoXml};
 use nfe_pdf::{ErroFonte, Fontes};
 use nfe_sefaz::ErroSefaz;
@@ -533,4 +535,195 @@ async fn ca16_exportacao_manual_mantida() {
     std::fs::create_dir_all(&outra).unwrap();
     let r = exportar::exportar(&c.estado, c.empresa, nota.id, &outra).await.unwrap();
     assert_eq!(r.arquivos, [format!("{}-procNFe.xml", nota.chave)]);
+}
+
+/// `retConsSitNFe` com o `procEventoNFe` do evento `tp_evento` registrado (como a SEFAZ devolve).
+fn consulta_com_evento(chave: &str, c_stat: &str, tp_evento: &str, seq: u8) -> Result<String, ErroSefaz> {
+    let ret = ret_evento_de(
+        chave,
+        tp_evento,
+        seq,
+        "135",
+        "Evento registrado",
+        Some("135260000000004"),
+    );
+    let ret = &ret[ret.find("<retEvento ").unwrap()..ret.find("</retEnvEvento>").unwrap()];
+    let evento = format!(
+        r#"<evento versao="1.00"><infEvento Id="ID{tp_evento}{chave}{seq:02}"><xJust>Registrado por fora do app</xJust></infEvento></evento>"#
+    );
+    let proc = format!(
+        r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">{evento}{ret}</procEventoNFe>"#
+    );
+    Ok(ret_cons_sit_com_eventos(chave, c_stat, &[&proc]))
+}
+
+async fn cancelar_com(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> ComAviso<Cancelamento> {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        "Nota emitida com o destinatario errado",
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+}
+
+async fn corrigir(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> ComAviso<CartaCorrecao> {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    carta_correcao::enviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        "Endereco de entrega: Rua das Palmeiras, 10",
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+}
+
+/// Confere a pasta da cancelada: o procEventoNFe do cancelamento, o DANFE com a marca e o procNFe
+/// igual ao de antes.
+async fn confere_cancelada(c: &Cenario, nota: &Nota, proc_antes: &[u8]) {
+    let pasta = pasta_da_nota(c, nota);
+    assert!(
+        pasta
+            .join(format!("{}-110111-01-procEventoNFe.xml", nota.chave))
+            .exists()
+    );
+    assert_eq!(
+        std::fs::read(pasta.join(format!("{}-procNFe.xml", nota.chave))).unwrap(),
+        proc_antes
+    );
+    let proc = String::from_utf8(proc_antes.to_vec()).unwrap();
+    assert_eq!(
+        std::fs::read(pasta.join(format!("{}-danfe.pdf", nota.chave))).unwrap(),
+        nfe_pdf::gerar_danfe_cancelada(&proc, &Fontes::do_sistema().unwrap()).unwrap()
+    );
+}
+
+/// CA7: com a nota já gravada, o cancelamento registrado no envio grava o procEventoNFe e troca o
+/// DANFE pelo cancelado; o procNFe não muda.
+#[tokio::test]
+async fn ca7_cancelamento_no_envio() {
+    if !com_fontes() {
+        return;
+    }
+    let c = cenario("pasta-ca7-envio").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let proc_antes = std::fs::read(pasta_da_nota(&c, &nota).join(format!("{}-procNFe.xml", nota.chave))).unwrap();
+    let r = cancelar_com(&c, &nota, evento_registrado("110111", 1)).await;
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+    assert_eq!(r.aviso_pasta, None);
+    confere_cancelada(&c, &nota, &proc_antes).await;
+}
+
+/// CA7: o cancelamento incerto não grava nada; o "Consultar na SEFAZ" que o registra grava.
+#[tokio::test]
+async fn ca7_cancelamento_na_consulta() {
+    if !com_fontes() {
+        return;
+    }
+    let c = cenario("pasta-ca7-consulta").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let pasta = pasta_da_nota(&c, &nota);
+    let proc_antes = std::fs::read(pasta.join(format!("{}-procNFe.xml", nota.chave))).unwrap();
+    let danfe_antes = std::fs::read(pasta.join(format!("{}-danfe.pdf", nota.chave))).unwrap();
+    let incerto = cancelar_com(&c, &nota, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    assert_eq!(incerto.situacao, SituacaoCancelamento::Incerto);
+    assert_eq!(nomes(&pasta).len(), 2);
+    assert_eq!(
+        std::fs::read(pasta.join(format!("{}-danfe.pdf", nota.chave))).unwrap(),
+        danfe_antes
+    );
+
+    let sefaz = SefazSimulada::com(vec![consulta_com_evento(&nota.chave, "101", "110111", 1)]);
+    let r = cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
+    confere_cancelada(&c, &nota, &proc_antes).await;
+}
+
+/// CA8: a carta 2 registrada grava o procEventoNFe dela e o DANFE não muda; carta rejeitada ou
+/// incerta não grava nada; a consulta que registra a incerta grava.
+#[tokio::test]
+async fn ca8_carta_de_correcao() {
+    if !com_fontes() {
+        return;
+    }
+    let c = cenario("pasta-ca8").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let pasta = pasta_da_nota(&c, &nota);
+    let danfe = pasta.join(format!("{}-danfe.pdf", nota.chave));
+    let danfe_antes = std::fs::read(&danfe).unwrap();
+    let primeira = corrigir(&c, &nota, evento_registrado("110110", 1)).await;
+    assert_eq!(primeira.situacao, SituacaoCartaCorrecao::Registrado);
+    let rejeitada = corrigir(
+        &c,
+        &nota,
+        Ok(ret_evento_de("{CHAVE}", "110110", 2, "490", "Rejeicao", None)),
+    )
+    .await;
+    assert_eq!(rejeitada.situacao, SituacaoCartaCorrecao::Rejeitado);
+    assert_eq!(nomes(&pasta).len(), 3);
+    let segunda = corrigir(&c, &nota, evento_registrado("110110", 2)).await;
+    assert_eq!(segunda.situacao, SituacaoCartaCorrecao::Registrado);
+    assert_eq!(segunda.aviso_pasta, None);
+    let cce2 = pasta.join(format!("{}-110110-02-procEventoNFe.xml", nota.chave));
+    assert!(cce2.exists());
+    assert_eq!(std::fs::read(&danfe).unwrap(), danfe_antes);
+
+    let incerta = corrigir(&c, &nota, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    assert_eq!(incerta.situacao, SituacaoCartaCorrecao::Incerto);
+    assert_eq!(nomes(&pasta).len(), 4);
+    let sefaz = SefazSimulada::com(vec![consulta_com_evento(&nota.chave, "100", "110110", 3)]);
+    let r = carta_correcao::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(r.situacao, SituacaoCartaCorrecao::Registrado);
+    assert!(
+        pasta
+            .join(format!("{}-110110-03-procEventoNFe.xml", nota.chave))
+            .exists()
+    );
+    assert_eq!(std::fs::read(&danfe).unwrap(), danfe_antes);
+}
+
+/// CA11: com a raiz em que não se pode escrever, o cancelamento e a carta ficam registrados e o
+/// retorno traz o aviso, que vai para a auditoria.
+#[tokio::test]
+async fn ca11_eventos_registrados_com_aviso() {
+    let c = cenario("pasta-ca11-eventos").await;
+    let nota = emitir(&c, 1, AUTORIZADA).await;
+    let arquivo = c.estado.dados.join("raiz-arquivo");
+    std::fs::write(&arquivo, b"x").unwrap();
+    let banco = c.estado.sessao().unwrap().banco;
+    banco
+        .definir_configuracao(arquivamento::CHAVE_PASTA, arquivo.to_str().unwrap())
+        .await
+        .unwrap();
+    let carta = corrigir(&c, &nota, evento_registrado("110110", 1)).await;
+    assert_eq!(carta.situacao, SituacaoCartaCorrecao::Registrado);
+    assert!(
+        carta
+            .aviso_pasta
+            .as_deref()
+            .unwrap()
+            .contains(&arquivo.display().to_string())
+    );
+    let cancelado = cancelar_com(&c, &nota, evento_registrado("110111", 1)).await;
+    assert_eq!(cancelado.situacao, SituacaoCancelamento::Registrado);
+    assert!(
+        cancelado
+            .aviso_pasta
+            .as_deref()
+            .unwrap()
+            .contains(&arquivo.display().to_string())
+    );
+    assert_eq!(banco.nota(nota.id).await.unwrap().situacao, Situacao::Cancelada);
+    assert_eq!(auditoria(&c, "nfe_gravacao_na_pasta_falhou").await.len(), 2);
 }

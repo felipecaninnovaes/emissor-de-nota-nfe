@@ -16,7 +16,8 @@ use nfe_sefaz::{Sefaz, Servico};
 use nfe_xml::{Esquema, PedidoCancelamento, ValidadorXsd};
 
 use crate::emissao::cancelamento as desfecho;
-use crate::estado::EmAndamento;
+use crate::estado::{EmAndamento, GravacaoEmAndamento};
+use crate::servicos::arquivamento::{self, ComAviso};
 use crate::{Estado, R, Sessao, texto};
 
 /// Dados do diálogo "Cancelar nota" (R1, R2). Nada é gravado para montá-los.
@@ -143,7 +144,7 @@ pub async fn cancelar<S, F, V>(
     justificativa: &str,
     validador: &V,
     cliente: F,
-) -> R<Cancelamento>
+) -> R<ComAviso<Cancelamento>>
 where
     S: Sefaz,
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
@@ -163,6 +164,26 @@ where
 
 /// Como [`cancelar`], com a data do evento e da validade do certificado.
 pub async fn cancelar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    justificativa: &str,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<Cancelamento>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    // Desde antes do envio: "Bloquear" não fecha o banco entre o desfecho e a gravação.
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let evento = cancelar_em_sem_pasta(estado, empresa_id, nota_id, justificativa, agora, validador, cliente).await?;
+    Ok(arquivamento::apos_evento(estado, nota_id, evento, true).await)
+}
+
+async fn cancelar_em_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     nota_id: i64,
@@ -238,6 +259,24 @@ where
 
 /// "Consultar na SEFAZ" do cancelamento incerto (R6): uma consulta pela chave. Nunca reenvia.
 pub async fn consultar<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<Cancelamento>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    // Desde antes do envio: "Bloquear" não fecha o banco entre o desfecho e a gravação.
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let evento = consultar_sem_pasta(estado, empresa_id, nota_id, validador, cliente).await?;
+    Ok(arquivamento::apos_evento(estado, nota_id, evento, true).await)
+}
+
+async fn consultar_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     nota_id: i64,

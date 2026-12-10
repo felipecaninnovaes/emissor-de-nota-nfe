@@ -58,7 +58,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - CA14.
   - Verificar: `just test -p emissor-nfe`
 
-- [ ] **T6** — gravação automática no cancelamento e na carta de correção
+- [x] **T6** — gravação automática no cancelamento e na carta de correção
   - Requisitos: R4b, R4c, R7
   - Arquivos: `crates/app/src/servicos/{cancelamento,carta_correcao}.rs`, `crates/app/src/comandos.rs`, `crates/app/tests/pasta_notas.rs`
   - Teste:

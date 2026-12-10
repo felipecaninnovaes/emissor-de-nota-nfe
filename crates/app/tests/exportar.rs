@@ -305,6 +305,7 @@ async fn corrigir(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>)
     )
     .await
     .unwrap()
+    .valor
 }
 
 fn carta_registrada(seq: u8) -> Result<String, ErroSefaz> {

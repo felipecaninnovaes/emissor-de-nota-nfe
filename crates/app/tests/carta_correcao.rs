@@ -67,6 +67,7 @@ async fn enviar_com(c: &Cenario, nota: &Nota, correcao: &str, sefaz: &SefazSimul
         Ok(sefaz)
     })
     .await
+    .map(|r| r.valor)
 }
 
 async fn enviar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (CartaCorrecao, SefazSimulada) {
@@ -76,7 +77,9 @@ async fn enviar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -
 }
 
 async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<CartaCorrecao, String> {
-    carta_correcao::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz)).await
+    carta_correcao::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz))
+        .await
+        .map(|r| r.valor)
 }
 
 /// O evento enviado no primeiro pedido da SEFAZ simulada.

@@ -76,6 +76,7 @@ async fn cancelar_com(
         |_, _| Ok(sefaz),
     )
     .await
+    .map(|r| r.valor)
 }
 
 async fn cancelar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (Cancelamento, SefazSimulada) {
@@ -450,7 +451,9 @@ async fn ca14_concorrencia_recusada() {
 
 /// Consulta do cancelamento incerto, com a resposta dada.
 async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<Cancelamento, String> {
-    cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz)).await
+    cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz))
+        .await
+        .map(|r| r.valor)
 }
 
 /// `retConsSitNFe` 101 com o `procEventoNFe` do cancelamento da chave (como a SEFAZ devolve).

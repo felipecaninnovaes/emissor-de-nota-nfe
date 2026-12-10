@@ -19,7 +19,8 @@ use nfe_xml::{Esquema, PedidoCartaCorrecao, ValidadorXsd, X_COND_USO};
 
 use super::cancelamento::{certificado_valido, data_do_evento, nota_do_emitente};
 use crate::emissao::carta_correcao as desfecho;
-use crate::estado::EmAndamento;
+use crate::estado::{EmAndamento, GravacaoEmAndamento};
+use crate::servicos::arquivamento::{self, ComAviso};
 use crate::{Estado, R, texto};
 
 /// Dados do diálogo "Carta de correção" (R1, R2). Nada é gravado para montá-los.
@@ -100,7 +101,7 @@ pub async fn enviar<S, F, V>(
     correcao: &str,
     validador: &V,
     cliente: F,
-) -> R<CartaCorrecao>
+) -> R<ComAviso<CartaCorrecao>>
 where
     S: Sefaz,
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
@@ -111,6 +112,26 @@ where
 
 /// Como [`enviar`], com a data do evento e da validade do certificado.
 pub async fn enviar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    correcao: &str,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<CartaCorrecao>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    // Desde antes do envio: "Bloquear" não fecha o banco entre o desfecho e a gravação.
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let evento = enviar_em_sem_pasta(estado, empresa_id, nota_id, correcao, agora, validador, cliente).await?;
+    Ok(arquivamento::apos_evento(estado, nota_id, evento, false).await)
+}
+
+async fn enviar_em_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     nota_id: i64,
@@ -184,6 +205,24 @@ where
 
 /// "Consultar na SEFAZ" da carta de correção incerta (R6): uma consulta pela chave. Nunca reenvia.
 pub async fn consultar<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<CartaCorrecao>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    // Desde antes do envio: "Bloquear" não fecha o banco entre o desfecho e a gravação.
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let evento = consultar_sem_pasta(estado, empresa_id, nota_id, validador, cliente).await?;
+    Ok(arquivamento::apos_evento(estado, nota_id, evento, false).await)
+}
+
+async fn consultar_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     nota_id: i64,

@@ -376,7 +376,12 @@ pub async fn preparar_cancelamento(estado: State<'_, Estado>, empresa_id: i64, n
 
 /// Pede o cancelamento da nota autorizada (evento 110111) com a justificativa.
 #[tauri::command]
-pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justificativa: String) -> R<Cancelamento> {
+pub async fn cancelar_nota(
+    app: AppHandle,
+    empresa_id: i64,
+    nota_id: i64,
+    justificativa: String,
+) -> R<ComAviso<Cancelamento>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         cancelamento::cancelar(
@@ -395,7 +400,7 @@ pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justif
 
 /// "Consultar na SEFAZ" do cancelamento incerto.
 #[tauri::command]
-pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Cancelamento> {
+pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<ComAviso<Cancelamento>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await
@@ -422,7 +427,7 @@ pub async fn enviar_carta_correcao(
     empresa_id: i64,
     nota_id: i64,
     correcao: String,
-) -> R<CartaCorrecao> {
+) -> R<ComAviso<CartaCorrecao>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         carta_correcao::enviar(
@@ -441,7 +446,7 @@ pub async fn enviar_carta_correcao(
 
 /// "Consultar na SEFAZ" da carta de correção incerta.
 #[tauri::command]
-pub async fn consultar_carta_correcao(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<CartaCorrecao> {
+pub async fn consultar_carta_correcao(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<ComAviso<CartaCorrecao>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         carta_correcao::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await
