@@ -1780,11 +1780,34 @@ mod tests {
             return;
         };
         let (pdf, folhas) = gerar_com_registro(&proc_com(150, 50), &fontes, false).unwrap();
+        confere_folhas(&pdf, &folhas, 150);
+        let todos: Vec<&str> = folhas.iter().flat_map(|f| &f.textos).map(String::as_str).collect();
+        let longa = format!("C50 - {}", descricao_longa());
+        let inicio = todos.iter().position(|t| t.starts_with("C50 - ")).unwrap();
+        let mut juntas = String::new();
+        for t in &todos[inicio..] {
+            if juntas.len() >= longa.len() {
+                break;
+            }
+            if !juntas.is_empty() {
+                juntas.push(' ');
+            }
+            juntas.push_str(t);
+        }
+        assert_eq!(juntas, longa);
+        // 990 itens (limite do leiaute): as mesmas garantias em todas as folhas.
+        let (pdf, folhas) = gerar_com_registro(&proc_com(990, 1), &fontes, false).unwrap();
+        assert!(folhas.len() > 3);
+        confere_folhas(&pdf, &folhas, 990);
+    }
+
+    /// Spec 0004, CA13, e spec 0007, CA6: uma página por folha; toda folha com o cabeçalho
+    /// completo e "FOLHA X/Y"; só a 1ª com os quadros da nota; os `n` itens uma vez cada, na ordem.
+    fn confere_folhas(pdf: &[u8], folhas: &[Registro], n: usize) {
         assert!(pdf.starts_with(b"%PDF-"));
-        // Toda folha tem o cabeçalho completo e "FOLHA X/Y"; só a 1ª tem os quadros da nota.
         let total = folhas.len();
         assert!(total >= 3, "{total}");
-        assert_eq!(paginas(&pdf), total);
+        assert_eq!(paginas(pdf), total);
         let chave = chave_formatada("35261211222333000181550010000001231123456780");
         for (i, folha) in folhas.iter().enumerate() {
             for esperado in [
@@ -1800,33 +1823,15 @@ mod tests {
                 assert!(folha.tem(&esperado), "folha {}: falta {esperado}", i + 1);
             }
             assert_eq!(folha.tem("DESTINATÁRIO / REMETENTE"), i == 0, "folha {}", i + 1);
+            assert_eq!(folha.tem(TITULO_ITENS_CONTINUACAO), i > 0, "folha {}", i + 1);
         }
-        assert!(folhas[1].tem(TITULO_ITENS_CONTINUACAO));
-        // Cada item aparece uma vez, na ordem, e a descrição longa inteira.
         let codigos: Vec<&str> = folhas
             .iter()
             .flat_map(|f| &f.textos)
             .filter_map(|t| codigo(t))
             .collect();
-        let esperados: Vec<String> = (1..=150).map(|i| format!("C{i}")).collect();
+        let esperados: Vec<String> = (1..=n).map(|i| format!("C{i}")).collect();
         assert_eq!(codigos, esperados);
-        let todos: Vec<&str> = folhas.iter().flat_map(|f| &f.textos).map(String::as_str).collect();
-        let longa = format!("C50 - {}", descricao_longa());
-        let inicio = todos.iter().position(|t| t.starts_with("C50 - ")).unwrap();
-        let mut juntas = String::new();
-        for t in &todos[inicio..] {
-            if juntas.len() >= longa.len() {
-                break;
-            }
-            if !juntas.is_empty() {
-                juntas.push(' ');
-            }
-            juntas.push_str(t);
-        }
-        assert_eq!(juntas, longa);
-        // 990 itens também saem (limite do leiaute).
-        let pdf = gerar_danfe(&proc_com(990, 1), &fontes).unwrap();
-        assert!(paginas(&pdf) > 3);
     }
 
     /// Spec 0005, R9, e spec 0007, CA12: a cancelada tem "CANCELADA" em todas as folhas, além de "SEM VALOR FISCAL".

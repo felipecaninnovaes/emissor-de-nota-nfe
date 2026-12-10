@@ -50,7 +50,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 - [x] **T7** — Documentação: CHANGELOG, architecture e roteiro (o CA13 fica com o usuário)
   - Requisitos: R12
-  - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`, `docs/specs/0007-danfe-moc-layout/spec.md` (status)
+  - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`
   - Teste: —
   - Verificar: `just check`
 
@@ -59,3 +59,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T4: o valor de um campo reduz de 8 para 7 pt, e não para 6 pt como dizia o plano, porque a spec (Restrições) pede valor com 7 pt ou mais; se não couber, quebra em linhas e o campo cresce para baixo. O canhoto (CA1) já entrou no T4. O desenho passa a medir os quadros sem desenhar (`Pintor` sem superfície) para saber onde os itens começam na 1ª folha.
 - T5: larguras das colunas ajustadas pela medida real a 7 pt (DESCRIÇÃO 3,6; CST / CFOP 1,8; QTD / UN 1,5; VLR UNIT 1,5; VLR TOTAL 1,6; BASES 2,4; ALÍQUOTAS 3,3; VALOR DOS TRIBUTOS 3,3), para "CSOSN 0102" e os pares "IBS MUN x% / IS y%" caberem numa linha. A fixture do regime normal virou `leitura::tests::proc_regime_normal`, usada também pelos testes do desenho.
 - T6: o quadro de dados adicionais da 1ª folha leva 7 linhas de cada lado (`infCpl` em INFORMAÇÕES COMPLEMENTARES, `infAdFisco` em RESERVADO AO FISCO); o resto continua linha a linha em "DADOS ADICIONAIS (CONTINUAÇÃO)", na largura do quadro original. `infAdFisco` longo também continua, para nada ser cortado. Os rótulos das colunas de produtos passaram a quebrar ("DESCRIÇÃO DO PRODUTO / SERVIÇO" não cabia em 3,6 cm). Conferido também a olho, em PDFs de amostra de 1 e 4 folhas.
+- T7: o status da spec continua "aprovada". Como nas specs anteriores, ela passa a "implementada" num commit à parte, depois que o usuário executa o roteiro (passos 46–50, CA13).
