@@ -43,6 +43,8 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
   - itens com CST/CSOSN, bases, alíquotas e valores de ICMS, IBS, CBS, IS e IPI;
   - informações complementares e reservado ao fisco, que continuam na folha seguinte se não couberem.
 
+  O acabamento segue o modelo da NT: quadros com moldura e título em negrito, linhas sem buracos e, nos itens, rótulo e valor ligados por pontilhado.
+
   Valores, CNPJ, CPF, CEP, datas e número da nota saem formatados, e nada é cortado. Vale para a CLI e para a exportação do app, inclusive de notas antigas.
 - A NF-e leva em `infAdic/infCpl` a menção "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI".
 

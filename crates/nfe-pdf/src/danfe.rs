@@ -6,6 +6,10 @@
 //! As folhas seguintes repetem o cabeçalho e continuam os itens. O texto nunca é cortado: cada
 //! campo quebra em linhas e cresce na altura (spec 0004, R8; spec 0007).
 //!
+//! O acabamento segue o modelo retrato da NT: cada quadro tem moldura com o título em negrito
+//! dentro, as linhas de campos ocupam a largura toda e as células dos itens ligam rótulo e valor
+//! com pontilhado.
+//!
 //! Tudo o que é impresso vem do `procNFe` ([`crate::leitura`]); campo sem tag sai vazio, e campo
 //! condicionado sem tag não aparece (NT 2026.010, 4.4). As únicas marcas que não vêm do XML são
 //! "CANCELADA", decidida por quem gera, e "SEM VALOR FISCAL", de `tpAmb`.
@@ -32,6 +36,8 @@ const LARGURA: f32 = 19.0;
 /// Margem de cima e onde a folha acaba (A4 com 1 cm de margem), em cm.
 const TOPO: f32 = 1.0;
 const FIM_DA_FOLHA: f32 = 28.7;
+/// Espaço entre um quadro e o seguinte, em cm.
+const ESPACO: f32 = 0.15;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ErroPdf {
@@ -109,153 +115,188 @@ fn peso(v: &str) -> String {
     }
 }
 
-/// "{rótulo} {valor}", ou nada sem o valor.
-fn parte(rotulo: &str, valor: String) -> String {
+/// Alinhamento de um texto na sua largura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Alinhamento {
+    Esquerda,
+    Centro,
+    Direita,
+}
+
+/// Uma linha da célula de um item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Linha {
+    /// Texto corrido, que quebra na largura da coluna.
+    Texto(String, Alinhamento),
+    /// Grupos que ficam juntos numa linha se couberem; se não, um por linha, sem partir nenhum
+    /// ("[NCM 61091000] [cClassTrib 000001]").
+    Grupos(Vec<String>),
+    /// Rótulos com valor ligados por pontilhado, como no modelo da NT ("ICMS.....0,00"); dois numa
+    /// linha formam um par ("ICMS....18,00% / CBS....0,90%"). O rótulo fica sempre; o valor fica
+    /// vazio quando a tag falta no item, sem "0,00" deduzido (NT 2026.010, 4.4).
+    Pontilhado(Vec<(&'static str, String)>),
+}
+
+/// Linha de texto, ou nada se o texto for vazio.
+fn corrido(t: String, a: Alinhamento) -> Option<Linha> {
+    (!t.is_empty()).then_some(Linha::Texto(t, a))
+}
+
+/// "[{prefixo}{valor}]", ou nada sem o valor.
+fn colchetes(prefixo: &str, valor: &str) -> String {
     if valor.is_empty() {
         String::new()
     } else {
-        format!("{rotulo} {valor}")
+        format!("[{prefixo}{valor}]")
     }
 }
 
-/// As linhas não vazias de uma célula.
-fn linhas(partes: Vec<String>) -> Vec<String> {
-    partes.into_iter().filter(|l| !l.is_empty()).collect()
+fn descricao_do_item(it: &ItemDanfe) -> Vec<Linha> {
+    let grupos: Vec<String> = [colchetes("NCM ", &it.ncm), colchetes("cClassTrib ", &it.c_class_trib)]
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .collect();
+    [
+        corrido(juntar(&[&it.codigo, &it.descricao], " - "), Alinhamento::Esquerda),
+        corrido(it.info_adicional.clone(), Alinhamento::Esquerda),
+        (!grupos.is_empty()).then_some(Linha::Grupos(grupos)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
-/// Um par "A / B" da NT; sem um dos tributos no XML, fica só a outra metade (NT 2026.010, 4.3).
-fn par(a: String, b: String) -> String {
-    juntar(&[&a, &b], " / ")
-}
-
-fn descricao_do_item(it: &ItemDanfe) -> Vec<String> {
-    let ncm = parte("NCM", it.ncm.clone());
-    let cct = parte("cClassTrib", it.c_class_trib.clone());
-    linhas(vec![
-        juntar(&[&it.codigo, &it.descricao], " - "),
-        it.info_adicional.clone(),
-        juntar(&[&ncm, &cct], " "),
-    ])
-}
-
-fn cst_cfop(it: &ItemDanfe) -> Vec<String> {
+fn cst_cfop(it: &ItemDanfe) -> Vec<Linha> {
+    // No Simples Nacional o item tem CSOSN no lugar do CST, com a origem à frente.
     let cst = if it.csosn.is_empty() {
-        parte("CST", it.cst.clone())
+        ("CST", it.cst.clone())
     } else {
-        parte("CSOSN", it.csosn.clone())
+        ("CSOSN", it.csosn.clone())
     };
-    linhas(vec![cst, parte("CFOP", it.cfop.clone())])
+    vec![
+        Linha::Pontilhado(vec![cst]),
+        Linha::Pontilhado(vec![("CFOP", it.cfop.clone())]),
+    ]
 }
 
-fn quantidade_unidade(it: &ItemDanfe) -> Vec<String> {
-    linhas(vec![formato::decimal(&it.quantidade), it.unidade.clone()])
+fn quantidade_unidade(it: &ItemDanfe) -> Vec<Linha> {
+    [
+        corrido(formato::decimal(&it.quantidade), Alinhamento::Centro),
+        corrido(colchetes("", &it.unidade), Alinhamento::Centro),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
-fn valor_unitario(it: &ItemDanfe) -> Vec<String> {
-    linhas(vec![formato::decimal(&it.valor_unitario)])
+fn valor_unitario(it: &ItemDanfe) -> Vec<Linha> {
+    corrido(formato::decimal(&it.valor_unitario), Alinhamento::Direita)
+        .into_iter()
+        .collect()
 }
 
-fn valor_total(it: &ItemDanfe) -> Vec<String> {
-    linhas(vec![formato::decimal(&it.valor)])
+fn valor_total(it: &ItemDanfe) -> Vec<Linha> {
+    corrido(formato::decimal(&it.valor), Alinhamento::Direita)
+        .into_iter()
+        .collect()
 }
 
-fn bases(it: &ItemDanfe) -> Vec<String> {
-    let dec = formato::decimal;
-    linhas(vec![
-        parte("ICMS", dec(&it.icms_bc)),
-        parte("IBS / CBS", dec(&it.ibs_cbs_bc)),
-        parte("IS", dec(&it.is_bc)),
-        parte("IPI", dec(&it.ipi_bc)),
-    ])
+fn bases(it: &ItemDanfe) -> Vec<Linha> {
+    [
+        ("ICMS", &it.icms_bc),
+        ("IBS / CBS", &it.ibs_cbs_bc),
+        ("IS", &it.is_bc),
+        ("IPI", &it.ipi_bc),
+    ]
+    .into_iter()
+    .map(|(r, v)| Linha::Pontilhado(vec![(r, formato::decimal(v))]))
+    .collect()
 }
 
-fn aliquotas(it: &ItemDanfe) -> Vec<String> {
+fn aliquotas(it: &ItemDanfe) -> Vec<Linha> {
     let a = formato::aliquota;
-    linhas(vec![
-        par(parte("ICMS", a(&it.icms_aliquota)), parte("CBS", a(&it.cbs_aliquota))),
-        par(
-            parte("IBS UF", a(&it.ibs_uf_aliquota)),
-            parte("IPI", a(&it.ipi_aliquota)),
-        ),
-        par(
-            parte("IBS MUN", a(&it.ibs_mun_aliquota)),
-            parte("IS", a(&it.is_aliquota)),
-        ),
-    ])
+    vec![
+        Linha::Pontilhado(vec![("ICMS", a(&it.icms_aliquota)), ("CBS", a(&it.cbs_aliquota))]),
+        Linha::Pontilhado(vec![("IBS UF", a(&it.ibs_uf_aliquota)), ("IPI", a(&it.ipi_aliquota))]),
+        Linha::Pontilhado(vec![("IBS MUN", a(&it.ibs_mun_aliquota)), ("IS", a(&it.is_aliquota))]),
+    ]
 }
 
-fn valores(it: &ItemDanfe) -> Vec<String> {
-    let dec = formato::decimal;
-    linhas(vec![
-        par(parte("ICMS", dec(&it.icms_valor)), parte("CBS", dec(&it.cbs_valor))),
-        par(parte("IBS UF", dec(&it.ibs_uf_valor)), parte("IPI", dec(&it.ipi_valor))),
-        par(parte("IBS MUN", dec(&it.ibs_mun_valor)), parte("IS", dec(&it.is_valor))),
-    ])
+fn valores(it: &ItemDanfe) -> Vec<Linha> {
+    let d = formato::decimal;
+    vec![
+        Linha::Pontilhado(vec![("ICMS", d(&it.icms_valor)), ("CBS", d(&it.cbs_valor))]),
+        Linha::Pontilhado(vec![("IBS UF", d(&it.ibs_uf_valor)), ("IPI", d(&it.ipi_valor))]),
+        Linha::Pontilhado(vec![("IBS MUN", d(&it.ibs_mun_valor)), ("IS", d(&it.is_valor))]),
+    ]
 }
 
 /// Uma coluna do quadro de produtos: largura (cm), rótulo e as linhas da célula de cada item.
 struct Coluna {
     largura: f32,
     rotulo: &'static str,
-    linhas: fn(&ItemDanfe) -> Vec<String>,
+    linhas: fn(&ItemDanfe) -> Vec<Linha>,
 }
 
 /// Colunas do quadro de produtos na disposição da NT 2026.010 (modelo retrato); as larguras
 /// somam [`LARGURA`]. O código do produto, que o modelo não tem e o MOC exige, abre a descrição.
 const COLUNAS: [Coluna; 8] = [
     Coluna {
-        largura: 3.6,
+        largura: 3.8,
         rotulo: "DESCRIÇÃO DO PRODUTO / SERVIÇO",
         linhas: descricao_do_item,
     },
     Coluna {
-        largura: 1.8,
+        largura: 1.5,
         rotulo: "CST / CFOP",
         linhas: cst_cfop,
     },
     Coluna {
-        largura: 1.5,
+        largura: 1.2,
         rotulo: "QTD / UN",
         linhas: quantidade_unidade,
     },
     Coluna {
-        largura: 1.5,
+        largura: 1.4,
         rotulo: "VLR UNIT",
         linhas: valor_unitario,
     },
     Coluna {
-        largura: 1.6,
+        largura: 1.5,
         rotulo: "VLR TOTAL",
         linhas: valor_total,
     },
     Coluna {
-        largura: 2.4,
+        largura: 2.2,
         rotulo: "BASES DE CÁLCULO",
         linhas: bases,
     },
     Coluna {
-        largura: 3.3,
+        largura: 3.5,
         rotulo: "ALÍQUOTAS",
         linhas: aliquotas,
     },
     Coluna {
-        largura: 3.3,
+        largura: 3.9,
         rotulo: "VALOR DOS TRIBUTOS",
         linhas: valores,
     },
 ];
-/// Corpo do texto das linhas de item, em pontos.
-const TAMANHO_ITEM: f32 = 7.0;
+/// Corpo do texto das células dos itens, em pontos: pequeno como no modelo da NT, para o par de
+/// tributos caber numa linha.
+const TAMANHO_ITEM: f32 = 6.0;
 /// Margem interna de cada lado da célula, em cm.
 const MARGEM_CELULA: f32 = 0.1;
 /// Altura de uma linha de texto do item e o respiro da célula, em cm.
-const ALTURA_TEXTO: f32 = 0.32;
-const RESPIRO: f32 = 0.18;
+const ALTURA_TEXTO: f32 = 0.27;
+const RESPIRO: f32 = 0.16;
 /// Linha com os rótulos das colunas, repetida em toda folha: altura com uma linha de rótulo; cada
 /// linha a mais (rótulo quebrado) soma [`ROTULO_PASSO`].
-const ALTURA_ROTULOS: f32 = 0.45;
-/// Título de um quadro ("DESTINATÁRIO / REMETENTE"), em cm.
-const ALTURA_TITULO: f32 = 0.35;
+const ALTURA_ROTULOS: f32 = 0.42;
+/// Faixa de título de um quadro ("DESTINATÁRIO / REMETENTE"), dentro da moldura: altura (cm) e
+/// corpo (pt).
+const ALTURA_TITULO: f32 = 0.42;
+const TAMANHO_TITULO: f32 = 7.0;
 
 /// Dados adicionais: largura de "INFORMAÇÕES COMPLEMENTARES" (o resto é "RESERVADO AO FISCO"),
 /// linhas de texto que cabem na 1ª folha, o passo entre linhas e a altura da caixa sem nenhuma
@@ -266,19 +307,19 @@ const PASSO_DADOS: f32 = 0.3;
 const CAIXA_DADOS: f32 = 0.45;
 const TAMANHO_DADOS: f32 = 7.0;
 /// Altura do quadro de dados adicionais da 1ª folha, com o título e o espaço acima.
-const ALTURA_DADOS: f32 = 0.1 + ALTURA_TITULO + CAIXA_DADOS + PASSO_DADOS * LINHAS_DADOS as f32;
+const ALTURA_DADOS: f32 = ESPACO + ALTURA_TITULO + CAIXA_DADOS + PASSO_DADOS * LINHAS_DADOS as f32;
 
 /// Campo com rótulo e valor: corpos (pt) e, em cm, a base da 1ª linha do rótulo, o passo entre
 /// linhas do rótulo, a distância da última linha do rótulo à 1ª do valor, o passo entre linhas do
 /// valor e o espaço abaixo. Um campo de uma linha de cada tem [`ALTURA_CAMPO`].
 const TAMANHO_ROTULO: f32 = 5.5;
-const TAMANHOS_VALOR: [f32; 2] = [8.0, 7.0];
-const ROTULO_BASE: f32 = 0.28;
+const TAMANHOS_VALOR: [f32; 2] = [7.5, 7.0];
+const ROTULO_BASE: f32 = 0.25;
 const ROTULO_PASSO: f32 = 0.22;
-const VALOR_DESCIDA: f32 = 0.40;
-const VALOR_PASSO: f32 = 0.32;
-const CAMPO_FUNDO: f32 = 0.17;
-const ALTURA_CAMPO: f32 = 0.85;
+const VALOR_DESCIDA: f32 = 0.37;
+const VALOR_PASSO: f32 = 0.3;
+const CAMPO_FUNDO: f32 = 0.16;
+const ALTURA_CAMPO: f32 = 0.78;
 
 /// Quebra `texto` em linhas que cabem em `largura`, medindo com `medir` (mesma unidade). Quebra nos
 /// espaços; uma palavra mais larga que a coluna é partida entre letras. Nada é cortado: juntar as
@@ -331,8 +372,8 @@ pub(crate) struct CampoMedido {
     pub altura: f32,
 }
 
-/// Arruma um campo de largura `w` (cm): o valor fica numa linha no maior corpo que couber (8 ou 7
-/// pt); se nem em 7 pt couber, quebra em linhas de 7 pt. O rótulo quebra se for mais largo que o
+/// Arruma um campo de largura `w` (cm): o valor fica numa linha no maior corpo que couber (7,5 ou
+/// 7 pt); se nem em 7 pt couber, quebra em linhas de 7 pt. O rótulo quebra se for mais largo que o
 /// campo. Nada é cortado: o campo cresce para baixo.
 pub(crate) fn medir_campo(rotulo: &str, valor: &str, w: f32, m: &Medida) -> CampoMedido {
     let util = w - 2.0 * MARGEM_CELULA;
@@ -361,25 +402,88 @@ pub(crate) fn medir_campo(rotulo: &str, valor: &str, w: f32, m: &Medida) -> Camp
     }
 }
 
-/// Uma linha do quadro de produtos: o texto de cada coluna já quebrado e a altura (cm).
+/// Larguras (cm) de uma linha de campos esticadas para ocupar a largura toda: a linha nunca fica
+/// com buraco à direita, nem quando um campo condicionado não aparece.
+pub(crate) fn esticar(larguras: &[f32]) -> Vec<f32> {
+    let soma: f32 = larguras.iter().sum();
+    if soma <= 0.0 {
+        return larguras.to_vec();
+    }
+    larguras.iter().map(|w| w * LARGURA / soma).collect()
+}
+
+/// Separador dos trechos de um par e a menor folga entre rótulo e valor de um pontilhado.
+const SEPARADOR: &str = " / ";
+const PONTOS_MINIMOS: &str = ".";
+
+/// Largura de cada trecho de um pontilhado de `n` trechos numa linha de largura `util`.
+fn largura_do_trecho(n: usize, util: f32, medir: &impl Fn(&str) -> f32) -> f32 {
+    let n = n.max(1) as f32;
+    (util - medir(SEPARADOR) * (n - 1.0)) / n
+}
+
+/// Se o pontilhado cabe numa linha de largura `util`: cada trecho fica com a mesma parte da
+/// largura, e nela precisam caber o rótulo, um ponto e o valor.
+fn pontilhado_cabe(trechos: &[(&'static str, String)], util: f32, medir: &impl Fn(&str) -> f32) -> bool {
+    let parte = largura_do_trecho(trechos.len(), util, medir);
+    trechos
+        .iter()
+        .all(|(r, v)| medir(r) + medir(PONTOS_MINIMOS) + medir(v) <= parte)
+}
+
+/// Arruma as linhas de uma célula na largura útil `util`. O texto corrido quebra; o par de
+/// pontilhados que não cabe numa linha vira duas, e o pontilhado que nem sozinho cabe vira texto
+/// corrido ("rótulo valor"), que quebra. Nada é cortado.
+pub(crate) fn arrumar(linhas: Vec<Linha>, util: f32, medir: &impl Fn(&str) -> f32) -> Vec<Linha> {
+    let mut saida = Vec::new();
+    for linha in linhas {
+        match linha {
+            Linha::Texto(t, a) => {
+                saida.extend(quebrar(&t, util, medir).into_iter().map(|l| Linha::Texto(l, a)));
+            }
+            Linha::Grupos(grupos) => {
+                let juntos = grupos.join(" ");
+                let separados = if medir(&juntos) <= util { vec![juntos] } else { grupos };
+                for g in separados {
+                    let quebradas = quebrar(&g, util, medir);
+                    saida.extend(quebradas.into_iter().map(|l| Linha::Texto(l, Alinhamento::Esquerda)));
+                }
+            }
+            Linha::Pontilhado(trechos) if pontilhado_cabe(&trechos, util, medir) => {
+                saida.push(Linha::Pontilhado(trechos));
+            }
+            Linha::Pontilhado(trechos) => {
+                for (r, v) in trechos {
+                    let um = vec![(r, v)];
+                    if pontilhado_cabe(&um, util, medir) {
+                        saida.push(Linha::Pontilhado(um));
+                    } else {
+                        let t = juntar(&[r, &um[0].1], " ");
+                        let quebradas = quebrar(&t, util, medir);
+                        saida.extend(quebradas.into_iter().map(|l| Linha::Texto(l, Alinhamento::Esquerda)));
+                    }
+                }
+            }
+        }
+    }
+    saida
+}
+
+/// Uma linha do quadro de produtos: as linhas de cada coluna já arrumadas e a altura (cm).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinhaItem {
-    pub celulas: Vec<Vec<String>>,
+    pub celulas: Vec<Vec<Linha>>,
     pub altura: f32,
 }
 
-/// Monta e quebra as células de cada item; `medir` dá a largura em cm no corpo
-/// [`TAMANHO_ITEM`]. Cada linha lógica da célula quebra sozinha na largura da coluna.
+/// Monta e arruma as células de cada item; `medir` dá a largura em cm no corpo [`TAMANHO_ITEM`].
 pub(crate) fn linhas_dos_itens(itens: &[ItemDanfe], medir: &impl Fn(&str) -> f32) -> Vec<LinhaItem> {
     itens
         .iter()
         .map(|it| {
-            let celulas: Vec<Vec<String>> = COLUNAS
+            let celulas: Vec<Vec<Linha>> = COLUNAS
                 .iter()
-                .map(|c| {
-                    let util = c.largura - 2.0 * MARGEM_CELULA;
-                    (c.linhas)(it).iter().flat_map(|l| quebrar(l, util, medir)).collect()
-                })
+                .map(|c| arrumar((c.linhas)(it), c.largura - 2.0 * MARGEM_CELULA, medir))
                 .collect();
             let n = celulas.iter().map(Vec::len).max().unwrap_or(1).max(1);
             LinhaItem {
@@ -467,7 +571,7 @@ pub(crate) fn paginar(dados: &[f32], itens: &[f32], a: &Areas) -> Vec<Folha> {
 }
 
 /// O que cada folha desenhou, na ordem: os textos e, de cada campo, o rótulo e o valor (os testes
-/// conferem o conteúdo de cada folha).
+/// conferem o conteúdo de cada folha). Cada trecho de um pontilhado entra como "rótulo valor".
 #[derive(Debug, Clone, Default)]
 struct Registro {
     textos: Vec<String>,
@@ -534,11 +638,11 @@ impl Pintor<'_, '_> {
         self.contorno(pb, true);
     }
 
-    fn texto(&mut self, x: f32, base: f32, fonte: &Fonte, tamanho: f32, texto: &str) {
+    /// Desenha um texto sem registrá-lo.
+    fn desenhar(&mut self, x: f32, base: f32, fonte: &Fonte, tamanho: f32, texto: &str) {
         if texto.is_empty() {
             return;
         }
-        self.reg.textos.push(texto.to_owned());
         if let Some(s) = &mut self.s {
             s.draw_text(
                 Point::from_xy(x * CM, base * CM),
@@ -551,8 +655,28 @@ impl Pintor<'_, '_> {
         }
     }
 
-    /// Texto que quebra em `largura`, da base `base` para baixo, com `passo` entre as linhas.
-    /// Devolve a base da última linha.
+    fn texto(&mut self, x: f32, base: f32, fonte: &Fonte, tamanho: f32, texto: &str) {
+        if texto.is_empty() {
+            return;
+        }
+        self.reg.textos.push(texto.to_owned());
+        self.desenhar(x, base, fonte, tamanho, texto);
+    }
+
+    /// Texto alinhado na faixa de `x` a `x + w`.
+    #[allow(clippy::too_many_arguments)]
+    fn alinhado(&mut self, x: f32, w: f32, base: f32, fonte: &Fonte, tamanho: f32, a: Alinhamento, texto: &str) {
+        let largura = fonte.largura(texto, tamanho) / CM;
+        let x = match a {
+            Alinhamento::Esquerda => x,
+            Alinhamento::Centro => x + (w - largura) / 2.0,
+            Alinhamento::Direita => x + w - largura,
+        };
+        self.texto(x, base, fonte, tamanho, texto);
+    }
+
+    /// Texto que quebra em `largura`, da base `base` para baixo, com `passo` entre as linhas, cada
+    /// linha alinhada na largura. Devolve a base da última linha.
     #[allow(clippy::too_many_arguments)]
     fn paragrafo(
         &mut self,
@@ -562,38 +686,47 @@ impl Pintor<'_, '_> {
         fonte: &Fonte,
         tamanho: f32,
         passo: f32,
+        a: Alinhamento,
         texto: &str,
     ) -> f32 {
         let linhas = quebrar(texto, largura, &|t| fonte.largura(t, tamanho) / CM);
         let mut b = base;
         for (i, l) in linhas.iter().enumerate() {
             b = base + passo * i as f32;
-            self.texto(x, b, fonte, tamanho, l);
+            self.alinhado(x, largura, b, fonte, tamanho, a, l);
         }
         b
     }
 
-    /// Título de um quadro; devolve a altura ocupada.
+    /// Faixa de título de um quadro, com moldura na largura toda e o título em negrito dentro;
+    /// devolve a altura.
     fn titulo(&mut self, y: f32, titulo: &str) -> f32 {
         let f = self.f;
-        self.texto(ESQ, y + 0.27, &f.titulo_negrito, 6.5, titulo);
+        self.caixa(ESQ, y, LARGURA, ALTURA_TITULO);
+        let base = y + 0.3;
+        self.texto(ESQ + MARGEM_CELULA, base, &f.titulo_negrito, TAMANHO_TITULO, titulo);
         ALTURA_TITULO
     }
 
-    /// Uma linha de campos lado a lado, a partir de [`ESQ`], todos com a altura do mais alto.
-    /// Devolve essa altura.
+    /// Uma linha de campos lado a lado, a partir de [`ESQ`], esticados para ocupar a largura toda
+    /// e todos com a altura do mais alto. Devolve essa altura.
     fn campos(&mut self, y: f32, campos: &[(f32, &str, String)]) -> f32 {
         let f = self.f;
+        let larguras = esticar(&campos.iter().map(|c| c.0).collect::<Vec<_>>());
         let rotulo = |t: &str| f.titulo.largura(t, TAMANHO_ROTULO) / CM;
         let valor = |t: &str, tamanho: f32| f.conteudo.largura(t, tamanho) / CM;
         let m = Medida {
             rotulo: &rotulo,
             valor: &valor,
         };
-        let medidos: Vec<CampoMedido> = campos.iter().map(|(w, r, v)| medir_campo(r, v, *w, &m)).collect();
+        let medidos: Vec<CampoMedido> = campos
+            .iter()
+            .zip(&larguras)
+            .map(|((_, r, v), w)| medir_campo(r, v, *w, &m))
+            .collect();
         let altura = medidos.iter().map(|c| c.altura).fold(ALTURA_CAMPO, f32::max);
         let mut x = ESQ;
-        for ((w, rotulo, valor), c) in campos.iter().zip(&medidos) {
+        for (((_, rotulo, valor), c), w) in campos.iter().zip(&medidos).zip(&larguras) {
             self.reg.campos.push(((*rotulo).to_owned(), valor.clone()));
             self.caixa(x, y, *w, altura);
             for (i, l) in c.rotulo.iter().enumerate() {
@@ -602,17 +735,35 @@ impl Pintor<'_, '_> {
             }
             let base = y + ROTULO_BASE + ROTULO_PASSO * (c.rotulo.len().max(1) - 1) as f32 + VALOR_DESCIDA;
             for (i, l) in c.valor.iter().enumerate() {
-                self.texto(
-                    x + MARGEM_CELULA,
-                    base + VALOR_PASSO * i as f32,
-                    &f.conteudo,
-                    c.tamanho,
-                    l,
-                );
+                let b = base + VALOR_PASSO * i as f32;
+                self.texto(x + MARGEM_CELULA, b, &f.conteudo, c.tamanho, l);
             }
             x += w;
         }
         altura
+    }
+
+    /// Uma linha de pontilhados na faixa de `x` a `x + w`: cada trecho com o rótulo à esquerda, o
+    /// valor à direita e pontos no meio; os trechos de um par separados por " / ".
+    fn pontilhado(&mut self, x: f32, w: f32, base: f32, trechos: &[(&'static str, String)]) {
+        let f = self.f;
+        let fonte = &f.conteudo;
+        let medir = |t: &str| fonte.largura(t, TAMANHO_ITEM) / CM;
+        let parte = largura_do_trecho(trechos.len(), w, &medir);
+        let sep = medir(SEPARADOR);
+        let ponto = medir(".");
+        for (i, (rotulo, valor)) in trechos.iter().enumerate() {
+            let x0 = x + (parte + sep) * i as f32;
+            let (lr, lv) = (medir(rotulo), medir(valor));
+            let pontos = ((parte - lr - lv) / ponto).floor().max(0.0) as usize;
+            self.desenhar(x0, base, fonte, TAMANHO_ITEM, rotulo);
+            self.desenhar(x0 + lr, base, fonte, TAMANHO_ITEM, &".".repeat(pontos));
+            self.desenhar(x0 + parte - lv, base, fonte, TAMANHO_ITEM, valor);
+            if i + 1 < trechos.len() {
+                self.desenhar(x0 + parte, base, fonte, TAMANHO_ITEM, SEPARADOR);
+            }
+            self.reg.textos.push(juntar(&[rotulo, valor], " "));
+        }
     }
 
     fn barras(&mut self, x: f32, y: f32, largura: f32, altura: f32, larguras: &[u8]) {
@@ -665,13 +816,23 @@ fn canhoto(p: &mut Pintor, d: &DadosDanfe, y: f32) -> f32 {
         "RECEBEMOS DE {} OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO",
         d.emitente.nome
     );
-    let ultima = p.paragrafo(ESQ + MARGEM_CELULA, y + 0.3, w - 0.2, &f.titulo, 6.0, 0.25, &recebemos);
-    let topo = ultima - y + 0.15;
-    let assinatura = 0.75;
-    let altura = (topo + assinatura).max(1.4);
+    let util = w - 2.0 * MARGEM_CELULA;
+    let esquerda = Alinhamento::Esquerda;
+    let ultima = p.paragrafo(
+        ESQ + MARGEM_CELULA,
+        y + 0.32,
+        util,
+        &f.titulo,
+        6.0,
+        0.25,
+        esquerda,
+        &recebemos,
+    );
+    let topo = ultima - y + 0.18;
+    let altura = (topo + 0.8).max(1.5);
     p.caixa(ESQ, y, w, topo);
     p.caixa(ESQ, y + topo, 4.0, altura - topo);
-    let base = y + topo + 0.27;
+    let base = y + topo + ROTULO_BASE;
     p.texto(
         ESQ + MARGEM_CELULA,
         base,
@@ -682,19 +843,22 @@ fn canhoto(p: &mut Pintor, d: &DadosDanfe, y: f32) -> f32 {
     p.caixa(ESQ + 4.0, y + topo, w - 4.0, altura - topo);
     let rotulo = "IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR";
     p.texto(ESQ + 4.0 + MARGEM_CELULA, base, &f.titulo, TAMANHO_ROTULO, rotulo);
-    let x = ESQ + w;
-    p.caixa(x, y, LARGURA - w, altura);
-    p.texto(x + 1.2, y + 0.45, &f.titulo_negrito, 10.0, "NF-e");
+    let (x, wn) = (ESQ + w, LARGURA - w);
+    let c = Alinhamento::Centro;
+    p.caixa(x, y, wn, altura);
+    let meio = y + altura / 2.0;
+    p.alinhado(x, wn, meio - 0.15, &f.titulo_negrito, 11.0, c, "NF-e");
     let numero = format!("Nº {}", formato::numero_nf(&d.numero));
-    p.texto(x + 0.3, y + 0.9, &f.titulo_negrito, 8.0, &numero);
+    p.alinhado(x, wn, meio + 0.25, &f.titulo_negrito, 7.5, c, &numero);
     let serie = format!("SÉRIE {}", formato::serie(&d.serie));
-    p.texto(x + 0.3, y + 1.25, &f.titulo_negrito, 8.0, &serie);
+    p.alinhado(x, wn, meio + 0.55, &f.titulo_negrito, 7.5, c, &serie);
     p.tracejado(y + altura + 0.2);
     y + altura + 0.4
 }
 
 /// Cabeçalho de toda folha: marcas, emitente, DANFE com tipo, número, série e folha, e a chave com
-/// o código de barras. Devolve onde o resto começa.
+/// o código de barras. Devolve onde ele acaba; na 1ª folha, natureza e inscrições continuam logo
+/// abaixo, na mesma moldura.
 fn cabecalho(p: &mut Pintor, d: &DadosDanfe, barras: &[u8], folha: usize, total: usize, y: f32) -> f32 {
     let f = p.f;
     if d.homologacao {
@@ -703,13 +867,17 @@ fn cabecalho(p: &mut Pintor, d: &DadosDanfe, barras: &[u8], folha: usize, total:
     if d.cancelada {
         p.marca("CANCELADA", 22.0);
     }
-    // Emitente à esquerda: a razão social em 9 pt (7 pt se passar de 2 linhas) e o endereço.
-    let w = 7.5;
-    let util = w - 0.4;
+    let (w_emit, w_danfe) = (6.4, 3.4);
+    let w_chave = LARGURA - w_emit - w_danfe;
+    let c = Alinhamento::Centro;
+
+    // Emitente: razão social em negrito (9 pt; 7 pt se passar de 2 linhas) e o endereço, tudo
+    // centralizado, como no modelo.
+    let util = w_emit - 2.0 * MARGEM_CELULA;
     let nome = &d.emitente.nome;
-    let linhas_em_9 = quebrar(nome, util, &|t| f.titulo_negrito.largura(t, 9.0) / CM).len();
-    let tamanho_nome = if linhas_em_9 > 2 { 7.0 } else { 9.0 };
-    let mut base = p.paragrafo(ESQ + 0.2, y + 0.6, util, &f.titulo_negrito, tamanho_nome, 0.38, nome) + 0.15;
+    let em_9 = quebrar(nome, util, &|t| f.titulo_negrito.largura(t, 9.0) / CM).len();
+    let (tamanho_nome, passo_nome) = if em_9 > 2 { (7.0, 0.3) } else { (9.0, 0.38) };
+    let linhas_nome = quebrar(nome, util, &|t| f.titulo_negrito.largura(t, tamanho_nome) / CM);
     let e = &d.emitente.endereco;
     let cep = if e.cep.is_empty() {
         String::new()
@@ -721,45 +889,69 @@ fn cabecalho(p: &mut Pintor, d: &DadosDanfe, barras: &[u8], folha: usize, total:
     } else {
         format!("Fone: {}", formato::fone(&e.fone))
     };
-    let linhas = [
+    let endereco: Vec<String> = [
         juntar(&[&logradouro(e), &e.bairro], " – "),
         juntar(&[&juntar(&[&e.municipio, &e.uf], "/"), &cep], " – "),
         fone,
-    ];
-    for l in linhas.iter().filter(|l| !l.is_empty()) {
-        base = p.paragrafo(ESQ + 0.2, base + 0.32, util, &f.conteudo, 7.0, 0.32, l);
+    ]
+    .iter()
+    .filter(|l| !l.is_empty())
+    .flat_map(|l| quebrar(l, util, &|t| f.conteudo.largura(t, 7.0) / CM))
+    .collect();
+    let passo_endereco = 0.3;
+    let alto_texto = passo_nome * linhas_nome.len() as f32 + 0.1 + passo_endereco * endereco.len() as f32;
+    let altura = (alto_texto + 0.6).max(3.3);
+    let mut base = y + (altura - alto_texto) / 2.0 + passo_nome * 0.8;
+    for l in &linhas_nome {
+        p.alinhado(ESQ + MARGEM_CELULA, util, base, &f.titulo_negrito, tamanho_nome, c, l);
+        base += passo_nome;
     }
-    let altura = (base - y + 0.25).max(3.4);
-    p.caixa(ESQ, y, w, altura);
+    base += 0.1 - passo_nome + passo_endereco;
+    for l in &endereco {
+        p.alinhado(ESQ + MARGEM_CELULA, util, base, &f.conteudo, 7.0, c, l);
+        base += passo_endereco;
+    }
+    p.caixa(ESQ, y, w_emit, altura);
 
-    // DANFE no meio.
-    let x = ESQ + w;
-    p.caixa(x, y, 3.2, altura);
-    p.texto(x + 0.8, y + 0.6, &f.titulo_negrito, 13.0, "DANFE");
-    p.texto(x + 0.15, y + 0.95, &f.titulo, TAMANHO_ROTULO, "DOCUMENTO AUXILIAR DA");
-    p.texto(x + 0.15, y + 1.2, &f.titulo, TAMANHO_ROTULO, "NOTA FISCAL ELETRÔNICA");
-    p.texto(x + 0.15, y + 1.6, &f.conteudo, 7.0, "0 - ENTRADA");
-    p.texto(x + 0.15, y + 1.9, &f.conteudo, 7.0, "1 - SAÍDA");
-    p.caixa(x + 2.3, y + 1.35, 0.6, 0.6);
-    p.texto(x + 2.47, y + 1.82, &f.titulo_negrito, 10.0, &d.tipo_nf);
+    // DANFE no meio, centralizado; o tipo da nota numa caixa à direita de "0 - ENTRADA / 1 - SAÍDA".
+    let x = ESQ + w_emit;
+    p.caixa(x, y, w_danfe, altura);
+    p.alinhado(x, w_danfe, y + 0.55, &f.titulo_negrito, 12.0, c, "DANFE");
+    let util_danfe = w_danfe - 2.0 * MARGEM_CELULA;
+    let doc = "DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA";
+    p.paragrafo(x + MARGEM_CELULA, y + 0.85, util_danfe, &f.titulo, 5.5, 0.22, c, doc);
+    p.texto(x + 0.35, y + 1.5, &f.conteudo, 6.5, "0 - ENTRADA");
+    p.texto(x + 0.35, y + 1.8, &f.conteudo, 6.5, "1 - SAÍDA");
+    let (lado, x_tipo) = (0.55, x + w_danfe - 1.0);
+    p.caixa(x_tipo, y + 1.3, lado, lado);
+    p.alinhado(x_tipo, lado, y + 1.73, &f.titulo_negrito, 9.0, c, &d.tipo_nf);
     let numero = format!("Nº {}", formato::numero_nf(&d.numero));
-    p.texto(x + 0.15, y + 2.4, &f.titulo_negrito, 8.0, &numero);
+    p.alinhado(x, w_danfe, y + 2.35, &f.titulo_negrito, 7.5, c, &numero);
     let serie = format!("SÉRIE {}", formato::serie(&d.serie));
-    p.texto(x + 0.15, y + 2.75, &f.titulo_negrito, 8.0, &serie);
+    p.alinhado(x, w_danfe, y + 2.67, &f.titulo_negrito, 7.5, c, &serie);
     let folhas = format!("FOLHA {folha}/{total}");
-    p.texto(x + 0.15, y + 3.1, &f.titulo_negrito, 8.0, &folhas);
+    p.alinhado(x, w_danfe, y + 2.99, &f.titulo_negrito, 7.5, c, &folhas);
 
-    // Chave e código de barras à direita.
-    let x = x + 3.2;
-    p.caixa(x, y, LARGURA - w - 3.2, altura);
-    p.barras(x + 0.4, y + 0.2, 7.5, 1.2, barras);
-    p.texto(x + 0.1, y + 1.75, &f.titulo, TAMANHO_ROTULO, "CHAVE DE ACESSO");
-    p.texto(x + 0.1, y + 2.15, &f.conteudo, 7.5, &chave_formatada(&d.chave));
+    // Chave à direita: código de barras, faixa da chave em negrito e a orientação de consulta.
+    let x = x + w_danfe;
+    p.caixa(x, y, w_chave, altura);
+    p.barras(x + 0.4, y + 0.2, w_chave - 0.8, 1.0, barras);
+    let faixa = y + 1.35;
+    p.caixa(x, faixa, w_chave, 0.95);
+    p.texto(
+        x + MARGEM_CELULA,
+        faixa + ROTULO_BASE,
+        &f.titulo,
+        TAMANHO_ROTULO,
+        "CHAVE DE ACESSO",
+    );
+    let chave = chave_formatada(&d.chave);
+    p.alinhado(x, w_chave, faixa + 0.7, &f.titulo_negrito, 8.0, c, &chave);
     let consulte = "Consulte a autenticidade no portal nacional da NF-e";
-    p.texto(x + 0.1, y + 2.65, &f.conteudo, 6.5, consulte);
+    p.alinhado(x, w_chave, faixa + 1.35, &f.conteudo, 6.5, c, consulte);
     let portal = "www.nfe.fazenda.gov.br/portal ou no site da SEFAZ autorizadora";
-    p.texto(x + 0.1, y + 2.95, &f.conteudo, 6.5, portal);
-    y + altura + 0.15
+    p.alinhado(x, w_chave, faixa + 1.65, &f.conteudo, 6.5, c, portal);
+    y + altura
 }
 
 /// Campos condicionados (NT 2026.010, 4.4): só entram os que têm a tag no XML.
@@ -771,7 +963,7 @@ fn condicionados(w: f32, lista: &[(&'static str, &Option<String>)]) -> Vec<(f32,
 }
 
 /// Quadros que só a 1ª folha tem, de natureza e protocolo até transportador e volumes. Devolve
-/// onde o quadro de produtos começa.
+/// onde o último acaba.
 fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     let dec = formato::decimal;
     let protocolo = if d.protocolo.is_empty() {
@@ -780,6 +972,7 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
         let quando = &d.data_autorizacao;
         format!("{} – {} {}", d.protocolo, formato::data(quando), formato::hora(quando))
     };
+    // Natureza, protocolo e inscrições continuam a moldura do cabeçalho (modelo da NT).
     y += p.campos(
         y,
         &[
@@ -791,17 +984,23 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     y += p.campos(
         y,
         &[
-            (3.4, "INSCRIÇÃO ESTADUAL", em.ie.clone()),
-            (3.8, "CÓDIGO DO REGIME TRIBUTÁRIO", regime_tributario(&em.crt)),
-            (3.8, "INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", em.iest.clone()),
-            (3.4, "CNPJ / CPF", formato::documento(&em.documento)),
-            // Campo reservado: a NT 2026.010 ainda não definiu a tag (4.2 e 4.4).
-            (4.6, "TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS", String::new()),
+            (6.4, "INSCRIÇÃO ESTADUAL", em.ie.clone()),
+            (6.6, "INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", em.iest.clone()),
+            (6.0, "CNPJ / CPF", formato::documento(&em.documento)),
         ],
-    ) + 0.1;
+    );
+    y += p.campos(
+        y,
+        &[
+            (9.0, "CÓDIGO DO REGIME TRIBUTÁRIO", regime_tributario(&em.crt)),
+            // Campo reservado: a NT 2026.010 ainda não definiu a tag (4.2 e 4.4).
+            (10.0, "TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS", String::new()),
+        ],
+    );
 
     let de = &d.destinatario;
     let e = &de.endereco;
+    y += ESPACO;
     y += p.titulo(y, "DESTINATÁRIO / REMETENTE");
     y += p.campos(
         y,
@@ -829,24 +1028,26 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
             (4.8, "INSCRIÇÃO ESTADUAL", de.ie.clone()),
             (3.2, "HORA DE SAÍDA", formato::hora(&d.saida_entrada)),
         ],
-    ) + 0.1;
+    );
 
     let t = &d.totais;
-    let sexto = LARGURA / 6.0;
+    let quinto = LARGURA / 5.0;
+    let quarto = LARGURA / 4.0;
+    y += ESPACO;
     y += p.titulo(y, "TOTAL DOS PRODUTOS E TOTAL DA NOTA");
     y += p.campos(
         y,
         &[
-            (sexto, "VALOR TOTAL DOS PRODUTOS", dec(&t.v_prod)),
-            (sexto, "VALOR DO FRETE", dec(&t.v_frete)),
-            (sexto, "VALOR DO SEGURO", dec(&t.v_seg)),
-            (sexto, "DESCONTO", dec(&t.v_desc)),
-            (sexto, "OUTRAS DESPESAS", dec(&t.v_outro)),
-            (sexto, "VALOR TOTAL DA NOTA", dec(&t.v_nf)),
+            (quinto, "VALOR TOTAL DOS PRODUTOS", dec(&t.v_prod)),
+            (quinto, "VALOR DO FRETE", dec(&t.v_frete)),
+            (quinto, "VALOR DO SEGURO", dec(&t.v_seg)),
+            (quinto, "DESCONTO", dec(&t.v_desc)),
+            (quinto, "OUTRAS DESPESAS", dec(&t.v_outro)),
         ],
-    ) + 0.1;
+    );
+    y += p.campos(y, &[(LARGURA, "VALOR TOTAL DA NOTA", dec(&t.v_nf))]);
 
-    let quinto = LARGURA / 5.0;
+    y += ESPACO;
     y += p.titulo(y, "TOTAL DO ICMS / IPI");
     y += p.campos(
         y,
@@ -859,11 +1060,11 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
         ],
     );
     let mut fcp = vec![
-        (quinto, "VALOR DO FCP", dec(&t.v_fcp)),
-        (quinto, "VALOR DO FCP RETIDO POR ST", dec(&t.v_fcp_st)),
+        (quarto, "VALOR DO FCP", dec(&t.v_fcp)),
+        (quarto, "VALOR DO FCP RETIDO POR ST", dec(&t.v_fcp_st)),
     ];
     fcp.extend(condicionados(
-        quinto,
+        quarto,
         &[
             ("VALOR DO DIFAL NA UF DE DESTINO", &t.v_icms_uf_dest),
             ("VALOR DO FCP NA UF DE DESTINO", &t.v_fcp_uf_dest),
@@ -871,7 +1072,7 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     ));
     y += p.campos(y, &fcp);
     let mono_icms = condicionados(
-        quinto,
+        quarto,
         &[
             ("BC DO ICMS MONOFÁSICO", &t.q_bc_mono),
             ("VALOR DO ICMS MONOFÁSICO", &t.v_icms_mono),
@@ -882,20 +1083,20 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     if !mono_icms.is_empty() {
         y += p.campos(y, &mono_icms);
     }
-    y += 0.1;
 
+    y += ESPACO;
     y += p.titulo(y, "TOTAL DO IBS / CBS / IS");
     y += p.campos(
         y,
         &[
-            (quinto, "VALOR DA CBS", dec(&t.v_cbs)),
-            (quinto, "VALOR DO IBS UF", dec(&t.v_ibs_uf)),
-            (quinto, "VALOR DO IBS MUNICÍPIO", dec(&t.v_ibs_mun)),
-            (quinto, "VALOR DO IMPOSTO SELETIVO", dec(&t.v_is)),
+            (quarto, "VALOR DA CBS", dec(&t.v_cbs)),
+            (quarto, "VALOR DO IBS UF", dec(&t.v_ibs_uf)),
+            (quarto, "VALOR DO IBS MUNICÍPIO", dec(&t.v_ibs_mun)),
+            (quarto, "VALOR DO IMPOSTO SELETIVO", dec(&t.v_is)),
         ],
     );
     let mono = condicionados(
-        quinto,
+        quarto,
         &[
             ("VALOR DO IBS MONOFÁSICO", &t.v_ibs_mono),
             ("VALOR DA CBS MONOFÁSICA", &t.v_cbs_mono),
@@ -906,9 +1107,9 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
     if !mono.is_empty() {
         y += p.campos(y, &mono);
     }
-    y += 0.1;
 
     let tr = &d.transporte;
+    y += ESPACO;
     y += p.titulo(y, "TRANSPORTADOR / VOLUMES TRANSPORTADOS");
     y += p.campos(
         y,
@@ -949,11 +1150,11 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
             ],
         );
     }
-    y + 0.1
+    y
 }
 
-/// Quadro de dados adicionais a partir de `y`, com as linhas já quebradas de cada lado e ao
-/// menos `minimo` linhas de altura; devolve onde acaba.
+/// Quadro de dados adicionais com o título em `y`, as linhas já quebradas de cada lado e ao menos
+/// `minimo` linhas de altura; devolve onde acaba.
 fn dados_adicionais(
     p: &mut Pintor,
     titulo: &str,
@@ -993,9 +1194,10 @@ fn dados_adicionais(
     y + altura
 }
 
-/// Rótulos das colunas quebrados na largura de cada uma e a altura da linha de rótulos (cm).
+/// Rótulos das colunas, em negrito, quebrados na largura de cada uma e a altura da linha de
+/// rótulos (cm).
 fn rotulos_das_colunas(f: &Fontes) -> (Vec<Vec<String>>, f32) {
-    let medir = |t: &str| f.titulo.largura(t, TAMANHO_ROTULO) / CM;
+    let medir = |t: &str| f.titulo_negrito.largura(t, TAMANHO_ROTULO) / CM;
     let rotulos: Vec<Vec<String>> = COLUNAS
         .iter()
         .map(|c| quebrar(c.rotulo, c.largura - 2.0 * MARGEM_CELULA, &medir))
@@ -1004,18 +1206,28 @@ fn rotulos_das_colunas(f: &Fontes) -> (Vec<Vec<String>>, f32) {
     (rotulos, ALTURA_ROTULOS + ROTULO_PASSO * (n - 1) as f32)
 }
 
-/// Quadro de produtos a partir de `y`: título, rótulos das colunas e as linhas, cada uma com a
-/// altura do texto mais longo dela.
-fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
+/// Quadro de produtos com o título em `y`: rótulos das colunas centralizados e as linhas, cada uma
+/// com a altura da célula mais alta. Devolve onde acaba.
+fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) -> f32 {
     let f = p.f;
     y += p.titulo(y, titulo);
     let (rotulos, altura) = rotulos_das_colunas(f);
     let mut x = ESQ;
     for (c, rotulo) in COLUNAS.iter().zip(&rotulos) {
         p.caixa(x, y, c.largura, altura);
+        let util = c.largura - 2.0 * MARGEM_CELULA;
         for (i, l) in rotulo.iter().enumerate() {
-            let base = y + ROTULO_BASE + ROTULO_PASSO * i as f32;
-            p.texto(x + MARGEM_CELULA, base, &f.titulo, TAMANHO_ROTULO, l);
+            let base = y + ROTULO_BASE + 0.03 + ROTULO_PASSO * i as f32;
+            let centro = Alinhamento::Centro;
+            p.alinhado(
+                x + MARGEM_CELULA,
+                util,
+                base,
+                &f.titulo_negrito,
+                TAMANHO_ROTULO,
+                centro,
+                l,
+            );
         }
         x += c.largura;
     }
@@ -1023,17 +1235,28 @@ fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) {
     y += altura;
     for linha in linhas {
         let mut x = ESQ;
-        for (c, texto) in COLUNAS.iter().zip(&linha.celulas) {
+        for (c, celula) in COLUNAS.iter().zip(&linha.celulas) {
             let w = c.largura;
+            let util = w - 2.0 * MARGEM_CELULA;
             p.caixa(x, y, w, linha.altura);
-            for (i, t) in texto.iter().enumerate() {
-                let base = y + RESPIRO / 2.0 + ALTURA_TEXTO * (i as f32 + 1.0) - 0.07;
-                p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, t);
+            for (i, l) in celula.iter().enumerate() {
+                let base = y + RESPIRO / 2.0 + ALTURA_TEXTO * (i as f32 + 1.0) - 0.06;
+                match l {
+                    Linha::Texto(t, a) => {
+                        p.alinhado(x + MARGEM_CELULA, util, base, &f.conteudo, TAMANHO_ITEM, *a, t);
+                    }
+                    Linha::Pontilhado(trechos) => p.pontilhado(x + MARGEM_CELULA, util, base, trechos),
+                    Linha::Grupos(grupos) => {
+                        let t = grupos.join(" ");
+                        p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, &t);
+                    }
+                }
             }
             x += w;
         }
         y += linha.altura;
     }
+    y
 }
 
 const TITULO_ITENS: &str = "DADOS DOS PRODUTOS / SERVIÇOS";
@@ -1052,7 +1275,7 @@ pub fn gerar_danfe_cancelada(proc_xml: &str, fontes: &Fontes) -> Result<Vec<u8>,
     gerar_com_registro(proc_xml, fontes, true).map(|(pdf, _)| pdf)
 }
 
-/// Onde o quadro de produtos começa na 1ª folha e nas de continuação, medido sem desenhar.
+/// Onde os quadros fixos acabam na 1ª folha e o cabeçalho nas de continuação, medido sem desenhar.
 fn inicio_dos_itens(d: &DadosDanfe, fontes: &Fontes, barras: &[u8]) -> (f32, f32) {
     let mut p = Pintor {
         s: None,
@@ -1076,8 +1299,8 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
     let medir = |t: &str| fontes.conteudo.largura(t, TAMANHO_ITEM) / CM;
     let linhas = linhas_dos_itens(&d.itens, &medir);
 
-    // Dados adicionais quebrados na largura de cada lado: as primeiras linhas ficam no rodapé da
-    // 1ª folha; o resto continua, linha a linha, nas folhas seguintes.
+    // Dados adicionais quebrados na largura de cada lado: as primeiras linhas ficam na 1ª folha,
+    // logo abaixo dos itens; o resto continua, linha a linha, nas folhas seguintes.
     let medir_dados = |t: &str| fontes.conteudo.largura(t, TAMANHO_DADOS) / CM;
     let quebrar_dados = |texto: &str, w: f32| -> Vec<String> {
         if texto.trim().is_empty() {
@@ -1094,11 +1317,12 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
 
     let (inicio_primeira, inicio_demais) = inicio_dos_itens(&d, fontes, &barras);
     let (_, altura_rotulos) = rotulos_das_colunas(fontes);
+    let abre_itens = ESPACO + ALTURA_TITULO + altura_rotulos;
     let areas = Areas {
-        primeira: FIM_DA_FOLHA - ALTURA_DADOS - inicio_primeira - ALTURA_TITULO - altura_rotulos,
+        primeira: FIM_DA_FOLHA - inicio_primeira - abre_itens - ALTURA_DADOS,
         demais: FIM_DA_FOLHA - inicio_demais,
-        abre_dados: ALTURA_TITULO + CAIXA_DADOS,
-        abre_itens: ALTURA_TITULO + altura_rotulos,
+        abre_dados: ESPACO + ALTURA_TITULO + CAIXA_DADOS,
+        abre_itens,
     };
     let folhas = paginar(
         &vec![PASSO_DADOS; continuacao],
@@ -1123,11 +1347,10 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
                 let y = canhoto(&mut p, &d, TOPO);
                 let y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), y);
                 let y = quadros_da_primeira(&mut p, &d, y);
-                itens(&mut p, TITULO_ITENS, y, &linhas[folha.itens.clone()]);
+                let y = itens(&mut p, TITULO_ITENS, y + ESPACO, &linhas[folha.itens.clone()]);
                 let primeiras = |v: &[String]| v[..v.len().min(LINHAS_DADOS)].to_vec();
-                let y = FIM_DA_FOLHA - ALTURA_DADOS + 0.1;
                 let (c, f) = (primeiras(&complementares), primeiras(&fisco));
-                dados_adicionais(&mut p, TITULO_DADOS, y, &c, &f, LINHAS_DADOS);
+                dados_adicionais(&mut p, TITULO_DADOS, y + ESPACO, &c, &f, LINHAS_DADOS);
             } else {
                 let mut y = cabecalho(&mut p, &d, &barras, n + 1, folhas.len(), TOPO);
                 if !folha.dados.is_empty() {
@@ -1135,10 +1358,15 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
                         fatia(&resto_complementares, &folha.dados),
                         fatia(&resto_fisco, &folha.dados),
                     );
-                    y = dados_adicionais(&mut p, TITULO_DADOS_CONTINUACAO, y, &c, &f, 0);
+                    y = dados_adicionais(&mut p, TITULO_DADOS_CONTINUACAO, y + ESPACO, &c, &f, 0);
                 }
                 if !folha.itens.is_empty() {
-                    itens(&mut p, TITULO_ITENS_CONTINUACAO, y, &linhas[folha.itens.clone()]);
+                    itens(
+                        &mut p,
+                        TITULO_ITENS_CONTINUACAO,
+                        y + ESPACO,
+                        &linhas[folha.itens.clone()],
+                    );
                 }
             }
             if let Some(s) = p.s.take() {
@@ -1243,18 +1471,18 @@ mod tests {
     /// campo, sem cortar, e o campo cresce para baixo em vez de invadir o vizinho.
     #[test]
     fn campo_longo_nao_invade() {
-        // 0,1 cm por caractere a 8 pt, 0,09 a 7 pt; rótulo 0,05.
+        // 0,1 cm por caractere a 7,5 pt, 0,09 a 7 pt; rótulo 0,05.
         let rotulo = |t: &str| t.chars().count() as f32 * 0.05;
-        let valor = |t: &str, tamanho: f32| t.chars().count() as f32 * if tamanho >= 8.0 { 0.1 } else { 0.09 };
+        let valor = |t: &str, tamanho: f32| t.chars().count() as f32 * if tamanho >= 7.5 { 0.1 } else { 0.09 };
         let m = Medida {
             rotulo: &rotulo,
             valor: &valor,
         };
         let curto = medir_campo("CNPJ / CPF", "11.222.333/0001-81", 3.4, &m);
         assert_eq!(curto.valor, ["11.222.333/0001-81"]);
-        assert_eq!(curto.tamanho, 8.0);
+        assert_eq!(curto.tamanho, TAMANHOS_VALOR[0]);
         assert_eq!(curto.altura, ALTURA_CAMPO);
-        // Não cabe em 8 pt, cabe em 7 pt: uma linha só, corpo menor.
+        // Não cabe em 7,5 pt, cabe em 7 pt: uma linha só, corpo menor.
         let medio = medir_campo("X", &"a".repeat(35), 3.4, &m);
         assert_eq!((medio.valor.len(), medio.tamanho), (1, 7.0));
         // Nem em 7 pt: quebra em linhas de 7 pt que cabem na largura útil.
@@ -1269,14 +1497,67 @@ mod tests {
         assert!(rotulo_longo.valor.is_empty());
     }
 
+    /// Linhas de campos sempre ocupam a largura toda, mesmo sem os campos condicionados.
+    #[test]
+    fn linha_de_campos_sem_buraco() {
+        let quarto = LARGURA / 4.0;
+        let w = esticar(&[quarto, quarto]);
+        assert_eq!(w, [LARGURA / 2.0, LARGURA / 2.0]);
+        let w = esticar(&[11.0, 8.0]);
+        assert_eq!(w, [11.0, 8.0]);
+        let w = esticar(&[2.0, 6.0]);
+        assert!((w.iter().sum::<f32>() - LARGURA).abs() < 1e-4);
+        assert!((w[1] / w[0] - 3.0).abs() < 1e-4);
+    }
+
+    /// O par de pontilhados fica numa linha se couber; senão vira duas, e o que nem sozinho cabe
+    /// vira texto corrido que quebra, sem perder nada. NCM e cClassTrib não se partem.
+    #[test]
+    fn celula_arrumada_sem_corte() {
+        let par = || Linha::Pontilhado(vec![("ICMS", "18,00%".to_owned()), ("CBS", "0,90%".to_owned())]);
+        assert_eq!(arrumar(vec![par()], 3.0, &medir), [par()]);
+        assert_eq!(
+            arrumar(vec![par()], 2.0, &medir),
+            [
+                Linha::Pontilhado(vec![("ICMS", "18,00%".to_owned())]),
+                Linha::Pontilhado(vec![("CBS", "0,90%".to_owned())]),
+            ]
+        );
+        let estreita: Vec<String> = arrumar(vec![par()], 0.8, &medir).iter().map(escrita).collect();
+        assert!(estreita.iter().all(|l| medir(l) <= 0.8), "{estreita:?}");
+        assert_eq!(estreita.concat().replace(' ', ""), "ICMS18,00%CBS0,90%");
+        let grupos = || Linha::Grupos(vec!["[NCM 61091000]".to_owned(), "[cClassTrib 000001]".to_owned()]);
+        let largas: Vec<String> = arrumar(vec![grupos()], 4.0, &medir).iter().map(escrita).collect();
+        assert_eq!(largas, ["[NCM 61091000] [cClassTrib 000001]"]);
+        let estreitas: Vec<String> = arrumar(vec![grupos()], 2.0, &medir).iter().map(escrita).collect();
+        assert_eq!(estreitas, ["[NCM 61091000]", "[cClassTrib 000001]"]);
+    }
+
+    /// O texto de uma linha de célula; cada trecho de pontilhado vira "rótulo valor".
+    fn escrita(l: &Linha) -> String {
+        match l {
+            Linha::Texto(t, _) => t.clone(),
+            Linha::Grupos(g) => g.join(" "),
+            Linha::Pontilhado(trechos) => trechos
+                .iter()
+                .map(|(r, v)| juntar(&[r, v], " "))
+                .collect::<Vec<_>>()
+                .join(" / "),
+        }
+    }
+
     /// As linhas de cada coluna do 1º item, na ordem das [`COLUNAS`].
     fn celulas(proc: &str) -> Vec<Vec<String>> {
         let it = &ler(proc).unwrap().itens[0];
-        COLUNAS.iter().map(|c| (c.linhas)(it)).collect()
+        COLUNAS
+            .iter()
+            .map(|c| (c.linhas)(it).iter().map(escrita).collect())
+            .collect()
     }
 
     /// Spec 0007, CA6: as colunas da NT por item. Na nota do Simples, ICMS, IPI e IS não estão no
-    /// XML e não aparecem; no regime normal, os pares completos, com a alíquota efetiva do `gRed`.
+    /// XML: o rótulo fica, com o valor vazio; no regime normal, os pares completos, com a alíquota
+    /// efetiva do `gRed`.
     #[test]
     fn colunas_fiscais_do_item() {
         let rotulos: Vec<&str> = COLUNAS.iter().map(|c| c.rotulo).collect();
@@ -1298,22 +1579,26 @@ mod tests {
         assert_eq!(
             celulas(PROC),
             [
-                vec!["001 - Produto de teste", "NCM 61091000 cClassTrib 000001"],
+                vec!["001 - Produto de teste", "[NCM 61091000] [cClassTrib 000001]"],
                 vec!["CSOSN 0102", "CFOP 5102"],
-                vec!["2,0000", "UN"],
+                vec!["2,0000", "[UN]"],
                 vec!["50,00"],
                 vec!["100,00"],
-                vec!["IBS / CBS 100,00"],
-                vec!["CBS 0,90%", "IBS UF 0,10%", "IBS MUN 0,00%"],
-                vec!["CBS 0,90", "IBS UF 0,10", "IBS MUN 0,00"],
+                vec!["ICMS", "IBS / CBS 100,00", "IS", "IPI"],
+                vec!["ICMS / CBS 0,90%", "IBS UF 0,10% / IPI", "IBS MUN 0,00% / IS"],
+                vec!["ICMS / CBS 0,90", "IBS UF 0,10 / IPI", "IBS MUN 0,00 / IS"],
             ]
         );
         assert_eq!(
             celulas(&proc_regime_normal()),
             [
-                vec!["001 - Produto de teste", "Lote 42", "NCM 61091000 cClassTrib 000001"],
+                vec![
+                    "001 - Produto de teste",
+                    "Lote 42",
+                    "[NCM 61091000] [cClassTrib 000001]"
+                ],
                 vec!["CST 100", "CFOP 5102"],
-                vec!["2,0000", "UN"],
+                vec!["2,0000", "[UN]"],
                 vec!["50,00"],
                 vec!["100,00"],
                 vec!["ICMS 100,00", "IBS / CBS 100,00", "IS 100,00", "IPI 100,00"],
@@ -1329,10 +1614,26 @@ mod tests {
                 ],
             ]
         );
-        // Item sem nenhum tributo no XML: as colunas fiscais ficam vazias, sem "0,00" deduzido.
+        // Item sem nenhum tributo no XML: só os rótulos, sem "0,00" deduzido.
         let sem = celulas(&proc_com(1, 0));
-        assert!(sem[5..].iter().all(Vec::is_empty), "{sem:?}");
-        assert_eq!(sem[1], ["CFOP 5102"]);
+        assert_eq!(sem[1], ["CST", "CFOP 5102"]);
+        assert_eq!(sem[5], ["ICMS", "IBS / CBS", "IS", "IPI"]);
+        assert_eq!(sem[6], ["ICMS / CBS", "IBS UF / IPI", "IBS MUN / IS"]);
+        assert_eq!(sem[7], sem[6]);
+        // Como no modelo: quantidade e unidade centralizadas e os valores à direita.
+        let it = &ler(PROC).unwrap().itens[0];
+        let alinhamentos = |c: usize| -> Vec<Alinhamento> {
+            (COLUNAS[c].linhas)(it)
+                .iter()
+                .map(|l| match l {
+                    Linha::Texto(_, a) => *a,
+                    _ => panic!("{l:?}"),
+                })
+                .collect()
+        };
+        assert_eq!(alinhamentos(2), [Alinhamento::Centro, Alinhamento::Centro]);
+        assert_eq!(alinhamentos(3), [Alinhamento::Direita]);
+        assert_eq!(alinhamentos(4), [Alinhamento::Direita]);
     }
 
     /// Spec 0004, CA13: 1 item cabe numa folha só.
@@ -1349,29 +1650,29 @@ mod tests {
     /// aparece inteira.
     #[test]
     fn tres_folhas_em_ordem() {
-        let d = ler(&proc_com(50, 30)).unwrap();
+        let d = ler(&proc_com(36, 20)).unwrap();
         let linhas = linhas_dos_itens(&d.itens, &medir);
         let alturas: Vec<f32> = linhas.iter().map(|l| l.altura).collect();
         let folhas = so_itens(&alturas, &AREAS);
         assert_eq!(folhas.len(), 3, "{folhas:?}");
         assert_eq!(folhas[0].start, 0);
         assert!(folhas.windows(2).all(|f| f[0].end == f[1].start));
-        assert_eq!(folhas[2].end, 50);
+        assert_eq!(folhas[2].end, 36);
         assert!(folhas.iter().all(|f| !f.is_empty()));
         let codigos: Vec<String> = folhas
             .iter()
             .flat_map(|f| {
                 linhas[f.clone()]
                     .iter()
-                    .map(|l| codigo(&l.celulas[0][0]).unwrap().to_owned())
+                    .map(|l| codigo(&escrita(&l.celulas[0][0])).unwrap().to_owned())
             })
             .collect();
-        assert_eq!(codigos, (1..=50).map(|i| format!("C{i}")).collect::<Vec<_>>());
-        let longa = &linhas[29];
+        assert_eq!(codigos, (1..=36).map(|i| format!("C{i}")).collect::<Vec<_>>());
+        let longa = &linhas[19];
         assert!(longa.celulas[0].len() > 2);
         assert_eq!(
-            longa.celulas[0].join(" "),
-            format!("C30 - {} NCM 61091000", descricao_longa())
+            longa.celulas[0].iter().map(escrita).collect::<Vec<_>>().join(" "),
+            format!("C20 - {} [NCM 61091000]", descricao_longa())
         );
         assert!(longa.altura > linhas[0].altura);
     }
@@ -1512,7 +1813,8 @@ mod tests {
             "Rua de Teste, 100 – Centro",
             "Sao Paulo/SP – CEP 01001-000",
             "Fone: (11) 3000-0000",
-            "DOCUMENTO AUXILIAR DA",
+            "DANFE",
+            "DOCUMENTO AUXILIAR DA NOTA",
             "Nº 000.000.123",
             "SÉRIE 001",
             "FOLHA 1/1",
@@ -1874,11 +2176,12 @@ mod tests {
         let (rotulos, altura) = rotulos_das_colunas(&fontes);
         for (c, linhas) in COLUNAS.iter().zip(&rotulos) {
             for l in linhas {
-                let w = fontes.titulo.largura(l, TAMANHO_ROTULO) / CM;
+                let w = fontes.titulo_negrito.largura(l, TAMANHO_ROTULO) / CM;
                 assert!(w <= c.largura - 2.0 * MARGEM_CELULA, "{l}: {w} cm");
             }
         }
-        assert!(altura > ALTURA_ROTULOS, "a descrição quebra em 2 linhas");
+        let n = rotulos.iter().map(Vec::len).max().unwrap();
+        assert!((altura - ALTURA_ROTULOS - ROTULO_PASSO * (n - 1) as f32).abs() < 1e-4);
         let f = &folhas[0];
         assert!(f.tem("FOLHA 1/1"));
         for esperado in [
@@ -1887,6 +2190,7 @@ mod tests {
             "001 - Produto de teste",
             "CSOSN 0102",
             "CBS 0,90%",
+            "IBS / CBS 100,00",
         ] {
             assert!(f.tem(esperado), "falta {esperado}");
         }

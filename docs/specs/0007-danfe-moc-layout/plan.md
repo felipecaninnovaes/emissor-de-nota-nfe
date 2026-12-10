@@ -59,7 +59,8 @@ Fonte: NT 2026.010 v1.00 (outubro de 2026), item 4 e modelo de referência retra
 | VALOR DOS TRIBUTOS | "ICMS {vICMS} / CBS {vCBS}"; "IBS UF {vIBSUF} / IPI {vIPI}"; "IBS MUN {vIBSMun} / IS {vIS}" |
 
 - **Alíquota efetiva:** com `gIBSUF/gRed`, `gIBSMun/gRed` ou `gCBS/gRed`, imprime-se o `pAliqEfet` do grupo, e não o pIBSUF, o pIBSMun ou o pCBS. O IS usa sempre o pIS.
-- **Tributo sem tag no item** (ICMS, IPI ou IS na nota do Simples): a parte daquele tributo **não é impressa**, para não deduzir "0,00". Num par, fica só a outra metade; uma linha sem nenhuma parte some. Na nota do app, a célula de alíquotas tem "CBS 0,90%", "IBS UF 0,10%" e "IBS MUN 0,00%".
+- **Tributo sem tag no item** (ICMS, IPI ou IS na nota do Simples): o rótulo fica e o valor sai vazio, como no modelo, sem deduzir "0,00" (revisto depois do `/implement`; antes a parte não era impressa). Na nota do app, a célula de alíquotas tem "ICMS / CBS 0,90%", "IBS UF 0,10% / IPI" e "IBS MUN 0,00% / IS".
+- **Acabamento do modelo** (revisto depois do `/implement`, comparando com o modelo da NT e com o DANFE do portal do Sebrae-SP): cada quadro tem moldura e o título em negrito dentro; natureza e inscrições continuam a moldura do cabeçalho; as linhas de campos são esticadas para ocupar a largura toda; nos itens, rótulo e valor ligados por pontilhado (`Linha::Pontilhado`), o par que não cabe vira duas linhas, células em 6 pt como no modelo; os dados adicionais vêm logo abaixo dos itens na 1ª folha.
 - **Código do produto:** o modelo da NT não tem coluna de código, e o MOC exige o código. Ele vai no início da descrição.
 - **Formato das alíquotas:** as casas do XML, sem zeros à direita depois da 2ª casa ("0.1000" → "0,10%"; "17.1234" → "17,1234%").
 - **Folhas de continuação:** a NT não muda. Seguem o cabeçalho de hoje (emitente, DANFE, chave) e o corpo de continuação.
