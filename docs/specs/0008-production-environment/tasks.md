@@ -117,7 +117,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: a regra fica coberta pelos testes de serviço (filtro da lista na T5 e na T7, `Revisao.ambiente` na T7); CA14 e CA15 entram no roteiro manual.
   - Verificar: `just check` e abrir o app em homologação
 
-- [ ] **T11** — auditoria e log do fluxo completo
+- [x] **T11** — auditoria e log do fluxo completo
   - Requisitos: R12
   - Arquivos: `crates/app/tests/fluxo_producao.rs` (processo próprio)
   - Teste (CA16): ativação recusada, ativação, emissão, cancelamento e volta para homologação. Cada passo fica registrado com o ambiente, e nem a auditoria nem o log contêm `<`, a senha, os bytes do `.pfx` ou o CNPJ digitado.
