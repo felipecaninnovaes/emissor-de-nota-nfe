@@ -94,7 +94,7 @@ Os testes de serviço usam uma `Sefaz` falsa; nenhum teste automatizado fala com
 - [x] **URLs de Produção:** conferir na tabela de web services do Portal da NF-e os endereços de Produção da SEFAZ-SP de cada serviço (esperado `https://nfe.fazenda.sp.gov.br/ws/<serviço>4.asmx`) antes de codificar.
 - [x] **Esquema no banco:** a unicidade `UNIQUE (empresa_id, serie, numero)` da `nota` precisa do ambiente, e o `CHECK` de `empresa.ambiente` precisa aceitar `producao`. Os dois pedem recriar tabelas com chaves estrangeiras ligadas (o que a ADR 0010 evitou), ou uma alternativa. Decidir no `/plan`, com ADR.
 - [x] **Ambiente das notas antigas:** derivar do `tpAmb` do XML guardado ou gravar coluna própria na migração. Decidir no `/plan`.
-- [x] **CSRT em Produção na SP:** conferir se a SEFAZ-SP exige CSRT/`hashCSRT` em Produção (em homologação autorizou sem). Nenhuma fonte pública consultada em 10/12/2026 diz que SP exige. O app já envia o `hashCSRT` quando há CSRT cadastrado, e o roteiro de Produção pede a conferência no portal e explica a rejeição 975.
+- [x] **CSRT em Produção na SP:** conferir se a SEFAZ-SP exige CSRT/`hashCSRT` em Produção (em homologação autorizou sem). Em 10/12/2026: a NT 2018.005 v1.52 (julho de 2025, a vigente) deixa a regra ZD07-10 (rejeição 975) a critério da UF e só dá data para o Paraná; SP não é citado, e o portal da NF-e da SEFAZ-SP não fala em CSRT. Logo, SP não exige hoje. O app já envia o `hashCSRT` quando há CSRT cadastrado, e o roteiro de Produção pede a conferência no portal e explica a rejeição 975.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
