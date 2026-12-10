@@ -36,7 +36,15 @@ async fn proximo(c: &Cenario) -> u32 {
 
 async fn emitir(c: &Cenario, sefaz: &SefazSimulada) -> Result<nfe_db::notas::Nota, String> {
     let n = proximo(c).await;
-    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(sefaz)).await
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(sefaz),
+    )
+    .await
 }
 
 /// CA1: sem responsável técnico a emissão fica indisponível; configurado, fica disponível.
@@ -174,7 +182,10 @@ async fn linhas_invalidas_recusadas_sem_reservar() {
         let erro = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap_err();
         assert!(erro.contains(esperado), "{esperado}: {erro}");
         let sefaz = SefazSimulada::default();
-        let erro = notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz)).await;
+        let erro = notas::confirmar(&c.estado, c.empresa, f, comum::esperado(1), &ValidadorAceita, |_, _| {
+            Ok(&sefaz)
+        })
+        .await;
         assert!(erro.is_err());
         assert!(sefaz.pedidos.borrow().is_empty());
     }
@@ -219,9 +230,9 @@ async fn revisao_com_tres_linhas() {
         &c.estado,
         c.empresa,
         tres_linhas(&c, &extras),
-        1,
+        comum::esperado(1),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap();
@@ -241,9 +252,14 @@ async fn revisao_com_tres_linhas() {
 async fn xsd_recusado_nao_reserva() {
     let c = cenario("emissao-ca11").await;
     let sefaz = SefazSimulada::default();
-    let erro = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &ValidadorRecusa, |_| {
-        Ok(&sefaz)
-    })
+    let erro = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        &ValidadorRecusa,
+        |_, _| Ok(&sefaz),
+    )
     .await
     .unwrap_err();
     assert!(erro.contains("nada foi gravado"), "{erro}");
@@ -267,9 +283,14 @@ async fn numeracao_mudou_desde_a_revisao() {
     .await
     .unwrap();
     let sefaz = SefazSimulada::default();
-    let erro = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &ValidadorAceita, |_| {
-        Ok(&sefaz)
-    })
+    let erro = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
     .await
     .unwrap_err();
     assert!(erro.contains("numeração mudou"), "{erro}");
@@ -280,12 +301,16 @@ async fn numeracao_mudou_desde_a_revisao() {
 #[tokio::test]
 async fn cliente_recusado_nao_reserva() {
     let c = cenario("emissao-cliente").await;
-    let erro =
-        notas::confirmar::<&SefazSimulada, _, _>(&c.estado, c.empresa, formulario(&c), 1, &ValidadorAceita, |_| {
-            Err("certificado não aceito para mTLS".into())
-        })
-        .await
-        .unwrap_err();
+    let erro = notas::confirmar::<&SefazSimulada, _, _>(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        &ValidadorAceita,
+        |_, _| Err("certificado não aceito para mTLS".into()),
+    )
+    .await
+    .unwrap_err();
     assert!(erro.contains("mTLS"), "{erro}");
     assert_eq!(proximo(&c).await, 1);
 }
@@ -455,11 +480,16 @@ async fn emissao_concorrente_recusada() {
             tokio::task::yield_now().await;
         }
         let outra = SefazSimulada::default();
-        let segunda = notas::confirmar(&c.estado, c.empresa, formulario(&c), 2, &ValidadorAceita, |_| {
-            Ok(&outra)
-        })
+        let segunda = notas::confirmar(
+            &c.estado,
+            c.empresa,
+            formulario(&c),
+            comum::esperado(2),
+            &ValidadorAceita,
+            |_, _| Ok(&outra),
+        )
         .await;
-        let status = status::consultar(&c.estado, c.empresa, |_| Ok(&outra)).await;
+        let status = status::consultar(&c.estado, c.empresa, |_, _| Ok(&outra)).await;
         let bloqueio = cofre::bloquear(&c.estado).await;
         let _ = liberar.send(());
         assert!(outra.pedidos.borrow().is_empty());
@@ -487,7 +517,14 @@ async fn gravada_antes_do_envio_e_valida_no_xsd() {
     let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
     *sefaz.portao.borrow_mut() = Some(portao);
 
-    let emissao = notas::confirmar(&c.estado, c.empresa, formulario(&c), 1, &validador, |_| Ok(&sefaz));
+    let emissao = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        &validador,
+        |_, _| Ok(&sefaz),
+    );
     let conferir = async {
         while sefaz.pedidos.borrow().is_empty() {
             tokio::task::yield_now().await;
@@ -546,9 +583,9 @@ async fn autorizada_com_tres_itens() {
         &c.estado,
         c.empresa,
         tres_linhas(&c, &extras),
-        1,
+        comum::esperado(1),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap();
@@ -593,9 +630,11 @@ async fn emite_com_990_linhas() {
     assert_eq!(r.itens.len(), 990);
     assert_eq!(r.valor_total_centavos, 99_000);
     let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
-    let nota = notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap();
+    let nota = notas::confirmar(&c.estado, c.empresa, f, comum::esperado(1), &ValidadorAceita, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap();
     assert_eq!(nota.situacao, Situacao::Autorizada);
     assert_eq!(sefaz.pedidos.borrow()[0].1.matches("<det nItem=").count(), 990);
     assert!(

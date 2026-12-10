@@ -5,7 +5,7 @@
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 
-use nfe_core::{CodigoNumerico, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
+use nfe_core::{Ambiente, CodigoNumerico, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
 use nfe_db::produtos::Produto;
@@ -70,6 +70,8 @@ pub struct ItemRevisao {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Revisao {
+    /// Ambiente para onde a nota vai (spec 0008, R10).
+    pub ambiente: Ambiente,
     pub emitente: String,
     pub emitente_cnpj: String,
     pub destinatario: String,
@@ -87,6 +89,15 @@ pub struct Revisao {
     pub consumidor_final: bool,
     /// Tributos fixos desta fatia, já em texto.
     pub tributos: Vec<String>,
+}
+
+/// O que a revisão mostrou e a confirmação confere: revisada num ambiente, numa série ou com um
+/// número e confirmada com outro, a emissão é recusada (spec 0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Esperado {
+    pub ambiente: Ambiente,
+    pub serie: u16,
+    pub numero: u32,
 }
 
 /// A nota montada: os dados do gerador e a revisão.
@@ -181,7 +192,7 @@ fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Re
     Ok(itens)
 }
 
-/// Monta a NF-e com `serie`, `numero` e `cnf`. `produtos` vem na ordem das linhas do formulário.
+/// Monta a NF-e de `ambiente` com `serie`, `numero` e `cnf`. `produtos` vem na ordem das linhas do formulário.
 /// Erro é o texto para o usuário, com o campo e, nos itens, a linha.
 #[allow(clippy::too_many_arguments)]
 pub fn montar(
@@ -190,6 +201,7 @@ pub fn montar(
     produtos: &[Produto],
     responsavel: &ResponsavelDb,
     formulario: &FormularioEmissao,
+    ambiente: Ambiente,
     serie: u16,
     numero: u32,
     cnf: CodigoNumerico,
@@ -214,7 +226,7 @@ pub fn montar(
     };
     let ibs_cbs = IbsCbs::ano_teste_2026();
     let dados = DadosNfe {
-        ambiente: nfe_core::Ambiente::Homologacao,
+        ambiente,
         emitente: Emitente {
             cnpj: empresa.cnpj.clone(),
             razao_social: empresa.razao_social.clone(),
@@ -287,6 +299,7 @@ pub fn montar(
         .collect();
     Ok(Montada {
         revisao: Revisao {
+            ambiente,
             emitente: empresa.razao_social.clone(),
             emitente_cnpj: empresa.cnpj.to_string(),
             destinatario: destinatario.nome.clone(),

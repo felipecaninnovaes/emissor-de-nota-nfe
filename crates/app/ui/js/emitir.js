@@ -294,7 +294,7 @@ form.addEventListener("submit", async (ev) => {
   const formulario = lerFormulario();
   try {
     const r = await chamar("preparar_emissao", { empresaId: emitenteAtual(), formulario });
-    revisada = { empresaId: emitenteAtual(), formulario, numero: r.numero, reenvio };
+    revisada = { empresaId: emitenteAtual(), formulario, ambiente: r.ambiente, serie: r.serie, numero: r.numero, reenvio };
     mostrarRevisao(r);
   } catch (e) {
     mostrarErro(erro, e);
@@ -369,6 +369,8 @@ $("#form-revisao").addEventListener("submit", async (ev) => {
       : await chamar("confirmar_emissao", {
           empresaId: revisada.empresaId,
           formulario: revisada.formulario,
+          ambienteEsperado: revisada.ambiente,
+          serieEsperada: revisada.serie,
           numeroEsperado: revisada.numero,
         });
     revisada = null;

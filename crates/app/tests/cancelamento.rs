@@ -37,9 +37,16 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
         .await
         .unwrap()
         .proximo_numero;
-    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
 }
 
 async fn autorizada(c: &Cenario) -> Nota {
@@ -59,9 +66,14 @@ async fn cancelar_com(
     justificativa: &str,
     sefaz: &SefazSimulada,
 ) -> Result<Cancelamento, String> {
-    cancelamento::cancelar(&c.estado, c.empresa, nota.id, justificativa, &ValidadorAceita, |_| {
-        Ok(sefaz)
-    })
+    cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        justificativa,
+        &ValidadorAceita,
+        |_, _| Ok(sefaz),
+    )
     .await
 }
 
@@ -165,22 +177,27 @@ async fn ca5_recusa_antes_de_gravar() {
         JUSTIFICATIVA,
         vence + Duration::days(1),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap_err();
     assert!(erro.contains("vencido"), "{erro}");
 
-    let erro = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &ValidadorRecusa, |_| {
-        Ok(&sefaz)
-    })
+    let erro = cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        JUSTIFICATIVA,
+        &ValidadorRecusa,
+        |_, _| Ok(&sefaz),
+    )
     .await
     .unwrap_err();
     assert!(erro.contains("nada foi gravado"), "{erro}");
 
     let pasta = emissor_nfe::xsd::extrair(&c.estado.dados.join("xsd")).unwrap();
     let sem_xmllint = Xmllint::new(c.estado.dados.join("xmllint-que-nao-existe"), pasta);
-    let erro = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &sem_xmllint, |_| {
+    let erro = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &sem_xmllint, |_, _| {
         Ok(&sefaz)
     })
     .await
@@ -388,14 +405,19 @@ async fn ca14_concorrencia_recusada() {
             tokio::task::yield_now().await;
         }
         let outra = SefazSimulada::default();
-        let emissao = notas::confirmar(&c.estado, c.empresa, formulario(&c), 3, &ValidadorAceita, |_| {
-            Ok(&outra)
-        })
+        let emissao = notas::confirmar(
+            &c.estado,
+            c.empresa,
+            formulario(&c),
+            comum::esperado(3),
+            &ValidadorAceita,
+            |_, _| Ok(&outra),
+        )
         .await;
-        let consulta = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(&outra)).await;
+        let consulta = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&outra)).await;
         let segundo = cancelar_com(&c, &outra_nota, JUSTIFICATIVA, &outra).await;
         let mesmo = cancelar_com(&c, &nota, JUSTIFICATIVA, &outra).await;
-        let st = status::consultar(&c.estado, c.empresa, |_| Ok(&outra)).await;
+        let st = status::consultar(&c.estado, c.empresa, |_, _| Ok(&outra)).await;
         let bloqueio = cofre::bloquear(&c.estado).await;
         let _ = liberar.send(());
         assert!(outra.pedidos.borrow().is_empty());
@@ -427,7 +449,7 @@ async fn ca14_concorrencia_recusada() {
 
 /// Consulta do cancelamento incerto, com a resposta dada.
 async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<Cancelamento, String> {
-    cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(sefaz)).await
+    cancelamento::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz)).await
 }
 
 /// `retConsSitNFe` 101 com o `procEventoNFe` do cancelamento da chave (como a SEFAZ devolve).
@@ -560,9 +582,11 @@ async fn cancelar_com_xmllint(nome: &str) -> (Cenario, String, String) {
     let nota = autorizada(&c).await;
     let validador = emissor_nfe::xsd::validador(&c.estado.dados).unwrap();
     let sefaz = SefazSimulada::com(vec![ret_cancelamento("135", "Evento registrado e vinculado a NF-e")]);
-    let r = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &validador, |_| Ok(&sefaz))
-        .await
-        .unwrap();
+    let r = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &validador, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap();
     assert_eq!(r.situacao, SituacaoCancelamento::Registrado);
     let lote = sefaz.pedidos.borrow()[0].1.clone();
     let proc = c

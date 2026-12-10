@@ -28,9 +28,11 @@ async fn emitir(estado: &Estado, empresa: i64, f: FormularioEmissao) -> Nota {
     let n = cadastros::numeracao(estado, empresa).await.unwrap().proximo_numero;
     let prot = prot_nfe("{CHAVE}", "100", "Autorizado o uso da NF-e", Some("135260000000001"));
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&prot))]);
-    notas::confirmar(estado, empresa, f, n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(estado, empresa, f, comum::esperado(n), &ValidadorAceita, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap()
 }
 
 async fn cancelar(
@@ -46,7 +48,7 @@ async fn cancelar(
         nota.id,
         &format!("Cancelamento de teste & <{MARCA}>"),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap()
@@ -106,7 +108,7 @@ async fn cancelamento_sem_justificativa_xml_nem_segredo_em_auditoria_ou_log() {
         r#"<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><evento versao="1.00"/>{ret}</procEventoNFe>"#
     );
     let sefaz = SefazSimulada::com(vec![Ok(ret_cons_sit_com_evento(&nota.chave, "101", &proc))]);
-    let c = cancelamento::consultar(&estado, empresa, nota.id, &ValidadorAceita, |_| Ok(&sefaz))
+    let c = cancelamento::consultar(&estado, empresa, nota.id, &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap();
     assert_eq!(c.situacao, SituacaoCancelamento::Registrado);

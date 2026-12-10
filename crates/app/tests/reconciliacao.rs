@@ -41,14 +41,21 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
         .numeracao
         .proximo_numero;
     let sefaz = SefazSimulada::com(vec![resposta]);
-    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
 }
 
 async fn consultar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (Nota, SefazSimulada) {
     let sefaz = SefazSimulada::com(vec![resposta]);
-    let nota = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(&sefaz))
+    let nota = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap();
     (nota, sefaz)
@@ -61,7 +68,7 @@ async fn reenviar(
     resposta: Result<String, ErroSefaz>,
 ) -> Result<Nota, String> {
     let sefaz = SefazSimulada::com(vec![resposta]);
-    notas::reenviar(&c.estado, c.empresa, nota.id, f, &ValidadorAceita, |_| Ok(&sefaz)).await
+    notas::reenviar(&c.estado, c.empresa, nota.id, f, &ValidadorAceita, |_, _| Ok(&sefaz)).await
 }
 
 /// CA15: a rejeitada corrigida e reenviada usa a mesma série e o mesmo número com outra chave, e o
@@ -122,7 +129,7 @@ async fn reenvio_recusado_fora_da_rejeitada() {
         autorizada.id,
         formulario(&c),
         &ValidadorAceita,
-        |_| Ok(&vazia),
+        |_, _| Ok(&vazia),
     )
     .await
     .unwrap_err();
@@ -283,7 +290,7 @@ async fn consulta_so_da_incerta() {
     let c = cenario("reconc-consulta-recusada").await;
     let autorizada = emitir(&c, Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))).await;
     let sefaz = SefazSimulada::default();
-    let erro = notas::consultar(&c.estado, c.empresa, autorizada.id, &ValidadorAceita, |_| Ok(&sefaz))
+    let erro = notas::consultar(&c.estado, c.empresa, autorizada.id, &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap_err();
     assert!(erro.contains("situação incerta"), "{erro}");
@@ -353,9 +360,16 @@ async fn emitir_com(c: &Cenario, respostas: Vec<Result<String, ErroSefaz>>) -> N
         .numeracao
         .proximo_numero;
     let sefaz = SefazSimulada::com(respostas);
-    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
 }
 
 /// R10 em todos os formatos da 539: a chave do `xMotivo` é de uma tentativa anterior; a consulta vai
@@ -377,7 +391,7 @@ async fn duplicidade_539_propria_em_todos_os_formatos() {
             primeira.id,
             formulario(&c),
             &ValidadorAceita,
-            |_| Ok(&sefaz),
+            |_, _| Ok(&sefaz),
         )
         .await
         .unwrap();
@@ -436,9 +450,16 @@ async fn reenvio_troca_itens() {
         ..formulario(&c)
     };
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
-    let rejeitada = notas::confirmar(&c.estado, c.empresa, dois, 1, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap();
+    let rejeitada = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        dois,
+        comum::esperado(1),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
     assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
 
     let corrigido = FormularioEmissao {
@@ -452,7 +473,7 @@ async fn reenvio_troca_itens() {
         rejeitada.id,
         corrigido.clone(),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap();
@@ -480,13 +501,20 @@ async fn reenvio_com_produto_desativado() {
         ..formulario(&c)
     };
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
-    let rejeitada = notas::confirmar(&c.estado, c.empresa, dois.clone(), 1, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap();
+    let rejeitada = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        dois.clone(),
+        comum::esperado(1),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
     cadastros::desativar_produto(&c.estado, extras[0]).await.unwrap();
 
     let sefaz = SefazSimulada::default();
-    let erro = notas::reenviar(&c.estado, c.empresa, rejeitada.id, dois, &ValidadorAceita, |_| {
+    let erro = notas::reenviar(&c.estado, c.empresa, rejeitada.id, dois, &ValidadorAceita, |_, _| {
         Ok(&sefaz)
     })
     .await

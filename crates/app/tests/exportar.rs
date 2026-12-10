@@ -26,9 +26,11 @@ async fn emitir(c: &Cenario, c_stat: &str, x_motivo: &str) -> Nota {
     };
     let prot = prot_nfe("{CHAVE}", c_stat, x_motivo, Some("135260000000001"));
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&prot))]);
-    notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(&c.estado, c.empresa, f, comum::esperado(1), &ValidadorAceita, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap()
 }
 
 fn pasta(nome: &str) -> PathBuf {
@@ -141,9 +143,11 @@ async fn so_autorizada_ou_denegada_do_emitente() {
         forma_pagamento: "17".into(),
         consumidor_final: true,
     };
-    let rejeitada = notas::confirmar(&c.estado, c.empresa, f, 1, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap();
+    let rejeitada = notas::confirmar(&c.estado, c.empresa, f, comum::esperado(1), &ValidadorAceita, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap();
     let erro = exportar::exportar_com(&c.estado, c.empresa, rejeitada.id, &destino, sem_fontes)
         .await
         .unwrap_err();
@@ -180,7 +184,7 @@ async fn cancelar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>)
         nota.id,
         "Nota emitida com o destinatario errado",
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap();
@@ -296,7 +300,7 @@ async fn corrigir(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>)
         nota.id,
         "Endereco de entrega: Rua Segredo, 10",
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap()

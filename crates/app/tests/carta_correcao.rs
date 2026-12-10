@@ -37,9 +37,16 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
         .await
         .unwrap()
         .proximo_numero;
-    notas::confirmar(&c.estado, c.empresa, formulario(c), n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
 }
 
 async fn autorizada(c: &Cenario) -> Nota {
@@ -55,7 +62,10 @@ fn ret_carta(seq: u8, c_stat: &str, x_motivo: &str) -> Result<String, ErroSefaz>
 }
 
 async fn enviar_com(c: &Cenario, nota: &Nota, correcao: &str, sefaz: &SefazSimulada) -> Result<CartaCorrecao, String> {
-    carta_correcao::enviar(&c.estado, c.empresa, nota.id, correcao, &ValidadorAceita, |_| Ok(sefaz)).await
+    carta_correcao::enviar(&c.estado, c.empresa, nota.id, correcao, &ValidadorAceita, |_, _| {
+        Ok(sefaz)
+    })
+    .await
 }
 
 async fn enviar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (CartaCorrecao, SefazSimulada) {
@@ -65,7 +75,7 @@ async fn enviar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -
 }
 
 async fn consultar(c: &Cenario, nota: &Nota, sefaz: &SefazSimulada) -> Result<CartaCorrecao, String> {
-    carta_correcao::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(sefaz)).await
+    carta_correcao::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(sefaz)).await
 }
 
 /// O evento enviado no primeiro pedido da SEFAZ simulada.
@@ -97,7 +107,7 @@ async fn ca1_so_a_autorizada_sem_pendencia_e_abaixo_de_20() {
         cancelada.id,
         JUSTIFICATIVA,
         &ValidadorAceita,
-        |_| Ok(&s),
+        |_, _| Ok(&s),
     )
     .await
     .unwrap();
@@ -109,7 +119,7 @@ async fn ca1_so_a_autorizada_sem_pendencia_e_abaixo_de_20() {
         com_cancelamento_incerto.id,
         JUSTIFICATIVA,
         &ValidadorAceita,
-        |_| Ok(&s),
+        |_, _| Ok(&s),
     )
     .await
     .unwrap();
@@ -244,13 +254,13 @@ async fn ca5_recusa_antes_de_gravar() {
         CORRECAO,
         vence + Duration::days(1),
         &ValidadorAceita,
-        |_| Ok(&sefaz),
+        |_, _| Ok(&sefaz),
     )
     .await
     .unwrap_err();
     assert!(erro.contains("vencido"), "{erro}");
 
-    let erro = carta_correcao::enviar(&c.estado, c.empresa, nota.id, CORRECAO, &ValidadorRecusa, |_| {
+    let erro = carta_correcao::enviar(&c.estado, c.empresa, nota.id, CORRECAO, &ValidadorRecusa, |_, _| {
         Ok(&sefaz)
     })
     .await
@@ -259,7 +269,7 @@ async fn ca5_recusa_antes_de_gravar() {
 
     let pasta = emissor_nfe::xsd::extrair(&c.estado.dados.join("xsd")).unwrap();
     let sem_xmllint = Xmllint::new(c.estado.dados.join("xmllint-que-nao-existe"), pasta);
-    let erro = carta_correcao::enviar(&c.estado, c.empresa, nota.id, CORRECAO, &sem_xmllint, |_| Ok(&sefaz))
+    let erro = carta_correcao::enviar(&c.estado, c.empresa, nota.id, CORRECAO, &sem_xmllint, |_, _| Ok(&sefaz))
         .await
         .unwrap_err();
     assert!(erro.contains("xmllint"), "{erro}");
@@ -409,9 +419,14 @@ async fn ca12_um_evento_pendente_por_nota() {
     let d = notas::detalhe(&c.estado, nota.id).await.unwrap();
     assert!(!d.pode_cancelar && !d.pode_corrigir);
     let sefaz = SefazSimulada::default();
-    let erro = cancelamento::cancelar(&c.estado, c.empresa, nota.id, JUSTIFICATIVA, &ValidadorAceita, |_| {
-        Ok(&sefaz)
-    })
+    let erro = cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        JUSTIFICATIVA,
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
     .await
     .unwrap_err();
     assert!(erro.contains("carta de correção sem resposta"), "{erro}");
@@ -421,9 +436,14 @@ async fn ca12_um_evento_pendente_por_nota() {
 
     let outra = autorizada(&c).await;
     let s = SefazSimulada::com(vec![Err(ErroSefaz::Incerto("tempo esgotado".into()))]);
-    cancelamento::cancelar(&c.estado, c.empresa, outra.id, JUSTIFICATIVA, &ValidadorAceita, |_| {
-        Ok(&s)
-    })
+    cancelamento::cancelar(
+        &c.estado,
+        c.empresa,
+        outra.id,
+        JUSTIFICATIVA,
+        &ValidadorAceita,
+        |_, _| Ok(&s),
+    )
     .await
     .unwrap();
     let sefaz = SefazSimulada::default();
@@ -450,24 +470,29 @@ async fn ca15_concorrencia_recusada() {
             tokio::task::yield_now().await;
         }
         let outra = SefazSimulada::default();
-        let emissao = notas::confirmar(&c.estado, c.empresa, formulario(&c), 3, &ValidadorAceita, |_| {
-            Ok(&outra)
-        })
+        let emissao = notas::confirmar(
+            &c.estado,
+            c.empresa,
+            formulario(&c),
+            comum::esperado(3),
+            &ValidadorAceita,
+            |_, _| Ok(&outra),
+        )
         .await;
-        let consulta = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_| Ok(&outra)).await;
+        let consulta = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&outra)).await;
         let cancelar = cancelamento::cancelar(
             &c.estado,
             c.empresa,
             outra_nota.id,
             JUSTIFICATIVA,
             &ValidadorAceita,
-            |_| Ok(&outra),
+            |_, _| Ok(&outra),
         )
         .await
         .map(|_| ());
         let segunda = enviar_com(&c, &outra_nota, CORRECAO, &outra).await.map(|_| ());
         let mesma = enviar_com(&c, &nota, CORRECAO, &outra).await.map(|_| ());
-        let st = status::consultar(&c.estado, c.empresa, |_| Ok(&outra))
+        let st = status::consultar(&c.estado, c.empresa, |_, _| Ok(&outra))
             .await
             .map(|_| ());
         let bloqueio = cofre::bloquear(&c.estado).await;
@@ -648,7 +673,7 @@ async fn corrigir_com_xmllint(nome: &str) -> (Cenario, Vec<String>, Vec<String>)
         (2, "Correção com acentuação: endereço, nº 10 & <bloco B>"),
     ] {
         let sefaz = SefazSimulada::com(vec![ret_carta(seq, "135", "Evento registrado e vinculado a NF-e")]);
-        let r = carta_correcao::enviar(&c.estado, c.empresa, nota.id, texto, &validador, |_| Ok(&sefaz))
+        let r = carta_correcao::enviar(&c.estado, c.empresa, nota.id, texto, &validador, |_, _| Ok(&sefaz))
             .await
             .unwrap();
         assert_eq!(r.situacao, SituacaoCartaCorrecao::Registrado);

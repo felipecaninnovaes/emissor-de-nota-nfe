@@ -19,7 +19,7 @@ use nfe_sefaz::{Sefaz, Servico};
 use nfe_xml::{Esquema, ValidadorXsd};
 
 use crate::emissao::desfecho::{self, AposEnvio};
-use crate::emissao::montagem::{self, FormularioEmissao, Montada, Revisao};
+use crate::emissao::montagem::{self, Esperado, FormularioEmissao, Montada, Revisao};
 use crate::estado::EmAndamento;
 use crate::{Estado, R, Sessao, texto};
 
@@ -79,10 +79,12 @@ pub async fn disponibilidade_em(estado: &Estado, empresa_id: i64, agora: DateTim
 }
 
 /// Monta a nota com o que está no banco agora, sem gravar nada.
+#[allow(clippy::too_many_arguments)]
 async fn montar(
     banco: &Banco,
     empresa_id: i64,
     formulario: &FormularioEmissao,
+    ambiente: Ambiente,
     serie: u16,
     numero: u32,
     cnf: nfe_core::CodigoNumerico,
@@ -116,6 +118,7 @@ async fn montar(
         &produtos,
         &responsavel,
         formulario,
+        ambiente,
         serie,
         numero,
         cnf,
@@ -145,6 +148,7 @@ pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEm
         banco,
         empresa_id,
         &formulario,
+        ambiente,
         n.serie,
         n.proximo_numero,
         cnf,
@@ -205,7 +209,7 @@ async fn enviar_e_registrar<S: Sefaz>(
     let desfecho = match desfecho::apos_envio(chave, &assinada.nfe, &retorno) {
         AposEnvio::Desfecho(d) => d,
         AposEnvio::ConsultarRecibo(recibo) => {
-            let pedido = nfe_xml::pedido_consulta_recibo(nfe_core::Ambiente::Homologacao, &recibo)
+            let pedido = nfe_xml::pedido_consulta_recibo(assinada.montada.dados.ambiente, &recibo)
                 .map_err(texto)
                 .and_then(|p| validador.validar(&p, Esquema::ConsReciNFe).map(|()| p).map_err(texto));
             match pedido {
@@ -233,6 +237,7 @@ async fn enviar_e_registrar<S: Sefaz>(
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         situacao = nota.situacao.texto(),
         c_stat = nota.c_stat,
         "NF-e enviada"
@@ -251,32 +256,23 @@ fn dados_tentativa<'a>(assinada: &'a Assinada, formulario: &'a str, emitida_em: 
     }
 }
 
-/// Confirma a emissão revisada (R7, R8). `numero_esperado` é o da revisão: se a numeração mudou
-/// desde então, nada é gravado. `cliente` monta o acesso à SEFAZ (nos testes, uma simulada) e
+/// Confirma a emissão revisada (R7, R8). `esperado` é o que a revisão mostrou: se o ambiente do
+/// emitente, a série ou o número mudaram desde então, nada é gravado (spec 0008). `cliente` monta o acesso à SEFAZ (nos testes, uma simulada) e
 /// `validador` confere o XSD.
 pub async fn confirmar<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     formulario: FormularioEmissao,
-    numero_esperado: u32,
+    esperado: Esperado,
     validador: &V,
     cliente: F,
 ) -> R<Nota>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
-    confirmar_em(
-        estado,
-        empresa_id,
-        formulario,
-        numero_esperado,
-        Utc::now(),
-        validador,
-        cliente,
-    )
-    .await
+    confirmar_em(estado, empresa_id, formulario, esperado, Utc::now(), validador, cliente).await
 }
 
 /// Como [`confirmar`], com a data que decide se o certificado está vencido.
@@ -284,14 +280,14 @@ pub async fn confirmar_em<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     formulario: FormularioEmissao,
-    numero_esperado: u32,
+    esperado: Esperado,
     agora: DateTime<Utc>,
     validador: &V,
     cliente: F,
 ) -> R<Nota>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -303,11 +299,17 @@ where
         return Err(motivos.join("; "));
     }
     let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
-    let n = banco.numeracao(empresa_id, ambiente).await.map_err(texto)?;
-    if n.proximo_numero != numero_esperado {
+    if ambiente != esperado.ambiente {
         return Err(format!(
-            "a numeração mudou desde a revisão (agora o próximo número é {}); revise a nota de novo",
-            n.proximo_numero
+            "o emitente agora está em {}; revise a nota de novo",
+            ambiente.nome()
+        ));
+    }
+    let n = banco.numeracao(empresa_id, ambiente).await.map_err(texto)?;
+    if n.serie != esperado.serie || n.proximo_numero != esperado.numero {
+        return Err(format!(
+            "a numeração mudou desde a revisão (agora a série é {} e o próximo número é {}); revise a nota de novo",
+            n.serie, n.proximo_numero
         ));
     }
     let numero = NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?;
@@ -316,6 +318,7 @@ where
         banco,
         empresa_id,
         &formulario,
+        ambiente,
         n.serie,
         n.proximo_numero,
         gerar_cnf(numero),
@@ -325,7 +328,7 @@ where
     let certificado = certificado(&sessao, empresa_id).await?;
     let assinada = assinar(montada, &certificado, validador)?;
     // O cliente antes da reserva: certificado recusado no mTLS não consome número.
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, ambiente)?;
     let json = serde_json::to_string(&formulario).map_err(texto)?;
     let emitida_em = emissao.to_rfc3339();
     let (nota_id, tentativa_id) = banco
@@ -351,7 +354,8 @@ async fn nota_do_emitente(banco: &Banco, empresa_id: i64, nota_id: i64) -> R<Not
 }
 
 /// Reenvia a nota rejeitada (R9) com o formulário corrigido: mesma série e mesmo número, chave
-/// nova (outro cNF e, se mudou, outro conteúdo). Só a rejeitada reenviável.
+/// nova (outro cNF e, se mudou, outro conteúdo), no ambiente da nota, onde o número está reservado
+/// (spec 0008). Só a rejeitada reenviável.
 pub async fn reenviar<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
@@ -362,7 +366,7 @@ pub async fn reenviar<S, F, V>(
 ) -> R<Nota>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -392,6 +396,7 @@ where
             banco,
             empresa_id,
             &formulario,
+            nota.ambiente,
             nota.serie,
             nota.numero,
             gerar_cnf(numero),
@@ -403,7 +408,7 @@ where
             break assinada;
         }
     };
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let json = serde_json::to_string(&formulario).map_err(texto)?;
     let emitida_em = emissao.to_rfc3339();
     let tentativa_id = banco
@@ -418,7 +423,7 @@ where
 pub async fn consultar<S, F, V>(estado: &Estado, empresa_id: i64, nota_id: i64, validador: &V, cliente: F) -> R<Nota>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -454,12 +459,13 @@ where
     // O resultado vai para a tentativa consultada, se é desta nota: o histórico mostra o 100 na
     // tentativa autorizada, e a 539 fica na que voltou duplicada.
     let consultada = registradas.iter().find(|t| t.chave == alvo.as_str()).unwrap_or(ultima);
-    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &alvo);
+    // No ambiente da nota, mesmo que o emitente tenha trocado depois (spec 0008, R6).
+    let pedido = nfe_xml::pedido_consulta_protocolo(nota.ambiente, &alvo);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
         .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;
     let certificado = certificado(&sessao, empresa_id).await?;
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let retorno = sefaz.enviar(Servico::ConsultaProtocolo, &pedido).await;
     let desfecho = desfecho::apos_consulta(alvo.as_str(), &tentativas, origem_539, &retorno);
     let retornos: Vec<(TipoXml, &str)> = match &retorno {
@@ -472,6 +478,7 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         situacao = nota.situacao.texto(),
         c_stat = nota.c_stat,
         "NF-e consultada"

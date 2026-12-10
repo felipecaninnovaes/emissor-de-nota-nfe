@@ -92,7 +92,7 @@ async fn ultima_auditoria(estado: &Estado) -> (String, Option<String>) {
 async fn ca11_status_107() {
     let (estado, id) = estado_com_empresa("status-107", true).await;
     let sefaz = SefazSimulada::com(vec![Ok(ret_status("107", "Servico em Operacao"))]);
-    let r = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap();
+    let r = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.unwrap();
     assert_eq!(r.c_stat, 107);
     assert_eq!(r.x_motivo, "Servico em Operacao");
     assert_eq!(r.t_med.as_deref(), Some("1"));
@@ -104,7 +104,7 @@ async fn ca11_status_107() {
     let (acao, detalhe) = ultima_auditoria(&estado).await;
     assert_eq!(acao, "status_consultado");
     let detalhe = detalhe.unwrap();
-    assert_eq!(detalhe, "cStat 107; tMed 1");
+    assert_eq!(detalhe, "ambiente homologacao; cStat 107; tMed 1");
     assert!(!detalhe.contains('<'));
     cofre::bloquear(&estado).await.unwrap();
 }
@@ -113,7 +113,7 @@ async fn ca11_status_107() {
 async fn consumo_indevido_656_traz_a_orientacao() {
     let (estado, id) = estado_com_empresa("status-656", true).await;
     let sefaz = SefazSimulada::com(vec![Ok(ret_status("656", "Rejeicao: Consumo Indevido"))]);
-    let r = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap();
+    let r = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.unwrap();
     assert_eq!(r.c_stat, 656);
     assert!(r.orientacao.unwrap().contains("1 hora"));
     cofre::bloquear(&estado).await.unwrap();
@@ -125,11 +125,11 @@ async fn falha_de_conexao_tem_mensagem_e_so_a_auditoria_grava() {
     let sefaz = SefazSimulada::com(vec![Err(ErroSefaz::SoapFault(
         "<soap:Fault>detalhe</soap:Fault>".into(),
     ))]);
-    let erro = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap_err();
+    let erro = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.unwrap_err();
     assert!(erro.contains("SOAP Fault"), "{erro}");
     let (acao, detalhe) = ultima_auditoria(&estado).await;
     assert_eq!(acao, "status_consultado");
-    assert_eq!(detalhe.as_deref(), Some("falha: SOAP Fault"));
+    assert_eq!(detalhe.as_deref(), Some("ambiente homologacao; falha: SOAP Fault"));
     cofre::bloquear(&estado).await.unwrap();
 }
 
@@ -137,7 +137,7 @@ async fn falha_de_conexao_tem_mensagem_e_so_a_auditoria_grava() {
 async fn sem_certificado_ativo_diz_por_que() {
     let (estado, id) = estado_com_empresa("status-sem-cert", false).await;
     let sefaz = SefazSimulada::default();
-    let erro = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap_err();
+    let erro = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.unwrap_err();
     assert!(erro.contains("sem certificado ativo"), "{erro}");
     assert!(sefaz.pedidos.borrow().is_empty());
     cofre::bloquear(&estado).await.unwrap();
@@ -151,14 +151,14 @@ async fn consulta_concorrente_recusada() {
     let sefaz = SefazSimulada::com(vec![Ok(ret_status("107", "Servico em Operacao"))]);
     *sefaz.portao.borrow_mut() = Some(portao);
 
-    let primeira = status::consultar(&estado, id, |_| Ok(&sefaz));
+    let primeira = status::consultar(&estado, id, |_, _| Ok(&sefaz));
     let segunda = async {
         // Deixa a primeira chegar à SEFAZ antes.
         tokio::task::yield_now().await;
         while sefaz.pedidos.borrow().is_empty() {
             tokio::task::yield_now().await;
         }
-        let r = status::consultar(&estado, id, |_| Ok(&sefaz)).await;
+        let r = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await;
         let _ = liberar.send(());
         r
     };
@@ -167,7 +167,7 @@ async fn consulta_concorrente_recusada() {
     assert!(r2.unwrap_err().contains("em andamento"));
     // Terminada a primeira, uma nova consulta volta a ser aceita.
     let outra = SefazSimulada::com(vec![Ok(ret_status("107", "Servico em Operacao"))]);
-    assert!(status::consultar(&estado, id, |_| Ok(&outra)).await.is_ok());
+    assert!(status::consultar(&estado, id, |_, _| Ok(&outra)).await.is_ok());
     cofre::bloquear(&estado).await.unwrap();
 }
 
@@ -177,7 +177,7 @@ async fn bloqueado_responde_cofre_bloqueado() {
     cofre::bloquear(&estado).await.unwrap();
     let sefaz = SefazSimulada::default();
     assert_eq!(
-        status::consultar(&estado, id, |_| Ok(&sefaz)).await.err().as_deref(),
+        status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.err().as_deref(),
         Some(COFRE_BLOQUEADO)
     );
 }
@@ -187,11 +187,14 @@ async fn bloqueado_responde_cofre_bloqueado() {
 async fn resposta_ilegivel_tambem_e_auditada() {
     let (estado, id) = estado_com_empresa("status-ilegivel", true).await;
     let sefaz = SefazSimulada::com(vec![Ok("<html>manutencao</html>".into())]);
-    let erro = status::consultar(&estado, id, |_| Ok(&sefaz)).await.unwrap_err();
+    let erro = status::consultar(&estado, id, |_, _| Ok(&sefaz)).await.unwrap_err();
     assert!(erro.contains("ilegível"), "{erro}");
     let (acao, detalhe) = ultima_auditoria(&estado).await;
     assert_eq!(acao, "status_consultado");
-    assert_eq!(detalhe.as_deref(), Some("falha: resposta ilegível"));
+    assert_eq!(
+        detalhe.as_deref(),
+        Some("ambiente homologacao; falha: resposta ilegível")
+    );
     cofre::bloquear(&estado).await.unwrap();
 }
 
@@ -201,7 +204,7 @@ async fn certificado_ativo_vencido_nao_consulta() {
     let (estado, id) = estado_com_empresa("status-vencido", true).await;
     let vence = empresas::detalhe(&estado, id).await.unwrap().certificados[0].valido_ate;
     let sefaz = SefazSimulada::default();
-    let erro = status::consultar_em(&estado, id, vence + chrono::Duration::days(1), |_| Ok(&sefaz))
+    let erro = status::consultar_em(&estado, id, vence + chrono::Duration::days(1), |_, _| Ok(&sefaz))
         .await
         .unwrap_err();
     assert!(erro.contains("vencido"), "{erro}");
@@ -218,7 +221,7 @@ async fn bloquear_espera_a_consulta_em_andamento() {
     let sefaz = SefazSimulada::com(vec![Ok(ret_status("107", "Servico em Operacao"))]);
     *sefaz.portao.borrow_mut() = Some(portao);
 
-    let consulta = status::consultar(&estado, id, |_| Ok(&sefaz));
+    let consulta = status::consultar(&estado, id, |_, _| Ok(&sefaz));
     let bloqueio = async {
         while sefaz.pedidos.borrow().is_empty() {
             tokio::task::yield_now().await;
@@ -233,7 +236,7 @@ async fn bloquear_espera_a_consulta_em_andamento() {
     assert!(estado.aberto());
     let (acao, detalhe) = ultima_auditoria(&estado).await;
     assert_eq!(acao, "status_consultado");
-    assert_eq!(detalhe.as_deref(), Some("cStat 107; tMed 1"));
+    assert_eq!(detalhe.as_deref(), Some("ambiente homologacao; cStat 107; tMed 1"));
     cofre::bloquear(&estado).await.unwrap();
     assert!(!estado.aberto());
 }

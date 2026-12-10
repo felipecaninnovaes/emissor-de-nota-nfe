@@ -71,7 +71,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - o detalhe de `nfe_enviada`, `nfe_cancelamento_enviado` e `nfe_carta_correcao_enviada` cita o ambiente.
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T7** — roteamento pelo ambiente no app
+- [x] **T7** — roteamento pelo ambiente no app
   - Requisitos: R2, R6, R7
   - Arquivos:
     - `crates/app/src/servicos/{notas,status,cancelamento,carta_correcao}.rs`;
@@ -141,3 +141,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T2: o `nfe-sefaz` passa a depender do `nfe-core` (para o `Ambiente`); as URLs de Produção conferem com a tabela do Portal (2026-12-10).
 - T3: os testes de Produção foram escritos junto com o código, não antes. O `xmlsec1` não está instalado nesta máquina; `tres_assinaturas_conferem_xmlsec1` (agora nos dois ambientes) só roda no job `xml` do CI, e o XSD dos pedidos rodou localmente nos dois ambientes.
 - T5: a recriação com `defer_foreign_keys` funcionou de primeira no SQLCipher (plano B dispensado), e entrou `violacao_adiada_desfaz_a_migracao`, que prova o rollback da ADR 0011. A reserva em Produção depende da ativação, então a parte de banco do CA2 (o mesmo número nos dois ambientes pela API) fica na T6; na T5, o mesmo número é provado no esquema. O app já lê a numeração do ambiente atual do emitente, e `listar_notas` aceita o ambiente como opcional (sem ele, vale o do emitente), para a interface seguir funcionando até a T10.
+- T7: a confirmação recebe `Esperado { ambiente, serie, numero }` em vez de três parâmetros soltos. O reenvio usa o ambiente **da nota** (é onde o número está reservado), porque a spec não diz qual. A consulta cruzada do CA9 (nota incerta de um ambiente, com o emitente no outro) não acontece, porque o R4 impede a troca com envio sem resposta; por isso a consulta é provada no ambiente da nota em Produção. O detalhe da auditoria `status_consultado` passa a começar por `ambiente …;`. `emitir.js` já manda o ambiente e a série esperados.

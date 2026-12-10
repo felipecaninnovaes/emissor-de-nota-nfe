@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
-use nfe_core::ChaveAcesso;
+use nfe_core::{Ambiente, ChaveAcesso};
 use nfe_db::Banco;
 use nfe_db::cartas_correcao::{CartaCorrecao, MAXIMO_CARTAS, SituacaoCartaCorrecao, TipoXmlCartaCorrecao};
 use nfe_db::notas::{Nota, Situacao};
@@ -103,7 +103,7 @@ pub async fn enviar<S, F, V>(
 ) -> R<CartaCorrecao>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     enviar_em(estado, empresa_id, nota_id, correcao, Utc::now(), validador, cliente).await
@@ -121,7 +121,7 @@ pub async fn enviar_em<S, F, V>(
 ) -> R<CartaCorrecao>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -137,7 +137,7 @@ where
     let data = data_do_evento(agora);
     let evento = nfe_xml::gerar_evento_carta_correcao(
         &PedidoCartaCorrecao {
-            ambiente: nfe_core::Ambiente::Homologacao,
+            ambiente: nota.ambiente,
             chave: ChaveAcesso::parse(&nota.chave).map_err(texto)?,
             cnpj: empresa.cnpj.clone(),
             correcao: correcao.clone(),
@@ -152,7 +152,7 @@ where
         .validar(&lote, Esquema::EnvEventoCartaCorrecao)
         .map_err(|e| format!("carta de correção recusada antes do envio, nada foi gravado: {e}"))?;
     // O cliente antes de gravar: certificado recusado no mTLS não deixa pedido.
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let id = banco
         .registrar_pedido_carta_correcao(nota_id, correcao.as_str(), sequencia, &evento.xml)
         .await
@@ -170,6 +170,7 @@ where
     // Nunca a correção (R11).
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         serie = nota.serie,
         numero = nota.numero,
         chave = %nota.chave,
@@ -191,7 +192,7 @@ pub async fn consultar<S, F, V>(
 ) -> R<CartaCorrecao>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -210,7 +211,7 @@ where
         .map_err(texto)?
         .ok_or("o pedido de carta de correção não tem o evento guardado")?;
     let chave = ChaveAcesso::parse(&nota.chave).map_err(texto)?;
-    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &chave);
+    let pedido = nfe_xml::pedido_consulta_protocolo(nota.ambiente, &chave);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
         .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;
@@ -219,7 +220,7 @@ where
         .certificado_ativo(&sessao.cofre, empresa_id)
         .await
         .map_err(texto)?;
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let retorno = sefaz.enviar(Servico::ConsultaProtocolo, &pedido).await;
     let resultado = desfecho::apos_consulta(chave.as_str(), pendente.n_seq_evento, &evento, &retorno);
     let retornos: Vec<(TipoXmlCartaCorrecao, &str)> = match &retorno {
@@ -232,6 +233,7 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         serie = nota.serie,
         numero = nota.numero,
         chave = %nota.chave,

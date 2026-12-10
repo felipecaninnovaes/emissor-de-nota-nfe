@@ -8,7 +8,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
-use nfe_core::ChaveAcesso;
+use nfe_core::{Ambiente, ChaveAcesso};
 use nfe_db::Banco;
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento, TipoXmlCancelamento};
 use nfe_db::notas::{Nota, Situacao, TipoXml};
@@ -146,7 +146,7 @@ pub async fn cancelar<S, F, V>(
 ) -> R<Cancelamento>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     cancelar_em(
@@ -173,7 +173,7 @@ pub async fn cancelar_em<S, F, V>(
 ) -> R<Cancelamento>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -192,7 +192,7 @@ where
     let data = data_do_evento(agora);
     let evento = nfe_xml::gerar_evento_cancelamento(
         &PedidoCancelamento {
-            ambiente: nfe_core::Ambiente::Homologacao,
+            ambiente: nota.ambiente,
             chave: ChaveAcesso::parse(&nota.chave).map_err(texto)?,
             cnpj: empresa.cnpj.clone(),
             protocolo,
@@ -208,7 +208,7 @@ where
         .validar(&lote, Esquema::EnvEventoCancelamento)
         .map_err(|e| format!("cancelamento recusado antes do envio, nada foi gravado: {e}"))?;
     // O cliente antes de gravar: certificado recusado no mTLS não deixa pedido.
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let id = banco
         .registrar_pedido_cancelamento(nota_id, justificativa.as_str(), &evento.xml)
         .await
@@ -225,6 +225,7 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         serie = nota.serie,
         numero = nota.numero,
         chave = %nota.chave,
@@ -245,7 +246,7 @@ pub async fn consultar<S, F, V>(
 ) -> R<Cancelamento>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
     let sessao = estado.sessao()?;
@@ -264,7 +265,7 @@ where
         .map_err(texto)?
         .ok_or("o pedido de cancelamento não tem o evento guardado")?;
     let chave = ChaveAcesso::parse(&nota.chave).map_err(texto)?;
-    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &chave);
+    let pedido = nfe_xml::pedido_consulta_protocolo(nota.ambiente, &chave);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
         .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;
@@ -273,7 +274,7 @@ where
         .certificado_ativo(&sessao.cofre, empresa_id)
         .await
         .map_err(texto)?;
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, nota.ambiente)?;
     let retorno = sefaz.enviar(Servico::ConsultaProtocolo, &pedido).await;
     let resultado = desfecho::apos_consulta(chave.as_str(), &evento, &retorno);
     let retornos: Vec<(TipoXmlCancelamento, &str)> = match &retorno {
@@ -286,6 +287,7 @@ where
         .map_err(texto)?;
     tracing::info!(
         nota_id,
+        ambiente = nota.ambiente.texto(),
         serie = nota.serie,
         numero = nota.numero,
         chave = %nota.chave,

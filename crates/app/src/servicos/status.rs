@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
-use nfe_core::Uf;
+use nfe_core::{Ambiente, Uf};
 use nfe_db::ErroBanco;
 use nfe_sefaz::{ErroSefaz, Sefaz, Servico};
 use nfe_xml::{ler_status, pedido_status};
@@ -64,7 +64,7 @@ pub(crate) fn tipo_da_falha(e: &ErroSefaz) -> &'static str {
 pub async fn consultar<S, F>(estado: &Estado, empresa_id: i64, cliente: F) -> R<ResultadoStatus>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
 {
     consultar_em(estado, empresa_id, Utc::now(), cliente).await
 }
@@ -78,7 +78,7 @@ pub async fn consultar_em<S, F>(
 ) -> R<ResultadoStatus>
 where
     S: Sefaz,
-    F: FnOnce(&CertificadoA1) -> R<S>,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
 {
     let sessao = estado.sessao()?;
     // Marcada antes do primeiro `await`: "Bloquear" já vê a consulta e não fecha o banco no meio.
@@ -107,22 +107,28 @@ where
             info.valido_ate.format("%d/%m/%Y")
         ));
     }
-    let sefaz = cliente(&certificado)?;
+    let sefaz = cliente(&certificado, empresa.ambiente)?;
     let resposta = match sefaz
-        .enviar(
-            Servico::StatusServico,
-            &pedido_status(nfe_core::Ambiente::Homologacao, Uf::Sp),
-        )
+        .enviar(Servico::StatusServico, &pedido_status(empresa.ambiente, Uf::Sp))
         .await
     {
         Ok(r) => r,
         Err(e) => {
             let tipo = tipo_da_falha(&e);
             banco
-                .auditar("status_consultado", Some(empresa_id), Some(&format!("falha: {tipo}")))
+                .auditar(
+                    "status_consultado",
+                    Some(empresa_id),
+                    Some(&format!("ambiente {}; falha: {tipo}", empresa.ambiente.texto())),
+                )
                 .await
                 .map_err(texto)?;
-            tracing::warn!(empresa_id, falha = tipo, "status da SEFAZ sem resposta");
+            tracing::warn!(
+                empresa_id,
+                ambiente = empresa.ambiente.texto(),
+                falha = tipo,
+                "status da SEFAZ sem resposta"
+            );
             return Err(texto(e));
         }
     };
@@ -130,20 +136,40 @@ where
         Ok(r) => r,
         Err(e) => {
             banco
-                .auditar("status_consultado", Some(empresa_id), Some("falha: resposta ilegível"))
+                .auditar(
+                    "status_consultado",
+                    Some(empresa_id),
+                    Some(&format!(
+                        "ambiente {}; falha: resposta ilegível",
+                        empresa.ambiente.texto()
+                    )),
+                )
                 .await
                 .map_err(texto)?;
-            tracing::warn!(empresa_id, "status da SEFAZ com resposta ilegível");
+            tracing::warn!(
+                empresa_id,
+                ambiente = empresa.ambiente.texto(),
+                "status da SEFAZ com resposta ilegível"
+            );
             return Err(format!("resposta da SEFAZ ilegível: {e}"));
         }
     };
     let c_stat = retorno.situacao.c_stat;
-    let detalhe = format!("cStat {c_stat}; tMed {}", retorno.t_med.as_deref().unwrap_or("-"));
+    let detalhe = format!(
+        "ambiente {}; cStat {c_stat}; tMed {}",
+        empresa.ambiente.texto(),
+        retorno.t_med.as_deref().unwrap_or("-")
+    );
     banco
         .auditar("status_consultado", Some(empresa_id), Some(&detalhe))
         .await
         .map_err(texto)?;
-    tracing::info!(empresa_id, c_stat, "status da SEFAZ consultado");
+    tracing::info!(
+        empresa_id,
+        ambiente = empresa.ambiente.texto(),
+        c_stat,
+        "status da SEFAZ consultado"
+    );
     Ok(ResultadoStatus {
         c_stat,
         x_motivo: retorno.situacao.x_motivo,

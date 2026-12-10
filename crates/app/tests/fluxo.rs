@@ -71,7 +71,7 @@ async fn nenhum_segredo_em_auditoria_ou_log() {
     let thumbprint = empresas::detalhe(&estado, id).await.unwrap().certificados[0]
         .thumbprint
         .clone();
-    status::consultar(&estado, id, |_| Ok(Sefaz107)).await.unwrap();
+    status::consultar(&estado, id, |_, _| Ok(Sefaz107)).await.unwrap();
     cofre::bloquear(&estado).await.unwrap();
     assert!(cofre::abrir(&estado, "senha mestra errada!".into()).await.is_err());
     cofre::abrir(&estado, SENHA_MESTRA.into()).await.unwrap();

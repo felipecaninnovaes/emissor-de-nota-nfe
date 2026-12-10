@@ -6,7 +6,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
-use emissor_nfe::emissao::montagem::{self, FormularioEmissao, Revisao};
+use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -16,6 +16,7 @@ use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
+use nfe_cert::CertificadoA1;
 use nfe_db::cancelamentos::Cancelamento;
 use nfe_db::cartas_correcao::CartaCorrecao;
 use nfe_db::certificados::EmpresaNaLista;
@@ -37,6 +38,11 @@ where
     T: Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || tauri::async_runtime::block_on(trabalho())).await
+}
+
+/// Acesso à SEFAZ-SP do ambiente pedido, com o certificado do emitente e as raízes do app.
+fn cliente_sefaz(certificado: &CertificadoA1, ambiente: Ambiente) -> R<ClienteSefaz> {
+    ClienteSefaz::novo(certificado, &raizes::todas(), ambiente).map_err(texto)
 }
 
 #[tauri::command]
@@ -219,14 +225,11 @@ pub async fn reativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
     cadastros::reativar_produto(&estado, id).await
 }
 
-/// "Status da SEFAZ" do emitente, com o certificado ativo, na homologação SP. O servidor é validado
+/// "Status da SEFAZ" do emitente, com o certificado ativo, no ambiente do emitente. O servidor é validado
 /// pelo repositório do sistema e pelas raízes ICP-Brasil embutidas (ADR 0008).
 #[tauri::command]
 pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<ResultadoStatus> {
-    status::consultar(&estado, empresa_id, |certificado| {
-        ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
-    })
-    .await
+    status::consultar(&estado, empresa_id, cliente_sefaz).await
 }
 
 /// Formas de pagamento oferecidas na emissão e a natureza sugerida.
@@ -251,23 +254,31 @@ pub async fn preparar_emissao(estado: State<'_, Estado>, empresa_id: i64, formul
     notas::preparar(&estado, empresa_id, formulario).await
 }
 
-/// Confirma a emissão revisada: reserva o número, envia à homologação SP e grava o desfecho.
+/// Confirma a emissão revisada: reserva o número, envia à SEFAZ-SP do ambiente do emitente e grava
+/// o desfecho. Ambiente, série e número são os da revisão; se mudaram, nada é gravado.
 #[tauri::command]
 pub async fn confirmar_emissao(
     app: AppHandle,
     empresa_id: i64,
     formulario: FormularioEmissao,
+    ambiente_esperado: Ambiente,
+    serie_esperada: u16,
     numero_esperado: u32,
 ) -> R<Nota> {
+    let esperado = Esperado {
+        ambiente: ambiente_esperado,
+        serie: serie_esperada,
+        numero: numero_esperado,
+    };
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::confirmar(
             &app.state::<Estado>(),
             empresa_id,
             formulario,
-            numero_esperado,
+            esperado,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
+            cliente_sefaz,
         )
         .await
     })
@@ -297,7 +308,7 @@ pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formul
             nota_id,
             formulario,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
+            cliente_sefaz,
         )
         .await
     })
@@ -310,10 +321,7 @@ pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formul
 pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Nota> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
-        notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
-        })
-        .await
+        notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await
     })
     .await
     .map_err(texto)?
@@ -336,7 +344,7 @@ pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justif
             nota_id,
             &justificativa,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
+            cliente_sefaz,
         )
         .await
     })
@@ -349,10 +357,7 @@ pub async fn cancelar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, justif
 pub async fn consultar_cancelamento(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Cancelamento> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
-        cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
-        })
-        .await
+        cancelamento::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await
     })
     .await
     .map_err(texto)?
@@ -385,7 +390,7 @@ pub async fn enviar_carta_correcao(
             nota_id,
             &correcao,
             &validador,
-            |certificado| ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto),
+            cliente_sefaz,
         )
         .await
     })
@@ -398,10 +403,7 @@ pub async fn enviar_carta_correcao(
 pub async fn consultar_carta_correcao(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<CartaCorrecao> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
-        carta_correcao::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, |certificado| {
-            ClienteSefaz::novo(certificado, &raizes::todas(), Ambiente::Homologacao).map_err(texto)
-        })
-        .await
+        carta_correcao::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await
     })
     .await
     .map_err(texto)?

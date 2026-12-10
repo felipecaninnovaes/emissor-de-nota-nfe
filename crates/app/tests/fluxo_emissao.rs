@@ -39,9 +39,11 @@ fn prot(c_stat: &str, x_motivo: &str) -> String {
 async fn emitir(estado: &Estado, empresa: i64, f: FormularioEmissao, resposta: Result<String, ErroSefaz>) -> Nota {
     let n = cadastros::numeracao(estado, empresa).await.unwrap().proximo_numero;
     let sefaz = SefazSimulada::com(vec![resposta]);
-    notas::confirmar(estado, empresa, f, n, &ValidadorAceita, |_| Ok(&sefaz))
-        .await
-        .unwrap()
+    notas::confirmar(estado, empresa, f, comum::esperado(n), &ValidadorAceita, |_, _| {
+        Ok(&sefaz)
+    })
+    .await
+    .unwrap()
 }
 
 fn sem_fontes() -> Result<Fontes, ErroFonte> {
@@ -97,7 +99,7 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
     )
     .await;
     let sefaz = SefazSimulada::com(vec![Ok(prot("100", "Autorizado o uso da NF-e"))]);
-    let reenviada = notas::reenviar(&estado, empresa, rejeitada.id, f(), &ValidadorAceita, |_| Ok(&sefaz))
+    let reenviada = notas::reenviar(&estado, empresa, rejeitada.id, f(), &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap();
     assert_eq!(reenviada.situacao, Situacao::Autorizada);
@@ -115,7 +117,7 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
         "Autorizado o uso da NF-e",
         &p,
     ))]);
-    let consultada = notas::consultar(&estado, empresa, incerta.id, &ValidadorAceita, |_| Ok(&sefaz))
+    let consultada = notas::consultar(&estado, empresa, incerta.id, &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap();
     assert_eq!(consultada.situacao, Situacao::Autorizada);

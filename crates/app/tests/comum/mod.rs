@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use emissor_nfe::Estado;
 use emissor_nfe::emissao::montagem::LinhaEmissao;
 use emissor_nfe::servicos::{cadastros, certificados, cofre, empresas};
+use nfe_cert::CertificadoA1;
 use nfe_db::destinatarios::FormularioDestinatario;
+use nfe_db::empresas::Ambiente;
 use nfe_db::empresas::FormularioEmpresa;
 use nfe_db::produtos::FormularioProduto;
 use nfe_db::responsavel::FormularioResponsavel;
@@ -29,6 +31,8 @@ pub struct SefazSimulada {
     /// Chave da última NF-e enviada (ou, sem NF-e, a do primeiro `<chNFe>` pedido); troca `{CHAVE}`
     /// nas respostas (o cNF é aleatório).
     pub chave: RefCell<Option<String>>,
+    /// Ambientes pedidos ao cliente por [`SefazSimulada::cliente`], na ordem (spec 0008).
+    pub ambientes: RefCell<Vec<Ambiente>>,
 }
 
 impl SefazSimulada {
@@ -41,6 +45,19 @@ impl SefazSimulada {
 
     pub fn servicos(&self) -> Vec<Servico> {
         self.pedidos.borrow().iter().map(|(s, _)| *s).collect()
+    }
+
+    /// O cliente que os serviços pedem: grava o ambiente e devolve esta SEFAZ.
+    pub fn cliente<'a>(&'a self) -> impl FnOnce(&CertificadoA1, Ambiente) -> Result<&'a SefazSimulada, String> + 'a {
+        move |_, ambiente| {
+            self.ambientes.borrow_mut().push(ambiente);
+            Ok(self)
+        }
+    }
+
+    /// O pedido `i` enviado.
+    pub fn pedido(&self, i: usize) -> String {
+        self.pedidos.borrow()[i].1.clone()
     }
 }
 
@@ -227,4 +244,13 @@ pub async fn produtos_extras(c: &Cenario, n: usize) -> Vec<i64> {
         );
     }
     ids
+}
+
+/// O que a revisão mostrou, para `confirmar`: homologação, série 1 e o número dado.
+pub fn esperado(numero: u32) -> emissor_nfe::emissao::montagem::Esperado {
+    emissor_nfe::emissao::montagem::Esperado {
+        ambiente: nfe_db::empresas::Ambiente::Homologacao,
+        serie: 1,
+        numero,
+    }
 }
