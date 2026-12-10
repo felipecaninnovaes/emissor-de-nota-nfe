@@ -1,6 +1,6 @@
 # 0011 — Ambiente por emitente, numeração por ambiente e recriação de `nota`
 
-- **Status:** proposto
+- **Status:** aceito
 - **Data:** 2026-12-10
 - **Decisores:** Felipe CN
 
