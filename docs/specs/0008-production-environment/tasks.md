@@ -98,7 +98,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
       - em homologação, em 2027, é aceito.
   - Verificar: `just test -p emissor-nfe barreira`, `just test -p emissor-nfe --test producao`
 
-- [ ] **T9** — serviço de ambiente (ativar e voltar)
+- [x] **T9** — serviço de ambiente (ativar e voltar)
   - Requisitos: R3, R4, R5, R12
   - Arquivos: `crates/app/src/servicos/{ambiente,mod}.rs`, `crates/app/tests/ambiente.rs`
   - Teste:
@@ -143,3 +143,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T5: a recriação com `defer_foreign_keys` funcionou de primeira no SQLCipher (plano B dispensado), e entrou `violacao_adiada_desfaz_a_migracao`, que prova o rollback da ADR 0011. A reserva em Produção depende da ativação, então a parte de banco do CA2 (o mesmo número nos dois ambientes pela API) fica na T6; na T5, o mesmo número é provado no esquema. O app já lê a numeração do ambiente atual do emitente, e `listar_notas` aceita o ambiente como opcional (sem ele, vale o do emitente), para a interface seguir funcionando até a T10.
 - T7: a confirmação recebe `Esperado { ambiente, serie, numero }` em vez de três parâmetros soltos. O reenvio usa o ambiente **da nota** (é onde o número está reservado), porque a spec não diz qual. A consulta cruzada do CA9 (nota incerta de um ambiente, com o emitente no outro) não acontece, porque o R4 impede a troca com envio sem resposta; por isso a consulta é provada no ambiente da nota em Produção. O detalhe da auditoria `status_consultado` passa a começar por `ambiente …;`. `emitir.js` já manda o ambiente e a série esperados.
 - T8: a barreira não entrou em `motivos_de_bloqueio`, porque o reenvio usa o ambiente da nota e não o do emitente. A disponibilidade, a revisão e a confirmação conferem a barreira no ambiente do emitente; o reenvio confere no ambiente da nota. Os testes do CA13 ficaram em `app/tests/producao.rs`, e a nova `certificado_valido_em_2027` garante que o certificado de teste não vence antes da data.
+- T9: entrou `Banco::conferir_nova_numeracao`, que confere a numeração pedida antes de consultar a SEFAZ (o CA4 exige recusar sem consultar). `PreparoAtivacao.pendencia` mostra o envio sem resposta já no diálogo. O CNPJ alfanumérico em minúsculas fica coberto pelo teste de unidade `cnpj_confere`, porque o cenário do app tem CNPJ numérico. Os casos de cancelamento e CC-e pendentes do CA5 estão em `nfe-db/tests/ambiente.rs`.

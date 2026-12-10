@@ -103,6 +103,20 @@ pub(crate) async fn conferir_numeracao(
 }
 
 impl Banco {
+    /// Confere, sem gravar, se `nova` pode ser a numeração de `ambiente` (as regras de
+    /// [`Banco::alterar_numeracao`]); devolve a atual. Para recusar antes de falar com a SEFAZ.
+    pub async fn conferir_nova_numeracao(
+        &self,
+        empresa_id: i64,
+        ambiente: Ambiente,
+        nova: Numeracao,
+    ) -> Resultado<Numeracao> {
+        let mut tx = self.pool().begin().await?;
+        let atual = conferir_numeracao(&mut tx, empresa_id, ambiente, nova).await?;
+        tx.rollback().await?;
+        Ok(atual)
+    }
+
     pub async fn numeracao(&self, empresa_id: i64, ambiente: Ambiente) -> Resultado<Numeracao> {
         let mut tx = self.pool().begin().await?;
         let n = numeracao_em(&mut tx, empresa_id, ambiente).await?;
