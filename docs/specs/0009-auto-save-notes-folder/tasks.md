@@ -91,7 +91,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: as regras ficam nos testes de serviço; a conferência visual é manual, pela pessoa, em homologação.
   - Verificar: `just check` e `node --check` nos módulos JS
 
-- [ ] **T10** — auditoria e log dos fluxos
+- [x] **T10** — auditoria e log dos fluxos
   - Requisitos: R13
   - Arquivos: `crates/app/tests/fluxo_pasta_notas.rs` (processo próprio, porque `registro::iniciar` é global)
   - Teste (CA17): nos fluxos de CA11, CA12 e CA14, a auditoria e o log citam série, número, chave, ambiente e motivo, e não contêm `<`, nem o nome ou o documento do destinatário.
