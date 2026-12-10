@@ -42,6 +42,10 @@ pub struct Estado {
     /// Gravações na pasta das notas em andamento (spec 0009): não ocupam o emitente, mas o cofre
     /// não pode ser bloqueado no meio.
     gravacoes: AtomicUsize,
+    /// Uma gravação de nota na pasta das notas por vez: quem grava relê a nota dentro da trava, e
+    /// o DANFE normal de uma gravação que começou antes do cancelamento nunca fica por cima do
+    /// cancelado (spec 0009). Atravessa `await` (é do tokio).
+    pub(crate) gravacao_pasta: tokio::sync::Mutex<()>,
     /// De onde vêm as fontes do DANFE gravado na pasta das notas. Os testes trocam por outras.
     pub fontes_danfe: fn() -> Result<Fontes, ErroFonte>,
 }
@@ -54,6 +58,7 @@ impl Estado {
             arquivos_escolhidos: Mutex::new(Vec::new()),
             em_andamento: Mutex::new(HashSet::new()),
             gravacoes: AtomicUsize::new(0),
+            gravacao_pasta: tokio::sync::Mutex::new(()),
             fontes_danfe: Fontes::do_sistema,
         }
     }

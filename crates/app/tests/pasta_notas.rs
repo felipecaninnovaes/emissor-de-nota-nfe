@@ -950,3 +950,74 @@ async fn ca15_pastas_para_abrir() {
     assert!(arquivamento::pasta_raiz_existente(&c.estado).await.is_err());
     assert!(!raiz_notas(&c.estado).exists());
 }
+
+static FONTES_CHAMADAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FONTES_SEGURANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FONTES_LIBERADAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Fontes do sistema, mas a primeira chamada só volta depois de liberada: segura a geração do
+/// DANFE no meio de uma gravação.
+fn fontes_seguradas() -> Result<Fontes, ErroFonte> {
+    use std::sync::atomic::Ordering;
+    if FONTES_CHAMADAS.fetch_add(1, Ordering::SeqCst) == 0 {
+        FONTES_SEGURANDO.store(true, Ordering::SeqCst);
+        while !FONTES_LIBERADAS.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    Fontes::do_sistema()
+}
+
+/// Corrida: "Gravar as que faltam" leu a nota ainda autorizada e está gerando o DANFE normal
+/// quando o cancelamento é registrado e grava o DANFE cancelado. No fim, fica o DANFE cancelado,
+/// nunca o normal por cima dele.
+#[test]
+fn cancelamento_durante_gravar_as_que_faltam_fica_com_o_danfe_cancelado() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    if !com_fontes() {
+        return;
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut c = rt.block_on(cenario("pasta-corrida-cancelamento"));
+    let nota = rt.block_on(emitir(&c, 1, AUTORIZADA));
+    let danfe = pasta_da_nota(&c, &nota).join(format!("{}-danfe.pdf", nota.chave));
+    std::fs::remove_file(&danfe).unwrap();
+    c.estado.fontes_danfe = fontes_seguradas;
+    let (c, nota) = (&c, &nota);
+    std::thread::scope(|s| {
+        let faltam = s.spawn(|| {
+            rt.handle()
+                .block_on(arquivamento::gravar_as_que_faltam(&c.estado, c.empresa))
+        });
+        while !FONTES_SEGURANDO.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cancelou = s.spawn(|| {
+            rt.handle()
+                .block_on(cancelar_com(c, nota, evento_registrado("110111", 1)))
+        });
+        // Sem a correção, o cancelamento termina aqui e grava o DANFE cancelado antes de o
+        // normal ser gravado por cima; com ela, espera a gravação em andamento.
+        let inicio = Instant::now();
+        while !cancelou.is_finished() && inicio.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        FONTES_LIBERADAS.store(true, Ordering::SeqCst);
+        let resumo = faltam.join().unwrap().unwrap();
+        assert_eq!(resumo.gravadas, 1);
+        let cancelamento = cancelou.join().unwrap();
+        assert_eq!(cancelamento.situacao, SituacaoCancelamento::Registrado);
+        assert_eq!(cancelamento.aviso_pasta, None);
+    });
+    let proc = String::from_utf8(rt.block_on(proc_guardado(c, nota))).unwrap();
+    let cancelada = nfe_pdf::gerar_danfe_cancelada(&proc, &Fontes::do_sistema().unwrap()).unwrap();
+    assert!(
+        std::fs::read(&danfe).unwrap() == cancelada,
+        "ficou o DANFE normal na nota cancelada"
+    );
+}

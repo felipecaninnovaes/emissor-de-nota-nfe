@@ -139,8 +139,7 @@ pub enum ResultadoGravacao {
 pub async fn gravar(estado: &Estado, nota_id: i64, substituir_danfe: bool) -> R<ResultadoGravacao> {
     let _gravacao = GravacaoEmAndamento::marcar(estado);
     let banco = estado.sessao()?.banco;
-    let nota = banco.nota(nota_id).await.map_err(texto)?;
-    gravar_nota(estado, &banco, &nota, substituir_danfe).await
+    gravar_nota(estado, &banco, nota_id, substituir_danfe).await
 }
 
 /// Depois de um desfecho gravado no banco: grava a nota e devolve o aviso para a interface, se
@@ -203,12 +202,12 @@ impl EventoRegistrado for CartaCorrecao {
     }
 }
 
-pub(crate) async fn gravar_nota(
-    estado: &Estado,
-    banco: &Banco,
-    nota: &Nota,
-    substituir_danfe: bool,
-) -> R<ResultadoGravacao> {
+/// Grava a nota `nota_id` lida do banco dentro da trava de gravação: duas gravações da mesma nota
+/// nunca se cruzam, e a que vem depois vê a situação que a nota tem agora (uma cancelada no meio
+/// de "Gravar as que faltam" fica com o DANFE cancelado).
+async fn gravar_nota(estado: &Estado, banco: &Banco, nota_id: i64, substituir_danfe: bool) -> R<ResultadoGravacao> {
+    let _trava = estado.gravacao_pasta.lock().await;
+    let nota = &banco.nota(nota_id).await.map_err(texto)?;
     if !matches!(
         nota.situacao,
         Situacao::Autorizada | Situacao::Denegada | Situacao::Cancelada
@@ -373,7 +372,7 @@ pub async fn gravar_as_que_faltam(estado: &Estado, empresa_id: i64) -> R<ResumoG
                 ));
                 continue;
             }
-            match gravar_nota(estado, &banco, &nota, false).await {
+            match gravar_nota(estado, &banco, nota.id, false).await {
                 Ok(ResultadoGravacao::Gravada) => resumo.gravadas += 1,
                 Ok(ResultadoGravacao::Completa) => resumo.completas += 1,
                 Ok(ResultadoGravacao::ComProblema(motivo)) | Err(motivo) => resumo.falhas.push(nao_gravada(motivo)),
