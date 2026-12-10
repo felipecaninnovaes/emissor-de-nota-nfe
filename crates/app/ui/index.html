@@ -48,12 +48,12 @@
 
   <main>
     <header>
-      <span class="selo">Homologação</span>
+      <span class="selo homologacao" id="selo-ambiente" title="Ambiente da SEFAZ-SP do emitente escolhido">Homologação</span>
       <label for="emitente-atual" class="sr">Emitente</label>
       <select id="emitente-atual" title="Emitente das telas Emitir, Notas, Destinatários e Produtos"></select>
       <span class="espaco"></span>
     </header>
-    <div class="faixa-teste" role="status">
+    <div class="faixa-teste" id="faixa-teste" role="status">
       <span><strong>MODO TESTE (Homologação da SEFAZ-SP):</strong> as NF-e emitidas aqui não têm valor fiscal; o
         destinatário sai com o nome exigido pela SEFAZ para testes.</span>
     </div>
@@ -112,6 +112,11 @@
       <!-- ---------- notas ---------- -->
       <section data-tela="notas" hidden>
         <h1 tabindex="-1">Notas</h1>
+        <div class="linha-campo"><label for="notas-ambiente">Ambiente</label>
+          <select id="notas-ambiente">
+            <option value="producao">Produção</option>
+            <option value="homologacao">Homologação (testes)</option>
+          </select></div>
         <div class="linha-campo"><label for="notas-filtro">Situação</label>
           <select id="notas-filtro">
             <option value="">Todas</option>
@@ -229,7 +234,8 @@
           <div class="c4"><label for="empresa-ibge">Código IBGE do município</label><input id="empresa-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
           <div class="c2"><label for="empresa-uf">UF</label><select id="empresa-uf" name="uf"><option value="SP">SP</option></select>
             <p class="ajuda">Por enquanto, só SP.</p></div>
-          <div class="c6"><label>Ambiente</label><p class="dado">Homologação (testes, sem valor fiscal)</p></div>
+          <div class="c6"><label>Ambiente</label><p class="dado" id="empresa-ambiente">Homologação (testes, sem valor fiscal)</p>
+            <p class="ajuda">Para trocar, use "Ativar Produção" no detalhe do emitente.</p></div>
         </div>
       </fieldset>
       <fieldset class="bloco">
@@ -267,8 +273,17 @@
         </div>
         <div class="barra-acoes"><button type="button" class="botao" id="detalhe-importar">Importar certificado…</button></div>
       </fieldset>
+      <fieldset class="bloco" id="bloco-ambiente">
+        <legend>Ambiente da SEFAZ-SP</legend>
+        <p id="detalhe-ambiente"></p>
+        <div class="barra-acoes">
+          <button type="button" class="botao perigo" id="ativar-producao">Ativar Produção…</button>
+          <button type="button" class="botao" id="voltar-homologacao">Voltar para Homologação</button>
+        </div>
+        <div id="erro-ambiente" class="aviso erro" role="alert" hidden></div>
+      </fieldset>
       <fieldset class="bloco" id="bloco-numeracao">
-        <legend>Série e numeração da NF-e</legend>
+        <legend id="numeracao-legenda">Série e numeração da NF-e</legend>
         <div class="grade">
           <div class="c3"><label for="numeracao-serie">Série</label><input id="numeracao-serie" inputmode="numeric" autocomplete="off"></div>
           <div class="c3"><label for="numeracao-proximo">Próximo número</label><input id="numeracao-proximo" inputmode="numeric" autocomplete="off"></div>
@@ -278,7 +293,7 @@
         <div class="barra-acoes"><button type="button" class="botao" id="salvar-numeracao">Salvar numeração</button></div>
       </fieldset>
       <fieldset class="bloco" id="bloco-status">
-        <legend>Status da SEFAZ (homologação SP)</legend>
+        <legend id="status-legenda">Status da SEFAZ (Homologação SP)</legend>
         <p class="ajuda" id="status-ajuda">Consulta o serviço da SEFAZ-SP com o certificado ativo.</p>
         <div class="barra-acoes"><button type="button" class="botao" id="consultar-status">Status da SEFAZ</button></div>
         <div id="status-resultado" aria-live="polite"></div>
@@ -290,6 +305,38 @@
       <button type="button" class="botao" id="detalhe-editar">Editar cadastro</button>
       <button class="botao primario" value="fechar">Fechar</button>
     </div>
+  </form>
+</dialog>
+
+<!-- ======================= ativar Produção (spec 0008) ======================= -->
+<dialog id="dlg-producao" class="largo" aria-labelledby="titulo-producao">
+  <form method="dialog" id="form-producao" novalidate>
+    <header class="dialogo-topo">
+      <h2 id="titulo-producao">Ativar Produção</h2>
+      <p class="ajuda" id="producao-emitente"></p>
+    </header>
+    <div class="dialogo-corpo">
+      <div class="aviso erro" role="note"><span><strong>As notas passam a ter valor fiscal.</strong> Em Produção, cada NF-e
+        autorizada é um documento fiscal real: gera imposto, entra na escrituração, e o cancelamento não devolve o número.</span></div>
+      <div class="aviso atencao" role="note"><span><strong>O app ainda não faz backup.</strong> Exporte o XML e o DANFE de cada
+        nota autorizada e guarde-os fora deste computador.</span></div>
+      <div class="aviso atencao" role="note"><span><strong>O credenciamento é da empresa.</strong> A empresa precisa estar
+        credenciada na SEFAZ-SP para emitir NF-e em Produção; confirme com o contador antes de ativar.</span></div>
+      <div id="producao-pendencia" class="aviso erro" role="alert" hidden></div>
+      <div class="grade">
+        <div class="c3"><label for="producao-serie">Série de Produção</label><input id="producao-serie" inputmode="numeric" autocomplete="off"></div>
+        <div class="c3"><label for="producao-proximo">Próximo número</label><input id="producao-proximo" inputmode="numeric" autocomplete="off"></div>
+        <div class="c6"><p class="ajuda">Padrão: série 1, número 1 (ou a numeração de Produção guardada). Mude só para
+          continuar a sequência de outro emissor.</p></div>
+      </div>
+      <label for="producao-cnpj">Para confirmar, digite o CNPJ do emitente: <span class="dado" id="producao-cnpj-esperado"></span></label>
+      <input id="producao-cnpj" autocomplete="off" spellcheck="false" aria-describedby="producao-cnpj-ajuda">
+      <p class="ajuda" id="producao-cnpj-ajuda">Com ou sem pontuação. "Ativar Produção" só fica disponível com o CNPJ igual ao cadastrado.</p>
+      <p class="ajuda">Ao ativar, o app consulta o status da SEFAZ-SP de Produção com o certificado ativo; só com o serviço
+        em operação (cStat 107) o emitente passa para Produção.</p>
+      <div id="erro-producao" class="aviso erro" role="alert" hidden></div>
+    </div>
+    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button type="button" class="botao primario perigo" id="producao-ativar" disabled>Ativar Produção</button></div>
   </form>
 </dialog>
 
@@ -377,7 +424,7 @@
   <form method="dialog" id="form-revisao">
     <header class="dialogo-topo">
       <h2 id="titulo-revisao">Revise antes de emitir</h2>
-      <p class="ajuda">Ao confirmar, o número é reservado e a NF-e vai para a homologação da SEFAZ-SP.</p>
+      <p class="ajuda" id="revisao-ajuda">Ao confirmar, o número é reservado e a NF-e vai para a homologação da SEFAZ-SP.</p>
     </header>
     <div class="dialogo-corpo">
       <div id="revisao-quadro"></div>
@@ -437,7 +484,7 @@
   <form method="dialog" id="form-cancelar">
     <header class="dialogo-topo">
       <h2 id="titulo-cancelar">Cancelar nota</h2>
-      <p class="ajuda">O pedido de cancelamento (evento 110111) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
+      <p class="ajuda" id="cancelar-ajuda">O pedido de cancelamento (evento 110111) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
     </header>
     <div class="dialogo-corpo">
       <div id="cancelar-quadro"></div>
@@ -456,7 +503,7 @@
   <form method="dialog" id="form-carta-correcao">
     <header class="dialogo-topo">
       <h2 id="titulo-carta-correcao">Carta de correção</h2>
-      <p class="ajuda">A carta de correção (evento 110110) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
+      <p class="ajuda" id="carta-ajuda">A carta de correção (evento 110110) vai para a homologação da SEFAZ-SP. Fechar este diálogo não grava nem envia nada.</p>
     </header>
     <div class="dialogo-corpo">
       <div id="carta-quadro"></div>

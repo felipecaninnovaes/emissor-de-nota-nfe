@@ -7,6 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
+use emissor_nfe::servicos::ambiente::{self, PreparoAtivacao};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -223,6 +224,40 @@ pub async fn desativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
 #[tauri::command]
 pub async fn reativar_produto(estado: State<'_, Estado>, id: i64) -> R<()> {
     cadastros::reativar_produto(&estado, id).await
+}
+
+/// Dados do diálogo "Ativar Produção" (spec 0008, R3): a numeração de Produção guardada e o envio
+/// sem resposta que impede a troca, se houver.
+#[tauri::command]
+pub async fn preparar_ativacao_producao(estado: State<'_, Estado>, empresa_id: i64) -> R<PreparoAtivacao> {
+    ambiente::preparar_ativacao(&estado, empresa_id).await
+}
+
+/// Ativa a Produção do emitente (spec 0008, R3, R4): confere o CNPJ digitado, a numeração e as
+/// pré-condições e consulta o status da SEFAZ-SP de Produção com o certificado ativo. O CNPJ
+/// digitado não vai para o log nem para a auditoria.
+#[tauri::command]
+pub async fn ativar_producao(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    cnpj: String,
+    serie: u16,
+    proximo_numero: u32,
+) -> R<Empresa> {
+    ambiente::ativar_producao(
+        &estado,
+        empresa_id,
+        &cnpj,
+        Numeracao { serie, proximo_numero },
+        cliente_sefaz,
+    )
+    .await
+}
+
+/// Volta o emitente para Homologação (spec 0008, R5).
+#[tauri::command]
+pub async fn voltar_homologacao(estado: State<'_, Estado>, empresa_id: i64) -> R<Empresa> {
+    ambiente::voltar_homologacao(&estado, empresa_id).await
 }
 
 /// "Status da SEFAZ" do emitente, com o certificado ativo, no ambiente do emitente. O servidor é validado

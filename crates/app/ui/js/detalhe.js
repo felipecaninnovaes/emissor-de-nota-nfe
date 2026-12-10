@@ -1,7 +1,8 @@
-// Detalhe do emitente: certificado ativo, histórico, importação (R7, R8), Status da SEFAZ (R10) e
-// série e numeração da NF-e (spec 0003, R2).
+// Detalhe do emitente: certificado ativo, histórico, importação (R7, R8), Status da SEFAZ (R10),
+// série e numeração da NF-e (spec 0003, R2) e o ambiente, com "Ativar Produção" e "Voltar para
+// Homologação" (spec 0008, R1, R3, R5).
 
-import { $, chamar, data, esc, invoke, mostrarErro, toast } from "./util.js";
+import { $, chamar, data, esc, invoke, mostrarErro, nomeAmbiente, toast } from "./util.js";
 import { abrirFormulario, carregarEmpresas, celulaCertificado } from "./empresas.js";
 
 /** Detalhe aberto (resposta de `detalhe_empresa`). */
@@ -15,6 +16,7 @@ async function abrirDetalhe(id) {
   atual = await invoke("detalhe_empresa", { id });
   renderizar();
   $("#status-resultado").innerHTML = "";
+  $("#erro-ambiente").hidden = true;
   await carregarNumeracao();
   if (!$("#dlg-detalhe").open) $("#dlg-detalhe").showModal();
 }
@@ -57,7 +59,20 @@ function renderizar() {
     ? "Indisponível: importe e ative um certificado A1 para consultar a SEFAZ."
     : c.vencido
       ? "Indisponível: o certificado ativo está vencido. Importe o certificado novo."
-      : "Consulta o serviço da SEFAZ-SP (homologação) com o certificado ativo.";
+      : `Consulta o serviço da SEFAZ-SP (${nomeAmbiente(e.ambiente)}) com o certificado ativo.`;
+  renderizarAmbiente();
+}
+
+function renderizarAmbiente() {
+  const ambiente = atual.ambiente;
+  const producao = ambiente === "producao";
+  $("#detalhe-ambiente").innerHTML = producao
+    ? `<span class="selo producao">Produção</span> As notas deste emitente vão para a Produção da SEFAZ-SP e têm valor fiscal.`
+    : `<span class="selo homologacao">Homologação</span> As notas deste emitente são de teste, sem valor fiscal.`;
+  $("#ativar-producao").hidden = producao;
+  $("#voltar-homologacao").hidden = !producao;
+  $("#numeracao-legenda").textContent = `Série e numeração da NF-e (${nomeAmbiente(ambiente)})`;
+  $("#status-legenda").textContent = `Status da SEFAZ (${nomeAmbiente(ambiente)} SP)`;
 }
 
 function podeConsultar() {
@@ -181,5 +196,90 @@ $("#salvar-numeracao").addEventListener("click", async () => {
     await carregarNumeracao();
   } catch (e) {
     mostrarErro(erro, e);
+  }
+});
+
+// ---------------------------------------------------------------- ambiente (spec 0008)
+
+/** CNPJ esperado no diálogo, só letras e números, em maiúsculas. */
+let cnpjEsperado = "";
+let pendenciaAtivacao = null;
+
+const normalizarCnpj = (texto) => texto.replace(/[^0-9a-z]/gi, "").toUpperCase();
+
+function atualizarBotaoAtivar() {
+  const confere = normalizarCnpj($("#producao-cnpj").value) === cnpjEsperado;
+  $("#producao-ativar").disabled = !confere || !!pendenciaAtivacao;
+  $("#producao-cnpj-ajuda").textContent = confere
+    ? "CNPJ confere."
+    : 'Com ou sem pontuação. "Ativar Produção" só fica disponível com o CNPJ igual ao cadastrado.';
+}
+
+$("#ativar-producao").addEventListener("click", async () => {
+  $("#erro-ambiente").hidden = true;
+  try {
+    const p = await chamar("preparar_ativacao_producao", { empresaId: atual.id });
+    cnpjEsperado = normalizarCnpj(p.cnpj);
+    pendenciaAtivacao = p.pendencia;
+    $("#producao-emitente").textContent = `${p.razaoSocial} — CNPJ ${p.cnpj}`;
+    $("#producao-cnpj-esperado").textContent = p.cnpj;
+    $("#producao-serie").value = p.numeracao.serie;
+    $("#producao-proximo").value = p.numeracao.proximoNumero;
+    $("#producao-cnpj").value = "";
+    $("#producao-pendencia").hidden = !p.pendencia;
+    $("#producao-pendencia").textContent = p.pendencia ? `Não é possível ativar agora: ${p.pendencia}.` : "";
+    $("#erro-producao").hidden = true;
+    $("#producao-ativar").textContent = "Ativar Produção";
+    atualizarBotaoAtivar();
+    $("#dlg-producao").showModal();
+  } catch (e) {
+    mostrarErro($("#erro-ambiente"), e);
+  }
+});
+
+$("#producao-cnpj").addEventListener("input", atualizarBotaoAtivar);
+
+$("#producao-ativar").addEventListener("click", async () => {
+  const botao = $("#producao-ativar");
+  const erro = $("#erro-producao");
+  erro.hidden = true;
+  const serie = Number($("#producao-serie").value.trim());
+  const proximoNumero = Number($("#producao-proximo").value.trim());
+  if (!Number.isInteger(serie) || !Number.isInteger(proximoNumero)) {
+    return mostrarErro(erro, "Série e próximo número são números inteiros.");
+  }
+  // Uma ativação por vez: o botão fica travado até a resposta (o Rust também recusa a segunda).
+  botao.disabled = true;
+  botao.textContent = "Consultando a SEFAZ de Produção…";
+  try {
+    await chamar("ativar_producao", {
+      empresaId: atual.id,
+      cnpj: $("#producao-cnpj").value,
+      serie,
+      proximoNumero,
+    });
+    $("#producao-cnpj").value = "";
+    $("#dlg-producao").close();
+    toast("Produção ativada: as próximas notas deste emitente têm valor fiscal.");
+    await abrirDetalhe(atual.id);
+    await carregarEmpresas();
+  } catch (e) {
+    mostrarErro(erro, e);
+    botao.textContent = "Ativar Produção";
+    atualizarBotaoAtivar();
+  }
+});
+
+$("#voltar-homologacao").addEventListener("click", async () => {
+  $("#erro-ambiente").hidden = true;
+  const pergunta = `Voltar ${atual.razao_social} para Homologação? As próximas notas serão de teste, sem valor fiscal. A numeração de Produção fica guardada.`;
+  if (!confirm(pergunta)) return;
+  try {
+    await chamar("voltar_homologacao", { empresaId: atual.id });
+    toast("Emitente de volta em Homologação.");
+    await abrirDetalhe(atual.id);
+    await carregarEmpresas();
+  } catch (e) {
+    mostrarErro($("#erro-ambiente"), e);
   }
 });

@@ -1,6 +1,7 @@
-//! "Status da SEFAZ" por emitente (spec 0002, R10): consulta `NFeStatusServico4` da homologação SP
-//! com o certificado ativo, pelo `nfe-sefaz` da Fase 0. A auditoria registra a consulta só com o
-//! `cStat`, o `tMed` ou o tipo da falha, nunca o XML.
+//! "Status da SEFAZ" por emitente (spec 0002, R10): consulta `NFeStatusServico4` da SEFAZ-SP no
+//! ambiente do emitente (spec 0008, R6) com o certificado ativo, pelo `nfe-sefaz` da Fase 0. A
+//! auditoria registra a consulta só com o ambiente e o `cStat`, o `tMed` ou o tipo da falha, nunca
+//! o XML.
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;

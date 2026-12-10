@@ -48,7 +48,9 @@ function renderizar() {
         : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`;
       return `<tr>
         <td class="dado">${esc(formatarCnpj(e.cnpj))}</td>
-        <td>${esc(e.razao_social)}${e.ativa ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
+        <td>${esc(e.razao_social)}${e.ativa ? "" : ` <span class="selo cancelada">Desativado</span>`}${
+          e.ambiente === "producao" ? ` <span class="selo producao">Produção</span>` : ""
+        }</td>
         <td title="${esc(e.certificado ? `Titular: ${e.certificado.titular}` : "Importe o certificado A1")}">${celulaCertificado(e.certificado)}</td>
         <td>${acoes}</td>
       </tr>`;
@@ -85,6 +87,8 @@ export function abrirFormulario(e) {
   $("#erro-empresa").hidden = true;
   $("#aviso-empresa").hidden = true;
   $("#titulo-empresa").textContent = e ? "Editar emitente" : "Novo emitente";
+  $("#empresa-ambiente").textContent =
+    e?.ambiente === "producao" ? "Produção (notas com valor fiscal)" : "Homologação (testes, sem valor fiscal)";
   campo("cnpj").readOnly = !!e;
   $("#consultar-cnpj").hidden = !!e;
   if (e) {

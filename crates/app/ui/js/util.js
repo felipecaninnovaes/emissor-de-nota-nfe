@@ -70,6 +70,25 @@ export function reais(centavos) {
 }
 
 /** dd/mm/aaaa hh:mm de uma data RFC 3339. */
+/** Nome do ambiente da SEFAZ-SP (spec 0008). */
+export function nomeAmbiente(ambiente) {
+  return ambiente === "producao" ? "Produção" : "Homologação";
+}
+
+/** Para onde vai o envio, para os textos de revisão e dos eventos (spec 0008, R10). */
+export function destinoSefaz(ambiente) {
+  return ambiente === "producao"
+    ? "a Produção da SEFAZ-SP e tem valor fiscal"
+    : "a homologação da SEFAZ-SP (testes, sem valor fiscal)";
+}
+
+/** Selo "Homologação" das notas de teste (spec 0008, R11); nas de Produção, nada. */
+export function seloHomologacao(ambiente) {
+  return ambiente === "homologacao"
+    ? ' <span class="selo homologacao" title="Nota de testes, sem valor fiscal">Homologação</span>'
+    : "";
+}
+
 export function dataHora(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())

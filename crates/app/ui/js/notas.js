@@ -5,8 +5,8 @@
 // de correção" (autorizada), o selo "CC-e" na lista, o histórico junto dos cancelamentos e o
 // "Consultar na SEFAZ" da carta incerta. O app nunca reenvia sozinho.
 
-import { $, chamar, dataHora, esc, invoke, mostrarErro, reais, toast } from "./util.js";
-import { emitenteAtual } from "./navegacao.js";
+import { $, chamar, dataHora, destinoSefaz, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
+import { ambienteAtual, emitenteAtual } from "./navegacao.js";
 import { corrigirEReenviar } from "./emitir.js";
 
 const ROTULOS = {
@@ -33,7 +33,11 @@ let notas = [];
 /** Detalhe aberto (resposta de `detalhe_nota`). */
 let atual = null;
 
-document.addEventListener("emitente", () => carregarNotas().catch((e) => toast(String(e), true)));
+// Trocado o emitente (ou o ambiente dele), a lista volta ao ambiente atual do emitente (spec 0008, R11).
+document.addEventListener("emitente", () => {
+  $("#notas-ambiente").value = ambienteAtual();
+  carregarNotas().catch((e) => toast(String(e), true));
+});
 document.addEventListener("tela", (ev) => {
   if (ev.detail === "notas") carregarNotas().catch((e) => toast(String(e), true));
 });
@@ -49,7 +53,7 @@ async function carregarNotas() {
     corpo.innerHTML = `<tr><td colspan="6" class="vazio">Cadastre um emitente e escolha-o no topo.</td></tr>`;
     return;
   }
-  notas = await invoke("listar_notas", { empresaId });
+  notas = await invoke("listar_notas", { empresaId, ambiente: $("#notas-ambiente").value });
   renderizarLista();
 }
 
@@ -66,15 +70,20 @@ function renderizarLista() {
         <td>${esc(n.destinatarioNome)}</td>
         <td class="num">${esc(reais(n.valorTotalCentavos))}</td>
         <td class="dado">${esc(dataHora(n.emitidaEm))}</td>
-        <td>${selo(n.situacao)}${n.temCartaCorrecao ? ' <span class="selo cce" title="Com carta de correção registrada">CC-e</span>' : ""}</td>
+        <td>${selo(n.situacao)}${n.temCartaCorrecao ? ' <span class="selo cce" title="Com carta de correção registrada">CC-e</span>' : ""}${seloHomologacao(n.ambiente)}</td>
         <td><button type="button" class="botao pequeno" data-i="${i}">Abrir</button></td>
       </tr>`,
         )
         .join("")
-    : `<tr><td colspan="6" class="vazio">${notas.length ? "Nenhuma nota nesta situação." : "Nenhuma nota emitida por este emitente."}</td></tr>`;
+    : `<tr><td colspan="6" class="vazio">${
+        notas.length
+          ? "Nenhuma nota nesta situação."
+          : `Nenhuma nota em ${nomeAmbiente($("#notas-ambiente").value)} deste emitente.`
+      }</td></tr>`;
 }
 
 $("#notas-filtro").addEventListener("change", renderizarLista);
+$("#notas-ambiente").addEventListener("change", () => carregarNotas().catch((e) => toast(String(e), true)));
 
 $("#lista-notas").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-i]");
@@ -125,7 +134,7 @@ function renderizar() {
   const n = atual.nota;
   $("#titulo-nota").textContent = `NF-e série ${n.serie} número ${n.numero}`;
   $("#nota-resumo").textContent = `${n.destinatarioNome} · R$ ${reais(n.valorTotalCentavos)} · emitida em ${dataHora(n.emitidaEm)}`;
-  $("#nota-situacao").innerHTML = `<p>${selo(n.situacao)}</p>${orientacao(n)}`;
+  $("#nota-situacao").innerHTML = `<p>${selo(n.situacao)}${seloHomologacao(n.ambiente)}</p>${orientacao(n)}`;
   const linhas = [
     ["Chave de acesso", `<span class="dado">${esc(n.chave)}</span>`],
     ["Protocolo", n.protocolo ? `<span class="dado">${esc(n.protocolo)}</span>` : "—"],
@@ -244,6 +253,9 @@ $("#nota-cancelar").addEventListener("click", async () => {
     $("#cancelar-quadro").innerHTML = `<div class="quadro">${linhas
       .map(([l, v]) => `<div class="caixa c12"><span class="legenda">${esc(l)}</span><span class="valor">${v}</span></div>`)
       .join("")}</div>`;
+    $("#cancelar-ajuda").textContent = `O pedido de cancelamento (evento 110111) vai para ${destinoSefaz(
+      atual.nota.ambiente,
+    )}. Fechar este diálogo não grava nem envia nada.`;
     $("#cancelar-prazo").hidden = !p.avisoPrazo;
     $("#cancelar-prazo").textContent = p.avisoPrazo ? `Atenção: ${p.avisoPrazo}.` : "";
     $("#cancelar-justificativa").value = "";
@@ -337,6 +349,9 @@ $("#nota-corrigir").addEventListener("click", async () => {
     $("#carta-quadro").innerHTML = `<div class="quadro">${linhas
       .map(([l, v]) => `<div class="caixa c12"><span class="legenda">${esc(l)}</span><span class="valor">${v}</span></div>`)
       .join("")}</div>`;
+    $("#carta-ajuda").textContent = `A carta de correção (evento 110110) vai para ${destinoSefaz(
+      atual.nota.ambiente,
+    )}. Fechar este diálogo não grava nem envia nada.`;
     $("#carta-condicoes").textContent = p.condicoesDeUso;
     // R2: a nova carta substitui as anteriores, então começa com a última registrada.
     $("#carta-substitui").hidden = p.correcaoAnterior == null;

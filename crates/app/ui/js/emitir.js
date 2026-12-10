@@ -1,8 +1,8 @@
 // Emissão (spec 0003, R5 a R9; spec 0004, R3 a R5): formulário com linhas de item, revisão sem
-// gravar nada e confirmação, que reserva o número e envia à homologação SP. Também serve para
+// gravar nada e confirmação, que reserva o número e envia à SEFAZ-SP do ambiente do emitente. Também serve para
 // corrigir e reenviar a nota rejeitada.
 
-import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, reais, toast } from "./util.js";
+import { $, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { emitenteAtual, irPara } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -257,7 +257,7 @@ export async function corrigirEReenviar(nota, formulario) {
   irPara("emitir");
   // As listas de escolha precisam estar carregadas antes de marcar o destinatário e os produtos.
   await carregar();
-  reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero };
+  reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero, ambiente: nota.ambiente };
   if (formulario) {
     campo("destinatarioId").value = String(formulario.destinatarioId);
     // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5).
@@ -308,9 +308,12 @@ const caixa = (legenda, valor, colunas = 3, classe = "") =>
 function mostrarRevisao(r) {
   const serie = reenvio ? reenvio.serie : r.serie;
   const numero = reenvio ? reenvio.numero : r.numero;
+  // O reenvio vai ao ambiente da nota; a emissão, ao do emitente (spec 0008, R6, R10).
+  const ambiente = reenvio ? reenvio.ambiente : r.ambiente;
+  $("#revisao-ajuda").textContent = `Ao confirmar, o número é reservado e a NF-e vai para ${destinoSefaz(ambiente)}.`;
   $("#revisao-quadro").innerHTML = `
     <div class="quadro">
-      <div class="titulo-quadro">NF-e modelo 55 · homologação SP</div>
+      <div class="titulo-quadro">NF-e modelo 55 · ${esc(nomeAmbiente(ambiente))} SP${seloHomologacao(ambiente)}</div>
       ${caixa("Série", esc(serie), 2)}${caixa("Número", esc(numero), 2)}
       ${caixa("Natureza da operação", esc(r.naturezaOperacao), 8)}
       ${caixa("Emitente", `${esc(r.emitente)}<br><span class="dado">${esc(documento(r.emitenteCnpj))}</span>`, 6)}

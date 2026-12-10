@@ -111,7 +111,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - concorrência com `EmAndamento`.
   - Verificar: `just test -p emissor-nfe --test ambiente`
 
-- [ ] **T10** — comandos Tauri e interface
+- [x] **T10** — comandos Tauri e interface
   - Requisitos: R1, R3, R5, R10, R11
   - Arquivos: `crates/app/src/{comandos,main}.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/{navegacao,empresas,detalhe,emitir,notas}.js`, `crates/app/ui/estilo.css`
   - Teste: a regra fica coberta pelos testes de serviço (filtro da lista na T5 e na T7, `Revisao.ambiente` na T7); CA14 e CA15 entram no roteiro manual.
@@ -144,3 +144,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T7: a confirmação recebe `Esperado { ambiente, serie, numero }` em vez de três parâmetros soltos. O reenvio usa o ambiente **da nota** (é onde o número está reservado), porque a spec não diz qual. A consulta cruzada do CA9 (nota incerta de um ambiente, com o emitente no outro) não acontece, porque o R4 impede a troca com envio sem resposta; por isso a consulta é provada no ambiente da nota em Produção. O detalhe da auditoria `status_consultado` passa a começar por `ambiente …;`. `emitir.js` já manda o ambiente e a série esperados.
 - T8: a barreira não entrou em `motivos_de_bloqueio`, porque o reenvio usa o ambiente da nota e não o do emitente. A disponibilidade, a revisão e a confirmação conferem a barreira no ambiente do emitente; o reenvio confere no ambiente da nota. Os testes do CA13 ficaram em `app/tests/producao.rs`, e a nova `certificado_valido_em_2027` garante que o certificado de teste não vence antes da data.
 - T9: entrou `Banco::conferir_nova_numeracao`, que confere a numeração pedida antes de consultar a SEFAZ (o CA4 exige recusar sem consultar). `PreparoAtivacao.pendencia` mostra o envio sem resposta já no diálogo. O CNPJ alfanumérico em minúsculas fica coberto pelo teste de unidade `cnpj_confere`, porque o cenário do app tem CNPJ numérico. Os casos de cancelamento e CC-e pendentes do CA5 estão em `nfe-db/tests/ambiente.rs`.
+- T10: o JS passou no `node --check`. O app não foi aberto pelo agente, porque usaria o cofre e o banco reais; a conferência visual (CA14, CA15) fica no roteiro. Fora do plano: a lista de emitentes mostra o selo "Produção", e a revisão de um reenvio mostra o ambiente da nota.
