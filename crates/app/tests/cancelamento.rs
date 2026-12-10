@@ -47,6 +47,7 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
     )
     .await
     .unwrap()
+    .valor
 }
 
 async fn autorizada(c: &Cenario) -> Nota {

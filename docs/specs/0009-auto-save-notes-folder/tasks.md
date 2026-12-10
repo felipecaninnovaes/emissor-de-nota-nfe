@@ -47,7 +47,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - o cofre não bloqueia enquanto há `GravacaoEmAndamento`.
   - Verificar: `just test -p emissor-nfe --test pasta_notas`
 
-- [ ] **T5** — `ComAviso` e gravação automática na emissão, no reenvio e na consulta
+- [x] **T5** — `ComAviso` e gravação automática na emissão, no reenvio e na consulta
   - Requisitos: R4a, R7
   - Arquivos: `crates/app/src/servicos/notas.rs`, `crates/app/src/comandos.rs`, testes afetados em `crates/app/tests/`
   - Teste, em `tests/pasta_notas.rs` com a `SefazSimulada`:
@@ -113,3 +113,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T3: a montagem saiu como `documentos_da_nota` (os XMLs) e `DocumentosNota::danfe`, que só é chamado quando o DANFE vai ser gravado. O teste do CA16 foi para a T5, porque só existe pasta das notas depois da gravação automática.
+- T5: o CA16 entrou em `tests/pasta_notas.rs`. Os testes de fluxo, que criam o estado à mão, passaram a chamar `comum::usar_pasta_temporaria`, para nenhum teste gravar na pasta Documentos de quem os roda. O `emite_com_990_linhas` desliga as fontes: o limite de 60 s é da montagem, da assinatura e do envio, e o DANFE de dezenas de folhas, gerado depois do desfecho, ficaria dentro da medida em modo de depuração.

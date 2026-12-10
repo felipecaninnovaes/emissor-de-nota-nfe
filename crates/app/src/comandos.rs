@@ -8,6 +8,7 @@ use emissor_nfe::cep::DadosCep;
 use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::ambiente::{self, PreparoAtivacao};
+use emissor_nfe::servicos::arquivamento::ComAviso;
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -299,7 +300,7 @@ pub async fn confirmar_emissao(
     ambiente_esperado: Ambiente,
     serie_esperada: u16,
     numero_esperado: u32,
-) -> R<Nota> {
+) -> R<ComAviso<Nota>> {
     let esperado = Esperado {
         ambiente: ambiente_esperado,
         serie: serie_esperada,
@@ -334,7 +335,12 @@ pub async fn detalhe_nota(estado: State<'_, Estado>, nota_id: i64) -> R<DetalheN
 
 /// Reenvia a nota rejeitada com o formulário corrigido, com a mesma série e o mesmo número.
 #[tauri::command]
-pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formulario: FormularioEmissao) -> R<Nota> {
+pub async fn reenviar_nota(
+    app: AppHandle,
+    empresa_id: i64,
+    nota_id: i64,
+    formulario: FormularioEmissao,
+) -> R<ComAviso<Nota>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::reenviar(
@@ -353,7 +359,7 @@ pub async fn reenviar_nota(app: AppHandle, empresa_id: i64, nota_id: i64, formul
 
 /// "Consultar na SEFAZ" da nota incerta.
 #[tauri::command]
-pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<Nota> {
+pub async fn consultar_nota(app: AppHandle, empresa_id: i64, nota_id: i64) -> R<ComAviso<Nota>> {
     em_thread_bloqueante(move || async move {
         let validador = xsd::validador(&app.state::<Estado>().dados)?;
         notas::consultar(&app.state::<Estado>(), empresa_id, nota_id, &validador, cliente_sefaz).await

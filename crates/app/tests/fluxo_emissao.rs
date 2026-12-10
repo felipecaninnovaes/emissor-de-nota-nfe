@@ -44,6 +44,7 @@ async fn emitir(estado: &Estado, empresa: i64, f: FormularioEmissao, resposta: R
     })
     .await
     .unwrap()
+    .valor
 }
 
 fn sem_fontes() -> Result<Fontes, ErroFonte> {
@@ -64,6 +65,7 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
     registro::iniciar(&dir);
     let estado = Estado::novo(dir.clone());
     cofre::criar(&estado, SENHA.into()).await.unwrap();
+    comum::usar_pasta_temporaria(&estado).await;
 
     // Cadastros.
     let empresa = empresas::salvar(&estado, None, formulario_empresa()).await.unwrap().id;

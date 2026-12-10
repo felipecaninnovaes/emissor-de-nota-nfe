@@ -115,18 +115,22 @@ pub async fn estado_aberto(nome: &str) -> Estado {
     let dir = std::env::temp_dir().join(format!("emissor-nfe-app-{nome}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let estado = Estado::novo(dir.clone());
+    let estado = Estado::novo(dir);
     cofre::criar(&estado, SENHA.into()).await.unwrap();
-    // Spec 0009: a pasta das notas de todo teste fica na pasta temporária dele, nunca na pasta
-    // Documentos de quem roda os testes.
+    usar_pasta_temporaria(&estado).await;
+    estado
+}
+
+/// Spec 0009: a pasta das notas de todo teste fica na pasta temporária dele ([`raiz_notas`]),
+/// nunca na pasta Documentos de quem roda os testes. Chamar logo depois de criar o cofre.
+pub async fn usar_pasta_temporaria(estado: &Estado) {
     estado
         .sessao()
         .unwrap()
         .banco
-        .definir_configuracao(arquivamento::CHAVE_PASTA, dir.join("notas").to_str().unwrap())
+        .definir_configuracao(arquivamento::CHAVE_PASTA, raiz_notas(estado).to_str().unwrap())
         .await
         .unwrap();
-    estado
 }
 
 /// A pasta raiz das notas do teste (spec 0009).

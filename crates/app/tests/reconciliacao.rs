@@ -51,6 +51,7 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
     )
     .await
     .unwrap()
+    .valor
 }
 
 async fn consultar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>) -> (Nota, SefazSimulada) {
@@ -58,7 +59,7 @@ async fn consultar(c: &Cenario, nota: &Nota, resposta: Result<String, ErroSefaz>
     let nota = notas::consultar(&c.estado, c.empresa, nota.id, &ValidadorAceita, |_, _| Ok(&sefaz))
         .await
         .unwrap();
-    (nota, sefaz)
+    (nota.valor, sefaz)
 }
 
 async fn reenviar(
@@ -68,7 +69,9 @@ async fn reenviar(
     resposta: Result<String, ErroSefaz>,
 ) -> Result<Nota, String> {
     let sefaz = SefazSimulada::com(vec![resposta]);
-    notas::reenviar(&c.estado, c.empresa, nota.id, f, &ValidadorAceita, |_, _| Ok(&sefaz)).await
+    notas::reenviar(&c.estado, c.empresa, nota.id, f, &ValidadorAceita, |_, _| Ok(&sefaz))
+        .await
+        .map(|r| r.valor)
 }
 
 /// CA15: a rejeitada corrigida e reenviada usa a mesma série e o mesmo número com outra chave, e o
@@ -370,6 +373,7 @@ async fn emitir_com(c: &Cenario, respostas: Vec<Result<String, ErroSefaz>>) -> N
     )
     .await
     .unwrap()
+    .valor
 }
 
 /// R10 em todos os formatos da 539: a chave do `xMotivo` é de uma tentativa anterior; a consulta vai

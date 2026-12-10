@@ -34,6 +34,7 @@ async fn emitir(estado: &Estado, empresa: i64, f: FormularioEmissao) -> Nota {
     })
     .await
     .unwrap()
+    .valor
 }
 
 async fn corrigir(
@@ -64,6 +65,7 @@ async fn carta_correcao_sem_correcao_xml_nem_segredo_em_auditoria_ou_log() {
     registro::iniciar(&dir);
     let estado = Estado::novo(dir.clone());
     cofre::criar(&estado, SENHA.into()).await.unwrap();
+    comum::usar_pasta_temporaria(&estado).await;
 
     let empresa = empresas::salvar(&estado, None, formulario_empresa()).await.unwrap().id;
     let arquivo = certificados::registrar_arquivo(&estado, pfx_de_teste());

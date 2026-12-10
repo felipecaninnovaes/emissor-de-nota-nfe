@@ -71,7 +71,7 @@ async fn emitir_com(c: &Cenario, respostas: Vec<Result<String, ErroSefaz>>) -> (
     )
     .await
     .unwrap();
-    (nota, sefaz)
+    (nota.valor, sefaz)
 }
 
 /// CA2 e CA10: com a nota 1 da série 1 em homologação, a nota 1 da série 1 de Produção é aceita, vai

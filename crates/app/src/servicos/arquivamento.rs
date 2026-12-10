@@ -101,6 +101,24 @@ async fn auditar_troca(banco: &Banco, anterior: &Path, nova: &Path) -> R<()> {
     Ok(())
 }
 
+/// O que um serviço devolve à interface, com o aviso da pasta das notas, se a gravação falhou
+/// (R7). No JSON, os campos de `valor` e `avisoPasta`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComAviso<T> {
+    #[serde(flatten)]
+    pub valor: T,
+    pub aviso_pasta: Option<String>,
+}
+
+impl<T> std::ops::Deref for ComAviso<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.valor
+    }
+}
+
 /// O que a gravação de uma nota fez.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResultadoGravacao {
@@ -121,6 +139,29 @@ pub async fn gravar(estado: &Estado, nota_id: i64, substituir_danfe: bool) -> R<
     let banco = estado.sessao()?.banco;
     let nota = banco.nota(nota_id).await.map_err(texto)?;
     gravar_nota(estado, &banco, &nota, substituir_danfe).await
+}
+
+/// Depois de um desfecho gravado no banco: grava a nota e devolve o aviso para a interface, se
+/// houver (R4, R7). Nunca falha: um erro vira aviso.
+pub(crate) async fn aviso_apos_desfecho(estado: &Estado, nota_id: i64, substituir_danfe: bool) -> Option<String> {
+    match gravar(estado, nota_id, substituir_danfe).await {
+        Ok(ResultadoGravacao::ComProblema(aviso)) | Err(aviso) => Some(aviso),
+        Ok(_) => None,
+    }
+}
+
+/// Depois do desfecho de uma emissão, reenvio ou consulta (R4a): grava a nota autorizada ou
+/// denegada; as demais não vão para a pasta (CA6).
+pub(crate) async fn apos_emissao(estado: &Estado, nota: Nota) -> ComAviso<Nota> {
+    let aviso = if matches!(nota.situacao, Situacao::Autorizada | Situacao::Denegada) {
+        aviso_apos_desfecho(estado, nota.id, false).await
+    } else {
+        None
+    };
+    ComAviso {
+        valor: nota,
+        aviso_pasta: aviso,
+    }
 }
 
 pub(crate) async fn gravar_nota(

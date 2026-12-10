@@ -45,6 +45,7 @@ async fn emitir(c: &Cenario, sefaz: &SefazSimulada) -> Result<nfe_db::notas::Not
         |_, _| Ok(sefaz),
     )
     .await
+    .map(|r| r.valor)
 }
 
 /// CA1: sem responsável técnico a emissão fica indisponível; configurado, fica disponível.
@@ -619,7 +620,10 @@ async fn autorizada_com_tres_itens() {
 /// Spec 0004, restrição de desempenho e limite: 990 linhas são montadas, assinadas e enviadas.
 #[tokio::test]
 async fn emite_com_990_linhas() {
-    let c = cenario("emissao-0004-990").await;
+    let mut c = cenario("emissao-0004-990").await;
+    // O limite é da montagem, assinatura e envio; o DANFE de dezenas de folhas gravado na pasta
+    // das notas (spec 0009) fica fora da medida.
+    c.estado.fontes_danfe = || Err(nfe_pdf::ErroFonte::NaoEncontrada("Liberation Sans", "teste".into()));
     let extras = produtos_extras(&c, nfe_xml::MAX_ITENS).await;
     let f = FormularioEmissao {
         itens: extras.iter().map(|&p| linha(p, "1", "1,00")).collect(),

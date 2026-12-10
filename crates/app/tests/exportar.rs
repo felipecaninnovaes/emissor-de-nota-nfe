@@ -31,6 +31,7 @@ async fn emitir(c: &Cenario, c_stat: &str, x_motivo: &str) -> Nota {
     })
     .await
     .unwrap()
+    .valor
 }
 
 fn pasta(nome: &str) -> PathBuf {

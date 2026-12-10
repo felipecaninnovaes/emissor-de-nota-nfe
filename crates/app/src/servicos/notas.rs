@@ -21,7 +21,8 @@ use nfe_xml::{Esquema, ValidadorXsd};
 use crate::emissao::barreira;
 use crate::emissao::desfecho::{self, AposEnvio};
 use crate::emissao::montagem::{self, Esperado, FormularioEmissao, Montada, Revisao};
-use crate::estado::EmAndamento;
+use crate::estado::{EmAndamento, GravacaoEmAndamento};
+use crate::servicos::arquivamento::{self, ComAviso};
 use crate::{Estado, R, Sessao, texto};
 
 /// Se o emitente pode emitir agora e, se não, por quê (R1, R10; casos de borda do certificado).
@@ -282,7 +283,7 @@ pub async fn confirmar<S, F, V>(
     esperado: Esperado,
     validador: &V,
     cliente: F,
-) -> R<Nota>
+) -> R<ComAviso<Nota>>
 where
     S: Sefaz,
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
@@ -291,8 +292,29 @@ where
     confirmar_em(estado, empresa_id, formulario, esperado, Utc::now(), validador, cliente).await
 }
 
-/// Como [`confirmar`], com a data que decide se o certificado está vencido.
+/// Como [`confirmar`], com a data que decide se o certificado está vencido. A nota autorizada ou
+/// denegada é gravada na pasta das notas depois do desfecho, já sem ocupar o emitente (spec 0009).
 pub async fn confirmar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    esperado: Esperado,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<Nota>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    // Desde antes do envio: "Bloquear" não fecha o banco entre o desfecho e a gravação.
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let nota = confirmar_sem_pasta(estado, empresa_id, formulario, esperado, agora, validador, cliente).await?;
+    Ok(arquivamento::apos_emissao(estado, nota).await)
+}
+
+async fn confirmar_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     formulario: FormularioEmissao,
@@ -381,7 +403,7 @@ pub async fn reenviar<S, F, V>(
     formulario: FormularioEmissao,
     validador: &V,
     cliente: F,
-) -> R<Nota>
+) -> R<ComAviso<Nota>>
 where
     S: Sefaz,
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
@@ -392,6 +414,25 @@ where
 
 /// Como [`reenviar`], com o relógio injetado (validade do certificado e barreira de 2027).
 pub async fn reenviar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    formulario: FormularioEmissao,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<Nota>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let nota = reenviar_sem_pasta(estado, empresa_id, nota_id, formulario, agora, validador, cliente).await?;
+    Ok(arquivamento::apos_emissao(estado, nota).await)
+}
+
+async fn reenviar_sem_pasta<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
     nota_id: i64,
@@ -469,7 +510,30 @@ where
 
 /// "Consultar na SEFAZ" da nota incerta (R10): consulta pela chave da última tentativa ou, se o
 /// envio voltou com 539 (no lote, no `protNFe` ou no recibo), pela chave do `xMotivo`. Nunca reenvia.
-pub async fn consultar<S, F, V>(estado: &Estado, empresa_id: i64, nota_id: i64, validador: &V, cliente: F) -> R<Nota>
+pub async fn consultar<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    validador: &V,
+    cliente: F,
+) -> R<ComAviso<Nota>>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let nota = consultar_sem_pasta(estado, empresa_id, nota_id, validador, cliente).await?;
+    Ok(arquivamento::apos_emissao(estado, nota).await)
+}
+
+async fn consultar_sem_pasta<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    validador: &V,
+    cliente: F,
+) -> R<Nota>
 where
     S: Sefaz,
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,

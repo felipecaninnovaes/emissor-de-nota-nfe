@@ -78,6 +78,7 @@ async fn emitir(c: &Cenario, resposta: Result<String, ErroSefaz>) -> Nota {
     )
     .await
     .unwrap()
+    .valor
 }
 
 /// Recusada antes da SEFAZ: nada foi pedido, o emitente segue em homologação e a recusa está na

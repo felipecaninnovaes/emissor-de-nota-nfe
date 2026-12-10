@@ -34,6 +34,7 @@ async fn producao_com_ambiente_e_sem_segredo_em_auditoria_ou_log() {
     registro::iniciar(&dir);
     let estado = Estado::novo(dir.clone());
     cofre::criar(&estado, SENHA.into()).await.unwrap();
+    comum::usar_pasta_temporaria(&estado).await;
 
     let empresa = empresas::salvar(&estado, None, formulario_empresa()).await.unwrap().id;
     let arquivo = certificados::registrar_arquivo(&estado, pfx_de_teste());

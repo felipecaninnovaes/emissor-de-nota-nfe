@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use comum::*;
 use emissor_nfe::emissao::montagem::FormularioEmissao;
 use emissor_nfe::pasta_notas;
-use emissor_nfe::servicos::arquivamento::{self, ResultadoGravacao};
-use emissor_nfe::servicos::{cancelamento, notas};
+use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResultadoGravacao};
+use emissor_nfe::servicos::{cancelamento, exportar, notas};
 use nfe_core::ChaveAcesso;
-use nfe_db::notas::{Nota, TipoXml};
+use nfe_db::notas::{Nota, Situacao, TipoXml};
 use nfe_pdf::{ErroFonte, Fontes};
 use nfe_sefaz::ErroSefaz;
 use nfe_xml::retornos::exemplos::*;
@@ -43,6 +43,7 @@ async fn emitir(c: &Cenario, numero: u32, (c_stat, x_motivo): (&str, &str)) -> N
     )
     .await
     .unwrap()
+    .valor
 }
 
 /// Cancela a nota com a resposta dada.
@@ -350,4 +351,186 @@ async fn ca10_conflito_grava_os_demais() {
     assert!(matches!(r, ResultadoGravacao::ComProblema(_)), "{r:?}");
     assert_eq!(std::fs::read(&xml).unwrap(), b"outro");
     assert!(pasta.join(format!("{}-danfe.pdf", nota.chave)).exists());
+}
+
+/// Emite a nota `numero` com a resposta dada e devolve o retorno do serviço, com o aviso.
+async fn emitir_com(c: &Cenario, numero: u32, resposta: Result<String, ErroSefaz>) -> ComAviso<Nota> {
+    let sefaz = SefazSimulada::com(vec![resposta]);
+    notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(numero),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+}
+
+fn autorizado(chave: &str) -> String {
+    prot_nfe(chave, "100", "Autorizado o uso da NF-e", Some("135260000000009"))
+}
+
+/// Confere a pasta da autorizada: o procNFe byte a byte e o DANFE sem a marca "CANCELADA".
+async fn confere_autorizada(c: &Cenario, nota: &Nota) {
+    let pasta = pasta_da_nota(c, nota);
+    let xml = pasta.join(format!("{}-procNFe.xml", nota.chave));
+    let proc = proc_guardado(c, nota).await;
+    assert_eq!(std::fs::read(&xml).unwrap(), proc);
+    if com_fontes() {
+        let proc = String::from_utf8(proc).unwrap();
+        assert_eq!(
+            std::fs::read(pasta.join(format!("{}-danfe.pdf", nota.chave))).unwrap(),
+            nfe_pdf::gerar_danfe(&proc, &Fontes::do_sistema().unwrap()).unwrap()
+        );
+    }
+}
+
+/// CA4: "Confirmar e emitir" autorizada grava o procNFe e o DANFE, sem clique e sem aviso.
+#[tokio::test]
+async fn ca4_confirmar_grava_a_autorizada() {
+    let c = cenario("pasta-ca4-confirmar").await;
+    let r = emitir_com(&c, 1, Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))).await;
+    assert_eq!(r.situacao, Situacao::Autorizada);
+    if com_fontes() {
+        assert_eq!(r.aviso_pasta, None);
+    }
+    confere_autorizada(&c, &r).await;
+}
+
+/// CA4 e CA6: a rejeitada não vai para a pasta; corrigida e reenviada, a autorizada vai.
+#[tokio::test]
+async fn ca4_reenviar_grava_a_autorizada() {
+    let c = cenario("pasta-ca4-reenviar").await;
+    let rejeitada = emitir_com(&c, 1, Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))).await;
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+    assert_eq!(rejeitada.aviso_pasta, None);
+    assert!(nomes(&raiz_notas(&c.estado)).is_empty());
+
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))]);
+    let r = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.situacao, Situacao::Autorizada);
+    confere_autorizada(&c, &r).await;
+}
+
+/// CA4 e CA6: a incerta não vai para a pasta; o "Consultar na SEFAZ" que a resolve como
+/// autorizada grava.
+#[tokio::test]
+async fn ca4_consultar_a_incerta_grava() {
+    let c = cenario("pasta-ca4-consultar").await;
+    let incerta = emitir_com(&c, 1, Err(ErroSefaz::Incerto("timeout".into()))).await;
+    assert_eq!(incerta.situacao, Situacao::Incerta);
+    assert!(nomes(&raiz_notas(&c.estado)).is_empty());
+
+    let prot = autorizado(&incerta.chave);
+    let sefaz = SefazSimulada::com(vec![Ok(ret_cons_sit(
+        &incerta.chave,
+        "100",
+        "Autorizado o uso da NF-e",
+        &prot,
+    ))]);
+    let r = notas::consultar(&c.estado, c.empresa, incerta.id, &ValidadorAceita, |_, _| Ok(&sefaz))
+        .await
+        .unwrap();
+    assert_eq!(r.situacao, Situacao::Autorizada);
+    confere_autorizada(&c, &r).await;
+}
+
+/// CA5: a denegada grava só o procNFe.
+#[tokio::test]
+async fn ca5_denegada_so_procnfe() {
+    let c = cenario("pasta-ca5").await;
+    let prot = prot_nfe("{CHAVE}", DENEGADA.0, DENEGADA.1, Some("135260000000001"));
+    let r = emitir_com(&c, 1, Ok(ret_envi_protocolo(&prot))).await;
+    assert_eq!(r.situacao, Situacao::Denegada);
+    assert_eq!(r.aviso_pasta, None);
+    assert_eq!(nomes(&pasta_da_nota(&c, &r)), [format!("{}-procNFe.xml", r.chave)]);
+}
+
+/// CA11: com a raiz em que não se pode escrever, a nota fica autorizada no banco e o retorno traz
+/// o aviso com o motivo e o caminho.
+#[tokio::test]
+async fn ca11_emissao_autorizada_com_aviso() {
+    let c = cenario("pasta-ca11-emissao").await;
+    let arquivo = c.estado.dados.join("raiz-arquivo");
+    std::fs::write(&arquivo, b"x").unwrap();
+    let banco = c.estado.sessao().unwrap().banco;
+    banco
+        .definir_configuracao(arquivamento::CHAVE_PASTA, arquivo.to_str().unwrap())
+        .await
+        .unwrap();
+    let r = emitir_com(&c, 1, Ok(ret_envi_protocolo(&autorizado("{CHAVE}")))).await;
+    assert_eq!(r.situacao, Situacao::Autorizada);
+    assert_eq!(banco.nota(r.id).await.unwrap().situacao, Situacao::Autorizada);
+    let aviso = r.aviso_pasta.as_deref().expect("aviso");
+    assert!(aviso.contains(&arquivo.display().to_string()), "{aviso}");
+    assert_eq!(auditoria(&c, "nfe_gravacao_na_pasta_falhou").await.len(), 1);
+    // A interface recebe os campos da nota e o aviso.
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(json["situacao"], "autorizada");
+    assert_eq!(json["avisoPasta"], aviso);
+}
+
+/// CA14: depois de trocar a raiz, a próxima nota vai para a pasta nova, e a da pasta antiga fica.
+#[tokio::test]
+async fn ca14_troca_da_raiz_vale_para_as_proximas() {
+    let mut c = cenario("pasta-ca14").await;
+    c.estado.fontes_danfe = sem_fontes;
+    let prot = prot_nfe("{CHAVE}", DENEGADA.0, DENEGADA.1, Some("135260000000001"));
+    let primeira = emitir_com(&c, 1, Ok(ret_envi_protocolo(&prot))).await;
+    let antiga = pasta_da_nota(&c, &primeira).join(format!("{}-procNFe.xml", primeira.chave));
+    assert!(antiga.exists());
+
+    let nova_raiz = c.estado.dados.join("nova-raiz");
+    std::fs::create_dir_all(&nova_raiz).unwrap();
+    arquivamento::definir(&c.estado, &nova_raiz).await.unwrap();
+    let segunda = emitir_com(&c, 2, Ok(ret_envi_protocolo(&prot))).await;
+    let na_nova = pasta_notas::pasta_mes(
+        &nova_raiz,
+        segunda.ambiente,
+        &formulario_empresa().razao_social,
+        &formulario_empresa().cnpj,
+        ChaveAcesso::parse(&segunda.chave).unwrap().ano_mes(),
+    );
+    assert_eq!(nomes(&na_nova), [format!("{}-procNFe.xml", segunda.chave)]);
+    assert!(antiga.exists());
+    assert!(
+        !pasta_da_nota(&c, &segunda)
+            .join(format!("{}-procNFe.xml", segunda.chave))
+            .exists()
+    );
+}
+
+/// CA16: exportar para outra pasta funciona como antes; para a própria pasta das notas, é recusado
+/// por já existirem os arquivos, sem sobrescrever.
+#[tokio::test]
+async fn ca16_exportacao_manual_mantida() {
+    let mut c = cenario("pasta-ca16").await;
+    c.estado.fontes_danfe = sem_fontes;
+    let prot = prot_nfe("{CHAVE}", DENEGADA.0, DENEGADA.1, Some("135260000000001"));
+    let nota = emitir_com(&c, 1, Ok(ret_envi_protocolo(&prot))).await;
+    let pasta = pasta_da_nota(&c, &nota);
+    let xml = pasta.join(format!("{}-procNFe.xml", nota.chave));
+    let antes = std::fs::read(&xml).unwrap();
+
+    let erro = exportar::exportar(&c.estado, c.empresa, nota.id, &pasta)
+        .await
+        .unwrap_err();
+    assert!(erro.contains("nada foi sobrescrito"), "{erro}");
+    assert_eq!(std::fs::read(&xml).unwrap(), antes);
+
+    let outra = c.estado.dados.join("exportada");
+    std::fs::create_dir_all(&outra).unwrap();
+    let r = exportar::exportar(&c.estado, c.empresa, nota.id, &outra).await.unwrap();
+    assert_eq!(r.arquivos, [format!("{}-procNFe.xml", nota.chave)]);
 }
