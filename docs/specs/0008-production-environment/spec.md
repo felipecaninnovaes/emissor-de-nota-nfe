@@ -1,6 +1,6 @@
 # 0008 — Emissão em Produção na SEFAZ-SP
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-10
 - **ADRs relacionados:** [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0010](../../adr/0010-cancellation-table-and-derived-status.md); ADR novo a escrever no `/plan` (ligar a Produção e a numeração por ambiente)
@@ -99,3 +99,4 @@ Os testes de serviço usam uma `Sefaz` falsa; nenhum teste automatizado fala com
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-10 | Questões em aberto marcadas como resolvidas (URLs, esquema e ambiente das notas antigas no plano e na ADR 0011; CSRT sem exigência pública conhecida em SP, com conferência no roteiro); status "implementada" | Implementação concluída (`/implement 0008`) |
