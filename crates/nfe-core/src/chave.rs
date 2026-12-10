@@ -152,6 +152,13 @@ impl ChaveAcesso {
         self.0.as_bytes()[43] - b'0'
     }
 
+    /// Ano e mês de emissão (`AAMM`, posições 3–6), com o ano em 20AA: `montar` só aceita
+    /// 2000 a 2099.
+    pub fn ano_mes(&self) -> (i32, u32) {
+        let ano: i32 = self.0[2..4].parse().expect("chave validada");
+        (2000 + ano, self.0[4..6].parse().expect("chave validada"))
+    }
+
     /// Série (posições 23–25).
     pub fn serie(&self) -> u16 {
         self.0[22..25].parse().expect("chave validada")
@@ -225,6 +232,22 @@ mod tests {
             "352612".to_string() + "12ABC34501DE35" + "550010000001231123456781"
         );
         assert_eq!(ChaveAcesso::parse(chave.as_str()).unwrap(), chave);
+    }
+
+    #[test]
+    fn ano_mes() {
+        let cnpj = Cnpj::parse("11222333000181").unwrap();
+        let chave = ChaveAcesso::montar(&campos(&cnpj)).unwrap();
+        assert_eq!(chave.ano_mes(), (2026, 12));
+        let janeiro = CamposChave {
+            ano: 2027,
+            mes: 1,
+            ..campos(&cnpj)
+        };
+        assert_eq!(ChaveAcesso::montar(&janeiro).unwrap().ano_mes(), (2027, 1));
+        let alfanumerico = Cnpj::parse("12ABC34501DE35").unwrap();
+        let chave = ChaveAcesso::montar(&campos(&alfanumerico)).unwrap();
+        assert_eq!(chave.ano_mes(), (2026, 12));
     }
 
     #[test]

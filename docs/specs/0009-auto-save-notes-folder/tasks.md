@@ -8,12 +8,12 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T1** — `ChaveAcesso::ano_mes` e `Banco::remover_configuracao`
+- [x] **T1** — `ChaveAcesso::ano_mes` e `Banco::remover_configuracao`
   - Requisitos: R2, R9
-  - Arquivos: `crates/nfe-core/src/chave.rs`, `crates/nfe-db/src/lib.rs`, `crates/nfe-db/tests/`
+  - Arquivos: `crates/nfe-core/src/chave.rs`, `crates/nfe-db/src/lib.rs`
   - Teste:
     - `chave::tests::ano_mes` (o ano sai como 2000 + AA);
-    - `remover_configuracao` apaga a chave, aceita uma chave ausente e recusa `cofre`.
+    - `testes::remover_configuracao` (no `lib.rs` do `nfe-db`): apaga a chave, aceita uma chave ausente e recusa `cofre`.
   - Verificar: `just test -p nfe-core chave`, `just test -p nfe-db configuracao`
 
 - [ ] **T2** — módulo `pasta_notas` (nomes, pasta padrão, gravação atômica e conflito)

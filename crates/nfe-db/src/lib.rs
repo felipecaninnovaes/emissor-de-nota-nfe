@@ -128,6 +128,18 @@ impl Banco {
         Ok(())
     }
 
+    /// Apaga a preferência, que volta ao padrão de quem a lê. Chave ausente não é erro.
+    pub async fn remover_configuracao(&self, chave: &str) -> Resultado<()> {
+        if chave == "cofre" {
+            return Err(ErroBanco::Regra("chave reservada".into()));
+        }
+        sqlx::query("DELETE FROM configuracao WHERE chave = ?")
+            .bind(chave)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Cofre com Argon2 leve para os testes dos crates que usam o banco em memória. Não grava
     /// o cabeçalho: quem precisa de arquivo usa [`Banco::criar_protegido_rapido`].
     #[cfg(any(test, feature = "teste"))]
@@ -383,6 +395,22 @@ mod testes {
         }
         banco.fechar().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn remover_configuracao() {
+        let banco = Banco::em_memoria().await.unwrap();
+        banco.definir_configuracao("pasta_notas", r"D:\Notas").await.unwrap();
+        banco.definir_configuracao("outra", "fica").await.unwrap();
+        banco.remover_configuracao("pasta_notas").await.unwrap();
+        assert_eq!(banco.configuracao("pasta_notas").await.unwrap(), None);
+        assert_eq!(banco.configuracao("outra").await.unwrap().as_deref(), Some("fica"));
+        // Chave ausente: nada a remover, sem erro.
+        banco.remover_configuracao("pasta_notas").await.unwrap();
+        assert!(matches!(
+            banco.remover_configuracao("cofre").await,
+            Err(ErroBanco::Regra(_))
+        ));
     }
 
     #[tokio::test]
