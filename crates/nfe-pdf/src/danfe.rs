@@ -2154,6 +2154,63 @@ mod tests {
         assert!(gerar_danfe_cancelada(PROC, &fontes).unwrap().starts_with(b"%PDF-"));
     }
 
+    /// Spec 0008: o procNFe de Produção (`tpAmb` 1, destinatário com o nome cadastrado).
+    fn em_producao(proc: &str) -> String {
+        assert!(proc.contains("<tpAmb>2</tpAmb>"));
+        proc.replace("<tpAmb>2</tpAmb>", "<tpAmb>1</tpAmb>").replace(
+            "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL",
+            "Cliente Real Ltda",
+        )
+    }
+
+    /// Algum texto da folha tem a marca ou o nome de homologação (busca dentro de cada texto).
+    fn cita_homologacao(folha: &Registro) -> bool {
+        folha
+            .textos
+            .iter()
+            .any(|t| t.contains("SEM VALOR FISCAL") || t.to_uppercase().contains("HOMOLOGA"))
+    }
+
+    /// Spec 0008, CA12: nenhuma folha de nota de Produção tem a marca nem o texto de homologação.
+    #[test]
+    fn producao_sem_marca_de_homologacao() {
+        let Some(fontes) = fontes_ou_pula() else {
+            return;
+        };
+        assert!(!ler(&em_producao(PROC)).unwrap().homologacao);
+        // A busca acha as marcas na nota de homologação: o teste não passa por acaso.
+        let (_, homologacao) = gerar_com_registro(PROC, &fontes, false).unwrap();
+        assert!(cita_homologacao(&homologacao[0]));
+        let (pdf, folhas) = gerar_com_registro(&em_producao(&proc_com(150, 50)), &fontes, false).unwrap();
+        assert!(folhas.len() >= 3);
+        assert_eq!(paginas(&pdf), folhas.len());
+        for (i, folha) in folhas.iter().enumerate() {
+            assert!(!cita_homologacao(folha), "folha {}", i + 1);
+            assert!(!folha.tem("CANCELADA"), "folha {}", i + 1);
+        }
+        assert_eq!(folhas[0].valor("NOME / RAZÃO SOCIAL"), "Cliente Real Ltda");
+    }
+
+    /// Spec 0008, CA12: cancelada em Produção, "CANCELADA" em todas as folhas e nada de homologação.
+    #[test]
+    fn producao_cancelada_tem_a_marca_em_todas_as_folhas() {
+        let Some(fontes) = fontes_ou_pula() else {
+            return;
+        };
+        let (pdf, folhas) = gerar_com_registro(&em_producao(&proc_com(150, 50)), &fontes, true).unwrap();
+        assert!(folhas.len() >= 3);
+        assert_eq!(paginas(&pdf), folhas.len());
+        for (i, folha) in folhas.iter().enumerate() {
+            assert!(folha.tem("CANCELADA"), "folha {}", i + 1);
+            assert!(!cita_homologacao(folha), "folha {}", i + 1);
+        }
+        assert!(
+            gerar_danfe_cancelada(&em_producao(PROC), &fontes)
+                .unwrap()
+                .starts_with(b"%PDF-")
+        );
+    }
+
     #[test]
     fn autorizada_nao_tem_marca_de_cancelada() {
         let Some(folhas) = registro(&proc_com(150, 50)) else {

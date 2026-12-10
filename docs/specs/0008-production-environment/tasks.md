@@ -38,7 +38,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - `nfe-xml/tests/assinaturas.rs` estendido para Produção (`#[ignore]`).
   - Verificar: `just test -p nfe-xml`, `just test -p nfe-poc`, `just test-xml`
 
-- [ ] **T4** — DANFE de nota de Produção
+- [x] **T4** — DANFE de nota de Produção
   - Requisitos: R8
   - Arquivos: `crates/nfe-pdf/src/danfe.rs` (somente testes)
   - Teste (CA12):
