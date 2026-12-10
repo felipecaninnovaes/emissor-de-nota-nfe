@@ -1,12 +1,15 @@
-//! Roteamento pelo ambiente no app (spec 0008, R2, R6, R7, R11; CA2, CA9, CA10, CA15): emissão e
+//! Roteamento pelo ambiente no app (spec 0008, R2, R6, R7, R9, R11; CA2, CA9, CA10, CA13, CA15): emissão e
 //! status no ambiente do emitente, consulta e eventos no ambiente da nota, com a SEFAZ simulada
-//! gravando o ambiente pedido. Nenhum teste fala com a SEFAZ de verdade.
+//! gravando o ambiente pedido, e a barreira de 2027 com o relógio injetado. Nenhum teste fala com
+//! a SEFAZ de verdade.
 
 mod comum;
 
+use chrono::{DateTime, Utc};
 use comum::*;
+use emissor_nfe::emissao::barreira::MENSAGEM_2027;
 use emissor_nfe::emissao::montagem::{Esperado, FormularioEmissao};
-use emissor_nfe::servicos::{cadastros, cancelamento, carta_correcao, notas, status};
+use emissor_nfe::servicos::{cadastros, cancelamento, carta_correcao, empresas, notas, status};
 use nfe_db::Banco;
 use nfe_db::empresas::Ambiente;
 use nfe_db::notas::{Nota, Situacao};
@@ -264,4 +267,175 @@ async fn status_no_ambiente_do_emitente() {
     let auditoria = banco(&c).auditoria(1).await.unwrap();
     assert_eq!(auditoria[0].1, "status_consultado");
     assert_eq!(auditoria[0].3.as_deref(), Some("ambiente producao; cStat 107; tMed 1"));
+}
+
+fn instante(texto: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(texto).unwrap().with_timezone(&Utc)
+}
+
+/// 01/01/2027 00:00 em Brasília e o minuto antes.
+const MEIA_NOITE_2027: &str = "2027-01-01T00:00:00-03:00";
+const ULTIMO_MINUTO_2026: &str = "2026-12-31T23:59:00-03:00";
+
+fn producao(numero: u32) -> Esperado {
+    Esperado {
+        ambiente: Ambiente::Producao,
+        serie: 1,
+        numero,
+    }
+}
+
+/// O `dhEmi` do lote enviado.
+fn dh_emi(lote: &str) -> DateTime<Utc> {
+    let inicio = lote.find("<dhEmi>").unwrap() + "<dhEmi>".len();
+    let fim = lote[inicio..].find("</dhEmi>").unwrap() + inicio;
+    instante(&lote[inicio..fim])
+}
+
+async fn certificado_valido_em_2027(c: &Cenario) {
+    let vence = empresas::detalhe(&c.estado, c.empresa).await.unwrap().certificados[0].valido_ate;
+    assert!(
+        vence > instante("2027-01-02T00:00:00-03:00"),
+        "certificado de teste vence em {vence}"
+    );
+}
+
+/// CA13: em Produção, à 00:00 de 01/01/2027 (Brasília), revisar e confirmar são recusados com a
+/// mensagem das regras de 2027, sem gravar nem enviar; às 23:59 de 31/12/2026 a emissão segue.
+#[tokio::test]
+async fn ca13_barreira_de_2027_na_emissao() {
+    let c = cenario("producao-ca13").await;
+    certificado_valido_em_2027(&c).await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let meia_noite = instante(MEIA_NOITE_2027);
+
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), meia_noite)
+        .await
+        .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2027);
+    let d = notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
+        .await
+        .unwrap();
+    assert!(!d.disponivel);
+    assert_eq!(d.motivos, [MENSAGEM_2027]);
+
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let erro = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        meia_noite,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2027);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(sefaz.ambientes.borrow().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
+    assert_eq!(
+        banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap(),
+        Numeracao::INICIAL
+    );
+
+    let antes = instante(ULTIMO_MINUTO_2026);
+    let r = notas::preparar_em(&c.estado, c.empresa, formulario(&c), antes)
+        .await
+        .unwrap();
+    assert_eq!((r.ambiente, r.numero), (Ambiente::Producao, 1));
+    assert!(
+        notas::disponibilidade_em(&c.estado, c.empresa, antes)
+            .await
+            .unwrap()
+            .disponivel
+    );
+    let nota = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        antes,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    assert_eq!(dh_emi(&sefaz.pedido(0)), antes, "o dhEmi sai do relógio injetado");
+}
+
+/// CA13: o reenvio de uma rejeitada de Produção em 2027 também é recusado, sem nova tentativa.
+#[tokio::test]
+async fn ca13_barreira_de_2027_no_reenvio() {
+    let c = cenario("producao-ca13-reenvio").await;
+    certificado_valido_em_2027(&c).await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
+    let rejeitada = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        instante(ULTIMO_MINUTO_2026),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+
+    let sefaz = SefazSimulada::default();
+    let erro = notas::reenviar_em(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        instante(MEIA_NOITE_2027),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2027);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert_eq!(
+        notas::detalhe(&c.estado, rejeitada.id).await.unwrap().tentativas.len(),
+        1
+    );
+}
+
+/// CA13: em homologação, 2027 não é barrado.
+#[tokio::test]
+async fn ca13_homologacao_em_2027_segue() {
+    let c = cenario("producao-ca13-homologacao").await;
+    certificado_valido_em_2027(&c).await;
+    let meia_noite = instante(MEIA_NOITE_2027);
+    assert!(
+        notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
+            .await
+            .unwrap()
+            .disponivel
+    );
+    notas::preparar_em(&c.estado, c.empresa, formulario(&c), meia_noite)
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let nota = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        meia_noite,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (nota.ambiente, nota.situacao),
+        (Ambiente::Homologacao, Situacao::Autorizada)
+    );
+    assert_eq!(dh_emi(&sefaz.pedido(0)), meia_noite);
 }

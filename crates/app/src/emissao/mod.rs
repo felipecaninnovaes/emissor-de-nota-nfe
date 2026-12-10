@@ -3,6 +3,7 @@
 //! 0006). O serviço que grava e envia fica em `servicos::notas` (e `servicos::cancelamento` e
 //! `servicos::carta_correcao`).
 
+pub mod barreira;
 pub mod cancelamento;
 pub mod carta_correcao;
 pub mod desfecho;

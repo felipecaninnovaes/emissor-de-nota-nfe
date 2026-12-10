@@ -18,6 +18,7 @@ use nfe_db::{Banco, ErroBanco};
 use nfe_sefaz::{Sefaz, Servico};
 use nfe_xml::{Esquema, ValidadorXsd};
 
+use crate::emissao::barreira;
 use crate::emissao::desfecho::{self, AposEnvio};
 use crate::emissao::montagem::{self, Esperado, FormularioEmissao, Montada, Revisao};
 use crate::estado::EmAndamento;
@@ -69,8 +70,11 @@ pub async fn disponibilidade(estado: &Estado, empresa_id: i64) -> R<Disponibilid
 pub async fn disponibilidade_em(estado: &Estado, empresa_id: i64, agora: DateTime<Utc>) -> R<Disponibilidade> {
     let sessao = estado.sessao()?;
     let banco = &sessao.banco;
-    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
+    let mut motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
     let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    if let Err(m) = barreira::exigir_regras_vigentes(ambiente, dh_emi(agora)) {
+        motivos.push(m);
+    }
     Ok(Disponibilidade {
         disponivel: motivos.is_empty(),
         motivos,
@@ -126,22 +130,34 @@ async fn montar(
     )
 }
 
-fn agora_local() -> DateTime<FixedOffset> {
-    let agora = Local::now().fixed_offset();
-    // `dhEmi` sem frações de segundo.
-    agora - chrono::Duration::nanoseconds(i64::from(agora.timestamp_subsec_nanos()))
+/// `dhEmi` de `agora`: no fuso da máquina e sem frações de segundo.
+fn dh_emi(agora: DateTime<Utc>) -> DateTime<FixedOffset> {
+    let local = agora.with_timezone(&Local).fixed_offset();
+    local - chrono::Duration::nanoseconds(i64::from(local.timestamp_subsec_nanos()))
 }
 
 /// Revisão antes do envio (R5, R6): confere tudo e mostra série e número que serão usados, sem
 /// gravar nada nem reservar número.
 pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEmissao) -> R<Revisao> {
+    preparar_em(estado, empresa_id, formulario, Utc::now()).await
+}
+
+/// Como [`preparar`], com o relógio injetado (validade do certificado e barreira de 2027).
+pub async fn preparar_em(
+    estado: &Estado,
+    empresa_id: i64,
+    formulario: FormularioEmissao,
+    agora: DateTime<Utc>,
+) -> R<Revisao> {
     let sessao = estado.sessao()?;
     let banco = &sessao.banco;
-    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, Utc::now()).await?;
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
     let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    let emissao = dh_emi(agora);
+    barreira::exigir_regras_vigentes(ambiente, emissao)?;
     let n = banco.numeracao(empresa_id, ambiente).await.map_err(texto)?;
     let cnf = gerar_cnf(NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?);
     Ok(montar(
@@ -152,7 +168,7 @@ pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEm
         n.serie,
         n.proximo_numero,
         cnf,
-        agora_local(),
+        emissao,
     )
     .await?
     .revisao)
@@ -312,8 +328,10 @@ where
             n.serie, n.proximo_numero
         ));
     }
+    // De novo com o `dhEmi` que vai na nota: o ano pode ter virado durante a revisão.
+    let emissao = dh_emi(agora);
+    barreira::exigir_regras_vigentes(ambiente, emissao)?;
     let numero = NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?;
-    let emissao = agora_local();
     let montada = montar(
         banco,
         empresa_id,
@@ -369,6 +387,24 @@ where
     F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
     V: ValidadorXsd,
 {
+    reenviar_em(estado, empresa_id, nota_id, formulario, Utc::now(), validador, cliente).await
+}
+
+/// Como [`reenviar`], com o relógio injetado (validade do certificado e barreira de 2027).
+pub async fn reenviar_em<S, F, V>(
+    estado: &Estado,
+    empresa_id: i64,
+    nota_id: i64,
+    formulario: FormularioEmissao,
+    agora: DateTime<Utc>,
+    validador: &V,
+    cliente: F,
+) -> R<Nota>
+where
+    S: Sefaz,
+    F: FnOnce(&CertificadoA1, Ambiente) -> R<S>,
+    V: ValidadorXsd,
+{
     let sessao = estado.sessao()?;
     let _em_andamento = EmAndamento::marcar(estado, empresa_id)?;
     let banco = &sessao.banco;
@@ -376,12 +412,14 @@ where
     if nota.situacao != Situacao::Rejeitada || !nota.reenviavel {
         return Err("só a nota rejeitada que pode ser reenviada aceita o reenvio".into());
     }
-    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, Utc::now()).await?;
+    let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
+    // No ambiente da nota: em Produção, a barreira de 2027 vale também para o reenvio.
+    let emissao = dh_emi(agora);
+    barreira::exigir_regras_vigentes(nota.ambiente, emissao)?;
     let numero = NumeroNf::new(u64::from(nota.numero)).map_err(texto)?;
-    let emissao = agora_local();
     let anteriores: Vec<String> = banco
         .tentativas(nota_id)
         .await

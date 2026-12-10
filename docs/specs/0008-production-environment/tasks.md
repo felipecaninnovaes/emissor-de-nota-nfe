@@ -87,7 +87,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - os testes existentes com `<tpAmb>2` continuam passando.
   - Verificar: `just test -p emissor-nfe`
 
-- [ ] **T8** — barreira de 2027 e relógio injetável
+- [x] **T8** — barreira de 2027 e relógio injetável
   - Requisitos: R9
   - Arquivos: `crates/app/src/emissao/{barreira,mod}.rs`, `crates/app/src/servicos/notas.rs` (`preparar_em`, `reenviar_em`, `dhEmi` a partir do `agora`), `crates/app/tests/producao.rs`
   - Teste:
@@ -142,3 +142,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 - T3: os testes de Produção foram escritos junto com o código, não antes. O `xmlsec1` não está instalado nesta máquina; `tres_assinaturas_conferem_xmlsec1` (agora nos dois ambientes) só roda no job `xml` do CI, e o XSD dos pedidos rodou localmente nos dois ambientes.
 - T5: a recriação com `defer_foreign_keys` funcionou de primeira no SQLCipher (plano B dispensado), e entrou `violacao_adiada_desfaz_a_migracao`, que prova o rollback da ADR 0011. A reserva em Produção depende da ativação, então a parte de banco do CA2 (o mesmo número nos dois ambientes pela API) fica na T6; na T5, o mesmo número é provado no esquema. O app já lê a numeração do ambiente atual do emitente, e `listar_notas` aceita o ambiente como opcional (sem ele, vale o do emitente), para a interface seguir funcionando até a T10.
 - T7: a confirmação recebe `Esperado { ambiente, serie, numero }` em vez de três parâmetros soltos. O reenvio usa o ambiente **da nota** (é onde o número está reservado), porque a spec não diz qual. A consulta cruzada do CA9 (nota incerta de um ambiente, com o emitente no outro) não acontece, porque o R4 impede a troca com envio sem resposta; por isso a consulta é provada no ambiente da nota em Produção. O detalhe da auditoria `status_consultado` passa a começar por `ambiente …;`. `emitir.js` já manda o ambiente e a série esperados.
+- T8: a barreira não entrou em `motivos_de_bloqueio`, porque o reenvio usa o ambiente da nota e não o do emitente. A disponibilidade, a revisão e a confirmação conferem a barreira no ambiente do emitente; o reenvio confere no ambiente da nota. Os testes do CA13 ficaram em `app/tests/producao.rs`, e a nova `certificado_valido_em_2027` garante que o certificado de teste não vence antes da data.
