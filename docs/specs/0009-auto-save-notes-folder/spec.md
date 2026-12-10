@@ -95,7 +95,7 @@ Os testes de serviço usam uma `Sefaz` falsa e uma pasta raiz temporária; nada 
 ## Questões em aberto
 - [x] **Formato da pasta como contrato:** o caminho `<raiz>\[Homologação\]<RAZÃO - CNPJ>\<AAAA-MM>\` e os nomes dos arquivos viram contrato com contadores e ERPs que leem a pasta. Registrar em ADR no `/plan`. → Resolvida: [ADR 0012](../../adr/0012-notes-folder-layout.md).
 - [x] **Código de `arquivo.rs` do NFS-e:** copiar (`nome_seguro`, `gravar`) para o app ou para um crate do NF-e, e se isso entra na regra de cópias da [ADR 0004](../../adr/0004-repositorio-separado-com-crates-copiados.md). Decidir no `/plan`. → Resolvida no [plano](plan.md): adaptado (não copiado) em `crates/app/src/pasta_notas.rs`, porque aqui o XML nunca é sobrescrito; fica fora da regra de cópias da ADR 0004.
-- [ ] **Pasta Documentos fora do Windows** (Linux com `~/Documentos`, como o NFS-e trata): decidir no `/plan` se a regra do NFS-e vem junto. → Resolvida no [plano](plan.md): `$HOME/Documents/NF-e`, sem a regra do NFS-e nem XDG.
+- [x] **Pasta Documentos fora do Windows** (Linux com `~/Documentos`, como o NFS-e trata): decidir no `/plan` se a regra do NFS-e vem junto. → Resolvida no [plano](plan.md): `$HOME/Documents/NF-e`, sem a regra do NFS-e nem XDG.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
