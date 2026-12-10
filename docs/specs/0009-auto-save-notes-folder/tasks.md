@@ -29,7 +29,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - um temporário `.gravando` de outra gravação não é tocado.
   - Verificar: `just test -p emissor-nfe pasta_notas`
 
-- [ ] **T3** — separar a montagem dos arquivos da exportação
+- [x] **T3** — separar a montagem dos arquivos da exportação
   - Requisitos: R3, R11
   - Arquivos: `crates/app/src/servicos/exportar.rs`, `crates/app/tests/exportar.rs`
   - Teste:
@@ -112,3 +112,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T3: a montagem saiu como `documentos_da_nota` (os XMLs) e `DocumentosNota::danfe`, que só é chamado quando o DANFE vai ser gravado. O teste do CA16 foi para a T5, porque só existe pasta das notas depois da gravação automática.
