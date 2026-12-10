@@ -175,6 +175,14 @@ $("#consultar-status").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- numeração (spec 0003, R2)
 
+/** Série e próximo número dos campos, só com dígitos; vazio não vira 0. Inválido: null. */
+function lerNumeracao(campoSerie, campoProximo) {
+  const serie = $(campoSerie).value.trim();
+  const proximo = $(campoProximo).value.trim();
+  if (!/^\d+$/.test(serie) || !/^\d+$/.test(proximo)) return null;
+  return { serie: Number(serie), proximoNumero: Number(proximo) };
+}
+
 async function carregarNumeracao() {
   $("#erro-numeracao").hidden = true;
   const n = await invoke("numeracao", { empresaId: atual.id });
@@ -185,11 +193,9 @@ async function carregarNumeracao() {
 $("#salvar-numeracao").addEventListener("click", async () => {
   const erro = $("#erro-numeracao");
   erro.hidden = true;
-  const serie = Number($("#numeracao-serie").value.trim());
-  const proximoNumero = Number($("#numeracao-proximo").value.trim());
-  if (!Number.isInteger(serie) || !Number.isInteger(proximoNumero)) {
-    return mostrarErro(erro, "Série e próximo número são números inteiros.");
-  }
+  const numeracao = lerNumeracao("#numeracao-serie", "#numeracao-proximo");
+  if (!numeracao) return mostrarErro(erro, "Série e próximo número são números inteiros.");
+  const { serie, proximoNumero } = numeracao;
   try {
     await chamar("alterar_numeracao", { empresaId: atual.id, serie, proximoNumero });
     toast("Numeração salva.");
@@ -243,11 +249,9 @@ $("#producao-ativar").addEventListener("click", async () => {
   const botao = $("#producao-ativar");
   const erro = $("#erro-producao");
   erro.hidden = true;
-  const serie = Number($("#producao-serie").value.trim());
-  const proximoNumero = Number($("#producao-proximo").value.trim());
-  if (!Number.isInteger(serie) || !Number.isInteger(proximoNumero)) {
-    return mostrarErro(erro, "Série e próximo número são números inteiros.");
-  }
+  const numeracao = lerNumeracao("#producao-serie", "#producao-proximo");
+  if (!numeracao) return mostrarErro(erro, "Preencha a série e o próximo número de Produção com números inteiros.");
+  const { serie, proximoNumero } = numeracao;
   // Uma ativação por vez: o botão fica travado até a resposta (o Rust também recusa a segunda).
   botao.disabled = true;
   botao.textContent = "Consultando a SEFAZ de Produção…";
