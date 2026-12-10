@@ -8,7 +8,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T1** — tipo `Ambiente` no `nfe-core`
+- [x] **T1** — tipo `Ambiente` no `nfe-core`
   - Requisitos: R1
   - Arquivos: `crates/nfe-core/src/{ambiente,lib}.rs`, `crates/nfe-db/src/empresas.rs` (`pub use nfe_core::Ambiente`)
   - Teste: `ambiente::tests` (`tp_amb`, `texto`/`de`, serde em minúsculas)

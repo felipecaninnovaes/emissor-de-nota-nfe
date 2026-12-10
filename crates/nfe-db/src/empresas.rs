@@ -12,26 +12,12 @@ use nfe_core::{
 
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
-/// Ambiente de emissão da empresa. Nesta fase só existe homologação (spec 0002).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Ambiente {
-    Homologacao,
-}
+/// Ambiente de emissão (spec 0008): o tipo é o do `nfe-core`, guardado como texto.
+pub use nfe_core::Ambiente;
 
-impl Ambiente {
-    fn texto(self) -> &'static str {
-        match self {
-            Self::Homologacao => "homologacao",
-        }
-    }
-
-    fn de(s: &str) -> Resultado<Self> {
-        match s {
-            "homologacao" => Ok(Self::Homologacao),
-            outro => Err(ErroBanco::DadoInvalido(format!("ambiente {outro:?}"))),
-        }
-    }
+/// Lê o ambiente guardado no banco.
+pub(crate) fn ambiente_de(texto: &str) -> Resultado<Ambiente> {
+    Ambiente::de(texto).ok_or_else(|| ErroBanco::DadoInvalido(format!("ambiente {texto:?}")))
 }
 
 /// Endereço do emitente (`enderEmit`).
@@ -219,7 +205,7 @@ fn empresa_de(r: &SqliteRow) -> Resultado<Empresa> {
         email: r.get(13),
         ie: InscricaoEstadual::parse_sp(&r.get::<String, _>(14)).map_err(|e| invalido("ie", e))?,
         crt: Crt::parse(r.get(15)).map_err(|e| invalido("crt", e))?,
-        ambiente: Ambiente::de(&r.get::<String, _>(16))?,
+        ambiente: ambiente_de(&r.get::<String, _>(16))?,
         ativa: r.get(17),
     })
 }

@@ -1,10 +1,12 @@
 //! Tipos e regras de domínio da NF-e modelo 55, sem E/S.
 
+mod ambiente;
 mod cadastro;
 mod chave;
 mod documento;
 mod tipos;
 
+pub use ambiente::Ambiente;
 pub use cadastro::{
     Cep, CodigoMunicipio, Crt, DocumentoPessoa, ErroCadastro, InscricaoEstadual, Ncm, decimal_e4, ie_do_destinatario,
     uf_do_emitente,
