@@ -1,0 +1,241 @@
+//! Pasta das notas (spec 0009; ADR 0012): a pasta raiz configurável e a gravação, sem clique, do
+//! XML e do DANFE de cada nota autorizada, denegada ou cancelada.
+//!
+//! Gravar nunca muda o desfecho: falha ou conflito viram aviso, vão para a auditoria e o log, e a
+//! nota continua como a SEFAZ respondeu (R7). Nada além da auditoria é gravado no banco.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use nfe_core::ChaveAcesso;
+use nfe_db::Banco;
+use nfe_db::notas::{Nota, Situacao};
+
+use crate::estado::GravacaoEmAndamento;
+use crate::pasta_notas::{self, Gravacao};
+use crate::servicos::exportar::{documentos_da_nota, nome_danfe};
+use crate::{Estado, R, texto};
+
+/// Chave da pasta raiz na tabela `configuracao`. Sem ela, vale a pasta padrão da máquina.
+pub const CHAVE_PASTA: &str = "pasta_notas";
+
+const SEM_PADRAO: &str =
+    "não foi possível achar a pasta Documentos do usuário; escolha a pasta das notas em Configurações";
+
+/// A pasta raiz para a tela Configurações.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PastaNotas {
+    pub atual: String,
+    /// É a pasta padrão (nenhuma foi escolhida).
+    pub padrao: bool,
+}
+
+/// A pasta raiz das notas: a escolhida ou, sem escolha, a padrão desta máquina (R1).
+pub async fn pasta_raiz(banco: &Banco) -> R<PathBuf> {
+    match banco.configuracao(CHAVE_PASTA).await.map_err(texto)? {
+        Some(p) => Ok(PathBuf::from(p)),
+        None => pasta_notas::pasta_padrao().ok_or_else(|| SEM_PADRAO.to_owned()),
+    }
+}
+
+/// A pasta raiz atual (R9).
+pub async fn obter(estado: &Estado) -> R<PastaNotas> {
+    let banco = estado.sessao()?.banco;
+    descrever(&banco).await
+}
+
+async fn descrever(banco: &Banco) -> R<PastaNotas> {
+    let padrao = banco.configuracao(CHAVE_PASTA).await.map_err(texto)?.is_none();
+    let atual = pasta_raiz(banco).await?;
+    Ok(PastaNotas {
+        atual: atual.display().to_string(),
+        padrao,
+    })
+}
+
+/// Troca a pasta raiz pela escolhida no seletor do sistema. Vale para as próximas gravações; os
+/// arquivos já gravados ficam onde estão (R9).
+pub async fn definir(estado: &Estado, pasta: &Path) -> R<PastaNotas> {
+    if !pasta.is_absolute() || !pasta.is_dir() {
+        return Err("escolha uma pasta que exista".into());
+    }
+    let texto_pasta = pasta
+        .to_str()
+        .ok_or("o caminho da pasta tem caracteres que o app não guarda; escolha outra pasta")?;
+    let banco = estado.sessao()?.banco;
+    let anterior = pasta_raiz(&banco).await.unwrap_or_default();
+    banco
+        .definir_configuracao(CHAVE_PASTA, texto_pasta)
+        .await
+        .map_err(texto)?;
+    auditar_troca(&banco, &anterior, pasta).await?;
+    descrever(&banco).await
+}
+
+/// Volta à pasta padrão (R9).
+pub async fn voltar_ao_padrao(estado: &Estado) -> R<PastaNotas> {
+    let banco = estado.sessao()?.banco;
+    let anterior = pasta_raiz(&banco).await.unwrap_or_default();
+    banco.remover_configuracao(CHAVE_PASTA).await.map_err(texto)?;
+    let nova = pasta_raiz(&banco).await.unwrap_or_default();
+    auditar_troca(&banco, &anterior, &nova).await?;
+    descrever(&banco).await
+}
+
+async fn auditar_troca(banco: &Banco, anterior: &Path, nova: &Path) -> R<()> {
+    banco
+        .auditar(
+            "pasta_notas_alterada",
+            None,
+            Some(&format!(
+                "de {} para {}; os arquivos já gravados ficam onde estão",
+                anterior.display(),
+                nova.display()
+            )),
+        )
+        .await
+        .map_err(texto)?;
+    tracing::info!(pasta = %nova.display(), "pasta das notas alterada");
+    Ok(())
+}
+
+/// O que a gravação de uma nota fez.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResultadoGravacao {
+    /// Algum arquivo foi escrito agora; nenhum problema.
+    Gravada,
+    /// Todos os arquivos já estavam na pasta.
+    Completa,
+    /// Falha ou conflito: o texto diz o motivo e o caminho. Os demais arquivos foram gravados.
+    ComProblema(String),
+}
+
+/// Grava na pasta das notas o que falta da nota (autorizada, denegada ou cancelada), com as
+/// regras de nome, conflito e gravação segura (R2, R3, R5, R6). Com `substituir_danfe` (a nota
+/// passou a cancelada), o DANFE é refeito. Falha ou conflito vão para a auditoria e o log; a
+/// gravação bem-sucedida, só para o log (R13).
+pub async fn gravar(estado: &Estado, nota_id: i64, substituir_danfe: bool) -> R<ResultadoGravacao> {
+    let _gravacao = GravacaoEmAndamento::marcar(estado);
+    let banco = estado.sessao()?.banco;
+    let nota = banco.nota(nota_id).await.map_err(texto)?;
+    gravar_nota(estado, &banco, &nota, substituir_danfe).await
+}
+
+pub(crate) async fn gravar_nota(
+    estado: &Estado,
+    banco: &Banco,
+    nota: &Nota,
+    substituir_danfe: bool,
+) -> R<ResultadoGravacao> {
+    if !matches!(
+        nota.situacao,
+        Situacao::Autorizada | Situacao::Denegada | Situacao::Cancelada
+    ) {
+        return Err("só a nota autorizada, denegada ou cancelada é gravada na pasta das notas".into());
+    }
+    let (gravou, problemas) = match gravar_arquivos(estado, banco, nota, substituir_danfe).await {
+        Ok(r) => r,
+        Err(e) => (false, vec![e]),
+    };
+    let resultado = if !problemas.is_empty() {
+        let motivo = problemas.join("; ");
+        let aviso = format!(
+            "a NF-e série {} número {} não foi gravada por completo na pasta das notas: {motivo}",
+            nota.serie, nota.numero
+        );
+        let detalhe = format!(
+            "ambiente {}, série {}, número {}, chave {}, {motivo}",
+            nota.ambiente.texto(),
+            nota.serie,
+            nota.numero,
+            nota.chave
+        );
+        if let Err(e) = banco
+            .auditar("nfe_gravacao_na_pasta_falhou", Some(nota.empresa_id), Some(&detalhe))
+            .await
+        {
+            // O desfecho já está gravado: falhar aqui só perde o registro, que fica no log abaixo.
+            tracing::warn!(erro = %e, "não foi possível auditar a falha de gravação na pasta das notas");
+        }
+        tracing::warn!(
+            nota_id = nota.id,
+            ambiente = nota.ambiente.texto(),
+            serie = nota.serie,
+            numero = nota.numero,
+            chave = %nota.chave,
+            motivo = %motivo,
+            "NF-e não gravada por completo na pasta das notas"
+        );
+        ResultadoGravacao::ComProblema(aviso)
+    } else if gravou {
+        tracing::info!(
+            nota_id = nota.id,
+            ambiente = nota.ambiente.texto(),
+            serie = nota.serie,
+            numero = nota.numero,
+            chave = %nota.chave,
+            "NF-e gravada na pasta das notas"
+        );
+        ResultadoGravacao::Gravada
+    } else {
+        ResultadoGravacao::Completa
+    };
+    Ok(resultado)
+}
+
+/// Grava cada arquivo e devolve se escreveu algum e os problemas (um por arquivo), sem parar no
+/// primeiro: os demais arquivos da nota são gravados (CA10).
+async fn gravar_arquivos(
+    estado: &Estado,
+    banco: &Banco,
+    nota: &Nota,
+    substituir_danfe: bool,
+) -> R<(bool, Vec<String>)> {
+    let docs = documentos_da_nota(banco, nota).await?;
+    let empresa = banco.empresa(nota.empresa_id).await.map_err(texto)?;
+    let ano_mes = ChaveAcesso::parse(&nota.chave).map_err(texto)?.ano_mes();
+    let raiz = pasta_raiz(banco).await?;
+    let pasta = pasta_notas::pasta_mes(
+        &raiz,
+        nota.ambiente,
+        &empresa.razao_social,
+        empresa.cnpj.as_str(),
+        ano_mes,
+    );
+    std::fs::create_dir_all(&pasta).map_err(|e| format!("não foi possível criar a pasta {}: {e}", pasta.display()))?;
+    let mut gravou = false;
+    let mut problemas = Vec::new();
+    for (nome, conteudo) in &docs.xmls {
+        let caminho = pasta.join(nome);
+        match pasta_notas::gravar_xml(&caminho, conteudo) {
+            Ok(Gravacao::Gravado) => gravou = true,
+            Ok(Gravacao::JaExistia) => {}
+            Ok(Gravacao::Conflito) => problemas.push(format!(
+                "{} já existe com outro conteúdo e não foi sobrescrito",
+                caminho.display()
+            )),
+            Err(e) => problemas.push(format!("não foi possível gravar {}: {e}", caminho.display())),
+        }
+    }
+    if docs.tem_danfe {
+        let caminho = pasta.join(nome_danfe(&nota.chave));
+        let fontes = estado.fontes_danfe;
+        let gerar = || {
+            let fontes = fontes().map_err(|e| format!("DANFE: {e}"))?;
+            docs.danfe(&fontes)
+        };
+        match pasta_notas::gravar_danfe(&caminho, gerar, substituir_danfe) {
+            Ok(Gravacao::Gravado) => gravou = true,
+            Ok(_) => {}
+            // Arquivo que existe e não pôde ser trocado: em geral, aberto no leitor de PDF.
+            Err(e) if substituir_danfe && !e.starts_with("DANFE") && caminho.exists() => problemas.push(format!(
+                "não foi possível trocar {} pelo DANFE cancelado ({e}); se o PDF estiver aberto, feche-o, apague o arquivo e use \"Gravar as que faltam na pasta\"",
+                caminho.display()
+            )),
+            Err(e) => problemas.push(format!("não foi possível gravar {}: {e}", caminho.display())),
+        }
+    }
+    Ok((gravou, problemas))
+}

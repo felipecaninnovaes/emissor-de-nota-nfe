@@ -2,9 +2,11 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use nfe_db::{Banco, Cofre};
+use nfe_pdf::{ErroFonte, Fontes};
 
 use crate::R;
 
@@ -37,6 +39,11 @@ pub struct Estado {
     /// Emitentes com uma operação na SEFAZ em andamento (status, emissão, cancelamento, carta de correção ou consulta da
     /// nota): uma por vez em cada emitente (spec 0002; spec 0003, R13; spec 0005, R10).
     pub(crate) em_andamento: Mutex<HashSet<i64>>,
+    /// Gravações na pasta das notas em andamento (spec 0009): não ocupam o emitente, mas o cofre
+    /// não pode ser bloqueado no meio.
+    gravacoes: AtomicUsize,
+    /// De onde vêm as fontes do DANFE gravado na pasta das notas. Os testes trocam por outras.
+    pub fontes_danfe: fn() -> Result<Fontes, ErroFonte>,
 }
 
 impl Estado {
@@ -46,6 +53,8 @@ impl Estado {
             sessao: RwLock::new(None),
             arquivos_escolhidos: Mutex::new(Vec::new()),
             em_andamento: Mutex::new(HashSet::new()),
+            gravacoes: AtomicUsize::new(0),
+            fontes_danfe: Fontes::do_sistema,
         }
     }
 
@@ -58,9 +67,11 @@ impl Estado {
         self.dados.join(NOME_SENHAS_ERRADAS)
     }
 
-    /// Há alguma operação na SEFAZ (status, emissão ou consulta) em andamento?
+    /// Há alguma operação na SEFAZ (status, emissão ou consulta) ou gravação na pasta das notas
+    /// em andamento?
     pub fn operacao_em_andamento(&self) -> bool {
-        !self.em_andamento.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+        self.gravacoes.load(Ordering::SeqCst) > 0
+            || !self.em_andamento.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
     /// A sessão aberta, ou "cofre bloqueado".
@@ -117,6 +128,24 @@ impl Drop for EmAndamento<'_> {
     }
 }
 
+/// Marca uma gravação na pasta das notas em andamento e desmarca ao sair, mesmo com erro.
+pub(crate) struct GravacaoEmAndamento<'a> {
+    estado: &'a Estado,
+}
+
+impl<'a> GravacaoEmAndamento<'a> {
+    pub(crate) fn marcar(estado: &'a Estado) -> Self {
+        estado.gravacoes.fetch_add(1, Ordering::SeqCst);
+        Self { estado }
+    }
+}
+
+impl Drop for GravacaoEmAndamento<'_> {
+    fn drop(&mut self) {
+        self.estado.gravacoes.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -138,5 +167,18 @@ mod testes {
         let marcado = EmAndamento::marcar(&estado, 1).unwrap();
         assert!(EmAndamento::marcar(&estado, 1).is_err());
         drop(marcado);
+    }
+
+    /// Spec 0009: com uma gravação na pasta das notas em andamento, o cofre não é bloqueado.
+    #[test]
+    fn gravacao_conta_como_operacao_em_andamento() {
+        let estado = Estado::novo(std::env::temp_dir());
+        let a = GravacaoEmAndamento::marcar(&estado);
+        let b = GravacaoEmAndamento::marcar(&estado);
+        assert!(estado.operacao_em_andamento());
+        drop(a);
+        assert!(estado.operacao_em_andamento());
+        drop(b);
+        assert!(!estado.operacao_em_andamento());
     }
 }

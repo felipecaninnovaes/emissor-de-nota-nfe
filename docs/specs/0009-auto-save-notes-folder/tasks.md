@@ -37,7 +37,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - CA16: `exportar_para_a_pasta_das_notas_recusa` (os arquivos já existem e nada é sobrescrito).
   - Verificar: `just test -p emissor-nfe --test exportar`
 
-- [ ] **T4** — serviço `arquivamento`: raiz, troca da raiz e gravação de uma nota
+- [x] **T4** — serviço `arquivamento`: raiz, troca da raiz e gravação de uma nota
   - Requisitos: R1, R3, R7, R9, R13
   - Arquivos: `crates/app/src/{estado,lib}.rs` (`fontes_danfe`, `Estado::com_fontes`, `GravacaoEmAndamento`), `crates/app/src/servicos/{arquivamento,mod,cofre}.rs`, `crates/app/tests/pasta_notas.rs`
   - Teste:

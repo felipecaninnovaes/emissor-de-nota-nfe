@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use emissor_nfe::Estado;
 use emissor_nfe::emissao::montagem::LinhaEmissao;
-use emissor_nfe::servicos::{cadastros, certificados, cofre, empresas};
+use emissor_nfe::servicos::{arquivamento, cadastros, certificados, cofre, empresas};
 use nfe_cert::CertificadoA1;
 use nfe_db::destinatarios::FormularioDestinatario;
 use nfe_db::empresas::Ambiente;
@@ -115,9 +115,23 @@ pub async fn estado_aberto(nome: &str) -> Estado {
     let dir = std::env::temp_dir().join(format!("emissor-nfe-app-{nome}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let estado = Estado::novo(dir);
+    let estado = Estado::novo(dir.clone());
     cofre::criar(&estado, SENHA.into()).await.unwrap();
+    // Spec 0009: a pasta das notas de todo teste fica na pasta temporária dele, nunca na pasta
+    // Documentos de quem roda os testes.
     estado
+        .sessao()
+        .unwrap()
+        .banco
+        .definir_configuracao(arquivamento::CHAVE_PASTA, dir.join("notas").to_str().unwrap())
+        .await
+        .unwrap();
+    estado
+}
+
+/// A pasta raiz das notas do teste (spec 0009).
+pub fn raiz_notas(estado: &Estado) -> PathBuf {
+    estado.dados.join("notas")
 }
 
 pub fn formulario_empresa() -> FormularioEmpresa {
