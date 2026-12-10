@@ -291,6 +291,7 @@ impl Config {
         emissao: DateTime<FixedOffset>,
     ) -> anyhow::Result<DadosNfe> {
         Ok(DadosNfe {
+            ambiente: nfe_core::Ambiente::Homologacao,
             emitente: self.emitente(),
             destinatario: self.destinatario(),
             itens: vec![self.item()?],

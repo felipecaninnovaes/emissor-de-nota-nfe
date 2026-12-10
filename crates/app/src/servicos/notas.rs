@@ -202,7 +202,7 @@ async fn enviar_e_registrar<S: Sefaz>(
     let desfecho = match desfecho::apos_envio(chave, &assinada.nfe, &retorno) {
         AposEnvio::Desfecho(d) => d,
         AposEnvio::ConsultarRecibo(recibo) => {
-            let pedido = nfe_xml::pedido_consulta_recibo(&recibo)
+            let pedido = nfe_xml::pedido_consulta_recibo(nfe_core::Ambiente::Homologacao, &recibo)
                 .map_err(texto)
                 .and_then(|p| validador.validar(&p, Esquema::ConsReciNFe).map(|()| p).map_err(texto));
             match pedido {
@@ -449,7 +449,7 @@ where
     // O resultado vai para a tentativa consultada, se é desta nota: o histórico mostra o 100 na
     // tentativa autorizada, e a 539 fica na que voltou duplicada.
     let consultada = registradas.iter().find(|t| t.chave == alvo.as_str()).unwrap_or(ultima);
-    let pedido = nfe_xml::pedido_consulta_protocolo(&alvo);
+    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &alvo);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
         .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;

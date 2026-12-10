@@ -179,7 +179,7 @@ async fn consultar_recibo<S: Sefaz, V: ValidadorXsd>(
     out: &mut dyn Write,
 ) -> anyhow::Result<ResultadoEmissao> {
     writeln!(out, "Recibo {recibo}; consultando o processamento do lote.")?;
-    let pedido = nfe_xml::pedido_consulta_recibo(recibo)?;
+    let pedido = nfe_xml::pedido_consulta_recibo(nfe_core::Ambiente::Homologacao, recibo)?;
     let retorno = match amb.enviar(Servico::RetAutorizacao, &pedido, Esquema::ConsReciNFe).await {
         Ok(r) => r,
         Err(e) => {

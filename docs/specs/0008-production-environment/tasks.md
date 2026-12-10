@@ -23,7 +23,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA11 em `urls_de_homologacao_inalteradas` e `urls_de_producao_sp`
   - Verificar: `just test -p nfe-sefaz`
 
-- [ ] **T3** — `nfe-xml` com ambiente em NF-e, pedidos e eventos
+- [x] **T3** — `nfe-xml` com ambiente em NF-e, pedidos e eventos
   - Requisitos: R7
   - Arquivos:
     - `crates/nfe-xml/src/{nfe,pedidos}.rs`;
@@ -138,3 +138,5 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: o `nfe-sefaz` passa a depender do `nfe-core` (para o `Ambiente`); as URLs de Produção conferem com a tabela do Portal (2026-12-10).
+- T3: os testes de Produção foram escritos junto com o código, não antes. O `xmlsec1` não está instalado nesta máquina; `tres_assinaturas_conferem_xmlsec1` (agora nos dois ambientes) só roda no job `xml` do CI, e o XSD dos pedidos rodou localmente nos dois ambientes.

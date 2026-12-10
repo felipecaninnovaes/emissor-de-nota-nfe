@@ -36,6 +36,7 @@ pub async fn cancelar<S: Sefaz, V: ValidadorXsd>(
     };
     let evento = nfe_xml::gerar_evento_cancelamento(
         &PedidoCancelamento {
+            ambiente: nfe_core::Ambiente::Homologacao,
             chave: c.chave.clone(),
             cnpj: c.cnpj.clone(),
             protocolo,

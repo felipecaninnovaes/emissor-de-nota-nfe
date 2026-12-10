@@ -116,7 +116,7 @@ pub async fn status<S: Sefaz, V: ValidadorXsd>(
     amb: &Ambiente<'_, S, V>,
     out: &mut dyn Write,
 ) -> anyhow::Result<RetornoStatus> {
-    let pedido = nfe_xml::pedido_status(nfe_core::Uf::Sp);
+    let pedido = nfe_xml::pedido_status(nfe_core::Ambiente::Homologacao, nfe_core::Uf::Sp);
     let base = format!("status-{}", amb.agora.format("%Y%m%dT%H%M%S"));
     amb.validador
         .validar(&pedido, Esquema::ConsStatServ)
@@ -164,7 +164,7 @@ pub async fn consultar<S: Sefaz, V: ValidadorXsd>(
     chave: &ChaveAcesso,
     out: &mut dyn Write,
 ) -> anyhow::Result<RetornoConsultaProtocolo> {
-    let pedido = nfe_xml::pedido_consulta_protocolo(chave);
+    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, chave);
     let retorno = amb
         .enviar(Servico::ConsultaProtocolo, &pedido, Esquema::ConsSitNFe)
         .await?;

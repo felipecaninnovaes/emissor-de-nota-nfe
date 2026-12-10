@@ -1,7 +1,8 @@
 //! Montagem da NF-e mínima da Fase 0 (spec 0001, R5): leiaute 4.00 com o grupo IBS/CBS,
 //! emitente do Simples Nacional (CRT 1), de 1 a 990 itens com CSOSN 102 (spec 0004), venda interna (`idDest` 1,
 //! CFOP 5102), sem transporte (`modFrete` 9), um pagamento, a menção do Simples Nacional em `infCpl`
-//! (spec 0007) e `infRespTec`. Sempre homologação.
+//! (spec 0007) e `infRespTec`. O `tpAmb` e o `xNome` do destinatário seguem o ambiente da nota
+//! (spec 0008): em homologação, o nome do destinatário é o exigido pela SEFAZ.
 //!
 //! A ordem dos elementos segue `xsd/nfe-v4.00/leiauteNFe_v4.00.xsd`; o teste
 //! `valida_no_xsd_oficial` confere com o `xmllint`.
@@ -10,8 +11,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use nfe_core::{
-    CamposChave, ChaveAcesso, ChaveInvalida, Cnpj, CodigoNumerico, Cpf, MODELO_NFE, NumeroNf, Serie, TP_EMIS_NORMAL,
-    Uf, texto_tstring_valido,
+    Ambiente, CamposChave, ChaveAcesso, ChaveInvalida, Cnpj, CodigoNumerico, Cpf, MODELO_NFE, NumeroNf, Serie,
+    TP_EMIS_NORMAL, Uf, texto_tstring_valido,
 };
 use sha1::{Digest, Sha1};
 
@@ -20,9 +21,6 @@ use crate::escrita::Xml;
 
 pub const NS_NFE: &str = "http://www.portalfiscal.inf.br/nfe";
 pub const VERSAO_NFE: &str = "4.00";
-
-/// `tpAmb` 2: homologação. A Fase 0 não conhece Produção.
-pub const TP_AMB_HOMOLOGACAO: &str = "2";
 
 /// Nome exigido no destinatário em homologação (rejeição 598 sem ele).
 pub const XNOME_HOMOLOGACAO: &str = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
@@ -89,7 +87,7 @@ pub enum DocumentoDestinatario {
 #[derive(Debug, Clone)]
 pub struct Destinatario {
     pub documento: DocumentoDestinatario,
-    /// Ignorado em homologação: o `xNome` é sempre [`XNOME_HOMOLOGACAO`].
+    /// Vai no `xNome` em Produção; em homologação o `xNome` é sempre [`XNOME_HOMOLOGACAO`].
     pub nome: String,
     pub endereco: Endereco,
     /// `indIEDest`: 1 contribuinte, 2 isento, 9 não contribuinte.
@@ -156,6 +154,8 @@ pub struct ResponsavelTecnico {
 
 #[derive(Debug, Clone)]
 pub struct DadosNfe {
+    /// `tpAmb`; também decide o `xNome` do destinatário.
+    pub ambiente: Ambiente,
     pub emitente: Emitente,
     pub destinatario: Destinatario,
     /// De 1 a [`MAX_ITENS`], na ordem do `nItem`.
@@ -358,6 +358,16 @@ fn validar_endereco(e: &Endereco) -> Result<(), NfeInvalida> {
 
 fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     texto("natOp", &d.natureza_operacao)?;
+    if d.ambiente == Ambiente::Producao {
+        // Em homologação o nome não vai na nota; em Produção é o `xNome` (TString de 2 a 60).
+        texto("xNome do destinatário", &d.destinatario.nome)?;
+        if !(2..=60).contains(&d.destinatario.nome.chars().count()) {
+            return Err(NfeInvalida::Formato {
+                campo: "xNome do destinatário",
+                esperado: "2 a 60 caracteres",
+            });
+        }
+    }
     texto("xNome do emitente", &d.emitente.razao_social)?;
     if let Some(f) = &d.emitente.nome_fantasia {
         texto("xFant", f)?;
@@ -441,6 +451,13 @@ fn escrever_endereco(x: &mut Xml, grupo: &str, e: &Endereco) {
     x.fechar(grupo);
 }
 
+fn nome_do_destinatario(d: &DadosNfe) -> &str {
+    match d.ambiente {
+        Ambiente::Homologacao => XNOME_HOMOLOGACAO,
+        Ambiente::Producao => &d.destinatario.nome,
+    }
+}
+
 /// Monta a NF-e (sem assinatura) e calcula a chave de acesso.
 pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     validar(d)?;
@@ -476,7 +493,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.campo("tpImp", "1");
     x.campo("tpEmis", TP_EMIS_NORMAL.to_string());
     x.campo("cDV", chave.dv().to_string());
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    x.campo("tpAmb", d.ambiente.tp_amb());
     x.campo("finNFe", "1");
     x.campo("indFinal", if d.consumidor_final { "1" } else { "0" });
     x.campo("indPres", "1");
@@ -501,7 +518,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         DocumentoDestinatario::Cpf(c) => x.campo("CPF", c.as_str()),
     }
     // Em homologação o nome real nunca vai para a SEFAZ.
-    x.campo("xNome", XNOME_HOMOLOGACAO);
+    x.campo("xNome", nome_do_destinatario(d));
     escrever_endereco(&mut x, "enderDest", &de.endereco);
     x.campo("indIEDest", de.ind_ie_dest.to_string());
     x.opcional("IE", de.ie.as_deref());
@@ -694,6 +711,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
         fone: Some("1130000000".into()),
     };
     DadosNfe {
+        ambiente: nfe_core::Ambiente::Homologacao,
         emitente: Emitente {
             cnpj: Cnpj::parse("11222333000181").expect("CNPJ de exemplo"),
             razao_social: "Empresa de Teste Ltda".into(),
@@ -1006,6 +1024,52 @@ mod tests {
         assert!(nfe.xml.contains(&format!("<xNome>{XNOME_HOMOLOGACAO}</xNome>")));
         assert!(!nfe.xml.contains("Cliente de Teste"));
         assert!(nfe.xml.contains("<tpAmb>2</tpAmb>"));
+    }
+
+    /// Spec 0008, R7: em Produção, `tpAmb` 1 e o nome cadastrado do destinatário; a chave não
+    /// depende do ambiente.
+    #[test]
+    fn producao_tpamb_1_e_xnome_real() {
+        let mut d = dados_de_exemplo();
+        let homologacao = gerar_nfe(&d).unwrap();
+        d.ambiente = Ambiente::Producao;
+        let nfe = gerar_nfe(&d).unwrap();
+        assert!(nfe.xml.contains("<tpAmb>1</tpAmb>"));
+        assert!(!nfe.xml.contains("<tpAmb>2</tpAmb>"));
+        assert!(nfe.xml.contains("<xNome>Cliente de Teste</xNome>"));
+        assert!(!nfe.xml.contains(XNOME_HOMOLOGACAO));
+        assert_eq!(nfe.chave, homologacao.chave);
+        // Fora o `tpAmb` e o `xNome` do destinatário, o XML é o mesmo.
+        let normalizado = nfe.xml.replace("<tpAmb>1</tpAmb>", "<tpAmb>2</tpAmb>").replace(
+            "<xNome>Cliente de Teste</xNome>",
+            &format!("<xNome>{XNOME_HOMOLOGACAO}</xNome>"),
+        );
+        assert_eq!(normalizado, homologacao.xml);
+    }
+
+    #[test]
+    fn destinatario_sem_nome_recusado_em_producao() {
+        for nome in ["", " Cliente", "X", &"N".repeat(61)] {
+            let mut d = dados_de_exemplo();
+            d.destinatario.nome = nome.to_owned();
+            assert!(gerar_nfe(&d).is_ok(), "homologação ignora o nome {nome:?}");
+            d.ambiente = Ambiente::Producao;
+            assert!(
+                matches!(
+                    gerar_nfe(&d),
+                    Err(NfeInvalida::Texto("xNome do destinatário"))
+                        | Err(NfeInvalida::Formato {
+                            campo: "xNome do destinatário",
+                            ..
+                        })
+                ),
+                "{nome:?}"
+            );
+        }
+        let mut d = dados_de_exemplo();
+        d.ambiente = Ambiente::Producao;
+        d.destinatario.nome = "N".repeat(60);
+        assert!(gerar_nfe(&d).is_ok());
     }
 
     #[test]

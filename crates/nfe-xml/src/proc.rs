@@ -152,6 +152,7 @@ mod tests {
         let chave = ChaveAcesso::parse(&protocolo.chave).unwrap();
         let evento = gerar_evento_cancelamento(
             &PedidoCancelamento {
+                ambiente: nfe_core::Ambiente::Homologacao,
                 chave: chave.clone(),
                 cnpj: Cnpj::parse("11222333000181").unwrap(),
                 protocolo: "135260000000001".into(),

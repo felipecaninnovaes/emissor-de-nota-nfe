@@ -214,6 +214,7 @@ pub fn montar(
     };
     let ibs_cbs = IbsCbs::ano_teste_2026();
     let dados = DadosNfe {
+        ambiente: nfe_core::Ambiente::Homologacao,
         emitente: Emitente {
             cnpj: empresa.cnpj.clone(),
             razao_social: empresa.razao_social.clone(),

@@ -137,6 +137,7 @@ where
     let data = data_do_evento(agora);
     let evento = nfe_xml::gerar_evento_carta_correcao(
         &PedidoCartaCorrecao {
+            ambiente: nfe_core::Ambiente::Homologacao,
             chave: ChaveAcesso::parse(&nota.chave).map_err(texto)?,
             cnpj: empresa.cnpj.clone(),
             correcao: correcao.clone(),
@@ -209,7 +210,7 @@ where
         .map_err(texto)?
         .ok_or("o pedido de carta de correção não tem o evento guardado")?;
     let chave = ChaveAcesso::parse(&nota.chave).map_err(texto)?;
-    let pedido = nfe_xml::pedido_consulta_protocolo(&chave);
+    let pedido = nfe_xml::pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &chave);
     validador
         .validar(&pedido, Esquema::ConsSitNFe)
         .map_err(|e| format!("consulta recusada antes do envio: {e}"))?;

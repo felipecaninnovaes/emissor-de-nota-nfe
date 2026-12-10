@@ -108,7 +108,13 @@ where
         ));
     }
     let sefaz = cliente(&certificado)?;
-    let resposta = match sefaz.enviar(Servico::StatusServico, &pedido_status(Uf::Sp)).await {
+    let resposta = match sefaz
+        .enviar(
+            Servico::StatusServico,
+            &pedido_status(nfe_core::Ambiente::Homologacao, Uf::Sp),
+        )
+        .await
+    {
         Ok(r) => r,
         Err(e) => {
             let tipo = tipo_da_falha(&e);

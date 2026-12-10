@@ -4,11 +4,11 @@
 //! Evento e inutilização saem assinados; a NF-e entra no lote já assinada.
 
 use chrono::{DateTime, FixedOffset};
-use nfe_core::{ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, MODELO_NFE, Serie, Uf};
+use nfe_core::{Ambiente, ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, MODELO_NFE, Serie, Uf};
 
 use crate::assinatura::{Assinante, ErroAssinatura, assinar};
 use crate::escrita::Xml;
-use crate::nfe::{NS_NFE, TP_AMB_HOMOLOGACAO, VERSAO_NFE};
+use crate::nfe::{NS_NFE, VERSAO_NFE};
 
 /// Versão do leiaute de eventos.
 pub const VERSAO_EVENTO: &str = "1.00";
@@ -48,21 +48,21 @@ fn data_hora(d: &DateTime<FixedOffset>) -> String {
 }
 
 /// `consStatServ`: status do serviço de autorização da UF.
-pub fn pedido_status(uf: Uf) -> String {
+pub fn pedido_status(ambiente: Ambiente, uf: Uf) -> String {
     let mut x = Xml::com_declaracao(256);
     x.abrir_com("consStatServ", &[("xmlns", NS_NFE), ("versao", VERSAO_NFE)]);
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    x.campo("tpAmb", ambiente.tp_amb());
     x.campo("cUF", uf.codigo().to_string());
     x.campo("xServ", "STATUS");
     x.fechar("consStatServ");
     x.0
 }
 
-/// `consSitNFe`: situação e protocolo de uma NF-e pela chave.
-pub fn pedido_consulta_protocolo(chave: &ChaveAcesso) -> String {
+/// `consSitNFe`: situação e protocolo de uma NF-e pela chave, no ambiente da nota.
+pub fn pedido_consulta_protocolo(ambiente: Ambiente, chave: &ChaveAcesso) -> String {
     let mut x = Xml::com_declaracao(256);
     x.abrir_com("consSitNFe", &[("xmlns", NS_NFE), ("versao", VERSAO_NFE)]);
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    x.campo("tpAmb", ambiente.tp_amb());
     x.campo("xServ", "CONSULTAR");
     x.campo("chNFe", chave.as_str());
     x.fechar("consSitNFe");
@@ -70,11 +70,11 @@ pub fn pedido_consulta_protocolo(chave: &ChaveAcesso) -> String {
 }
 
 /// `consReciNFe`: resultado do processamento de um lote pelo número do recibo.
-pub fn pedido_consulta_recibo(recibo: &str) -> Result<String, PedidoInvalido> {
+pub fn pedido_consulta_recibo(ambiente: Ambiente, recibo: &str) -> Result<String, PedidoInvalido> {
     so_digitos("nRec", recibo, 15, "15 dígitos")?;
     let mut x = Xml::com_declaracao(256);
     x.abrir_com("consReciNFe", &[("xmlns", NS_NFE), ("versao", VERSAO_NFE)]);
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    x.campo("tpAmb", ambiente.tp_amb());
     x.campo("nRec", recibo);
     x.fechar("consReciNFe");
     Ok(x.0)
@@ -94,6 +94,8 @@ pub fn lote_nfe(nfe_assinada: &str, id_lote: u64) -> String {
 /// Dados do pedido de cancelamento.
 #[derive(Debug, Clone)]
 pub struct PedidoCancelamento {
+    /// Ambiente da nota cancelada.
+    pub ambiente: Ambiente,
     pub chave: ChaveAcesso,
     pub cnpj: Cnpj,
     /// Protocolo de autorização (`nProt`, 15 dígitos).
@@ -113,6 +115,7 @@ pub struct DocumentoAssinado {
 
 /// Campos comuns do `infEvento` de qualquer evento do emitente.
 struct CabecalhoEvento<'a> {
+    ambiente: Ambiente,
     chave: &'a ChaveAcesso,
     cnpj: &'a Cnpj,
     data: &'a DateTime<FixedOffset>,
@@ -141,7 +144,7 @@ fn gerar_evento(
     x.abrir_com("infEvento", &[("Id", &id)]);
     // Órgão autor do evento: a UF da chave.
     x.campo("cOrgao", &c.chave.as_str()[..2]);
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    x.campo("tpAmb", c.ambiente.tp_amb());
     x.campo("CNPJ", c.cnpj.as_str());
     x.campo("chNFe", c.chave.as_str());
     x.campo("dhEvento", data_hora(c.data));
@@ -164,6 +167,7 @@ pub fn gerar_evento_cancelamento(
 ) -> Result<DocumentoAssinado, ErroPedido> {
     so_digitos("nProt", &p.protocolo, 15, "15 dígitos")?;
     let cabecalho = CabecalhoEvento {
+        ambiente: p.ambiente,
         chave: &p.chave,
         cnpj: &p.cnpj,
         data: &p.data,
@@ -181,6 +185,8 @@ pub fn gerar_evento_cancelamento(
 /// Dados do pedido de carta de correção (spec 0006).
 #[derive(Debug, Clone)]
 pub struct PedidoCartaCorrecao {
+    /// Ambiente da nota corrigida.
+    pub ambiente: Ambiente,
     pub chave: ChaveAcesso,
     pub cnpj: Cnpj,
     pub correcao: Correcao,
@@ -195,6 +201,7 @@ pub fn gerar_evento_carta_correcao(
     assinante: &impl Assinante,
 ) -> Result<DocumentoAssinado, ErroPedido> {
     let cabecalho = CabecalhoEvento {
+        ambiente: p.ambiente,
         chave: &p.chave,
         cnpj: &p.cnpj,
         data: &p.data,
@@ -253,7 +260,8 @@ pub fn gerar_inutilizacao(p: &PedidoInutilizacao, assinante: &impl Assinante) ->
     let mut x = Xml::com_declaracao(1024);
     x.abrir_com("inutNFe", &[("xmlns", NS_NFE), ("versao", VERSAO_NFE)]);
     x.abrir_com("infInut", &[("Id", &id)]);
-    x.campo("tpAmb", TP_AMB_HOMOLOGACAO);
+    // A inutilização só existe na CLI, que só conhece homologação.
+    x.campo("tpAmb", Ambiente::Homologacao.tp_amb());
     x.campo("xServ", "INUTILIZAR");
     x.campo("cUF", p.uf.codigo().to_string());
     x.campo("ano", &ano);
@@ -289,18 +297,76 @@ mod tests {
     #[test]
     fn status_consulta_e_recibo() {
         assert_eq!(
-            pedido_status(Uf::Sp),
+            pedido_status(nfe_core::Ambiente::Homologacao, Uf::Sp),
             r#"<?xml version="1.0" encoding="UTF-8"?><consStatServ xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>2</tpAmb><cUF>35</cUF><xServ>STATUS</xServ></consStatServ>"#
         );
         assert!(
-            pedido_consulta_protocolo(&chave()).contains("<chNFe>35261211222333000181550010000001231123456780</chNFe>")
+            pedido_consulta_protocolo(nfe_core::Ambiente::Homologacao, &chave())
+                .contains("<chNFe>35261211222333000181550010000001231123456780</chNFe>")
         );
         assert!(
-            pedido_consulta_recibo("351000000000001")
+            pedido_consulta_recibo(nfe_core::Ambiente::Homologacao, "351000000000001")
                 .unwrap()
                 .contains("<nRec>351000000000001</nRec>")
         );
-        assert!(pedido_consulta_recibo("123").is_err());
+        assert!(pedido_consulta_recibo(nfe_core::Ambiente::Homologacao, "123").is_err());
+    }
+
+    /// Spec 0008, R7: os pedidos em Produção levam `tpAmb` 1 e, fora isso, são iguais.
+    #[test]
+    fn pedidos_em_producao_tem_tpamb_1() {
+        let pares = [
+            (
+                pedido_status(Ambiente::Producao, Uf::Sp),
+                pedido_status(Ambiente::Homologacao, Uf::Sp),
+            ),
+            (
+                pedido_consulta_protocolo(Ambiente::Producao, &chave()),
+                pedido_consulta_protocolo(Ambiente::Homologacao, &chave()),
+            ),
+            (
+                pedido_consulta_recibo(Ambiente::Producao, "351000000000001").unwrap(),
+                pedido_consulta_recibo(Ambiente::Homologacao, "351000000000001").unwrap(),
+            ),
+        ];
+        for (producao, homologacao) in pares {
+            assert_eq!(producao.matches("<tpAmb>1</tpAmb>").count(), 1, "{producao}");
+            assert_eq!(producao.replace("<tpAmb>1</tpAmb>", "<tpAmb>2</tpAmb>"), homologacao);
+        }
+    }
+
+    #[test]
+    fn evento_em_producao_tem_tpamb_1() {
+        let mut cancelamento = PedidoCancelamento {
+            ambiente: Ambiente::Producao,
+            chave: chave(),
+            cnpj: Cnpj::parse("11222333000181").unwrap(),
+            protocolo: "135260000000001".into(),
+            justificativa: Justificativa::new("Nota emitida com erro de digitação").unwrap(),
+            data: data(),
+            sequencia: 1,
+        };
+        let mut carta = carta("Dados adicionais corrigidos", 1);
+        carta.ambiente = Ambiente::Producao;
+        let producao = [
+            gerar_evento_cancelamento(&cancelamento, &SemAssinar).unwrap(),
+            gerar_evento_carta_correcao(&carta, &SemAssinar).unwrap(),
+        ];
+        cancelamento.ambiente = Ambiente::Homologacao;
+        carta.ambiente = Ambiente::Homologacao;
+        let homologacao = [
+            gerar_evento_cancelamento(&cancelamento, &SemAssinar).unwrap(),
+            gerar_evento_carta_correcao(&carta, &SemAssinar).unwrap(),
+        ];
+        for (p, h) in producao.iter().zip(&homologacao) {
+            assert_eq!(p.id, h.id, "o Id do evento não depende do ambiente");
+            let sem_assinatura = |x: &str| x[..x.find("<Signature").unwrap()].to_owned();
+            assert!(sem_assinatura(&p.xml).contains("<tpAmb>1</tpAmb>"));
+            assert_eq!(
+                sem_assinatura(&p.xml).replace("<tpAmb>1</tpAmb>", "<tpAmb>2</tpAmb>"),
+                sem_assinatura(&h.xml)
+            );
+        }
     }
 
     #[test]
@@ -331,6 +397,7 @@ mod tests {
     #[test]
     fn evento_de_cancelamento_nao_muda() {
         let p = PedidoCancelamento {
+            ambiente: nfe_core::Ambiente::Homologacao,
             chave: chave(),
             cnpj: Cnpj::parse("11222333000181").unwrap(),
             protocolo: "135260000000001".into(),
@@ -350,6 +417,7 @@ mod tests {
 
     fn carta(texto: &str, sequencia: u8) -> PedidoCartaCorrecao {
         PedidoCartaCorrecao {
+            ambiente: nfe_core::Ambiente::Homologacao,
             chave: chave(),
             cnpj: Cnpj::parse("11222333000181").unwrap(),
             correcao: Correcao::new(texto).unwrap(),

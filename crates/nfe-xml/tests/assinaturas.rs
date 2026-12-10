@@ -3,7 +3,7 @@
 
 use chrono::DateTime;
 use nfe_cert::CertificadoA1;
-use nfe_core::{ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf};
+use nfe_core::{Ambiente, ChaveAcesso, Cnpj, Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf};
 use nfe_xml::nfe::dados_de_exemplo;
 use nfe_xml::{
     DocumentoAssinado, Esquema, PedidoCancelamento, PedidoCartaCorrecao, PedidoInutilizacao, ValidadorXsd, Xmllint,
@@ -17,14 +17,17 @@ fn certificado() -> CertificadoA1 {
     CertificadoA1::carregar(PFX, "1234").unwrap()
 }
 
-fn nfe_assinada() -> (ChaveAcesso, String) {
-    let nfe = gerar_nfe(&dados_de_exemplo()).unwrap();
+fn nfe_assinada(ambiente: Ambiente) -> (ChaveAcesso, String) {
+    let mut dados = dados_de_exemplo();
+    dados.ambiente = ambiente;
+    let nfe = gerar_nfe(&dados).unwrap();
     let xml = nfe.assinar(&certificado()).unwrap();
     (nfe.chave, xml)
 }
 
-fn cancelamento(chave: ChaveAcesso) -> DocumentoAssinado {
+fn cancelamento(chave: ChaveAcesso, ambiente: Ambiente) -> DocumentoAssinado {
     let p = PedidoCancelamento {
+        ambiente,
         chave,
         cnpj: Cnpj::parse("11222333000181").unwrap(),
         protocolo: "135260000000001".into(),
@@ -35,8 +38,9 @@ fn cancelamento(chave: ChaveAcesso) -> DocumentoAssinado {
     gerar_evento_cancelamento(&p, &certificado()).unwrap()
 }
 
-fn carta_correcao(chave: ChaveAcesso) -> DocumentoAssinado {
+fn carta_correcao(chave: ChaveAcesso, ambiente: Ambiente) -> DocumentoAssinado {
     let p = PedidoCartaCorrecao {
+        ambiente,
         chave,
         cnpj: Cnpj::parse("11222333000181").unwrap(),
         correcao: Correcao::new("Endereço de entrega: Rua A & B < 10, São Paulo").unwrap(),
@@ -59,29 +63,39 @@ fn inutilizacao() -> DocumentoAssinado {
     gerar_inutilizacao(&p, &certificado()).unwrap()
 }
 
+const AMBIENTES: [Ambiente; 2] = [Ambiente::Homologacao, Ambiente::Producao];
+
 #[test]
 fn tres_assinaturas_conferem() {
-    let (chave, nfe) = nfe_assinada();
-    let evento = cancelamento(chave.clone());
-    let carta = carta_correcao(chave);
-    let inut = inutilizacao();
-    for xml in [&nfe, &evento.xml, &carta.xml, &inut.xml] {
-        assert_eq!(verificar(xml).unwrap().len(), 1);
+    for ambiente in AMBIENTES {
+        let (chave, nfe) = nfe_assinada(ambiente);
+        let evento = cancelamento(chave.clone(), ambiente);
+        let carta = carta_correcao(chave, ambiente);
+        let inut = inutilizacao();
+        for xml in [&nfe, &evento.xml, &carta.xml, &inut.xml] {
+            assert_eq!(verificar(xml).unwrap().len(), 1);
+        }
+        // Dentro do lote a assinatura continua valendo (mesmo namespace herdado).
+        verificar(&lote_nfe(&nfe, 1)).unwrap();
+        verificar(&lote_evento(&evento.xml, 1)).unwrap();
+        verificar(&lote_evento(&carta.xml, 1)).unwrap();
     }
-    // Dentro do lote a assinatura continua valendo (mesmo namespace herdado).
-    verificar(&lote_nfe(&nfe, 1)).unwrap();
-    verificar(&lote_evento(&evento.xml, 1)).unwrap();
-    verificar(&lote_evento(&carta.xml, 1)).unwrap();
 }
 
 #[test]
 #[ignore = "requer xmlsec1 no PATH"]
 fn tres_assinaturas_conferem_xmlsec1() {
-    let (chave, nfe) = nfe_assinada();
-    let evento = cancelamento(chave.clone());
-    let carta = carta_correcao(chave);
+    for ambiente in AMBIENTES {
+        assinaturas_conferem_xmlsec1(ambiente);
+    }
+}
+
+fn assinaturas_conferem_xmlsec1(ambiente: Ambiente) {
+    let (chave, nfe) = nfe_assinada(ambiente);
+    let evento = cancelamento(chave.clone(), ambiente);
+    let carta = carta_correcao(chave, ambiente);
     let inut = inutilizacao();
-    let dir = std::env::temp_dir().join("nfe-xml-xmlsec1-pedidos");
+    let dir = std::env::temp_dir().join(format!("nfe-xml-xmlsec1-pedidos-{}", ambiente.texto()));
     std::fs::create_dir_all(&dir).unwrap();
     for (nome, xml, grupo) in [
         ("nfe.xml", nfe.as_str(), "infNFe"),
@@ -108,22 +122,28 @@ fn tres_assinaturas_conferem_xmlsec1() {
 #[test]
 #[ignore = "requer xmllint no PATH"]
 fn pedidos_validam_no_xsd_oficial() {
-    let (chave, nfe) = nfe_assinada();
-    let evento = cancelamento(chave.clone());
     let v = Xmllint::padrao();
-    let casos = [
-        (lote_nfe(&nfe, 1), Esquema::EnviNFe),
-        (pedido_status(Uf::Sp), Esquema::ConsStatServ),
-        (pedido_consulta_protocolo(&chave), Esquema::ConsSitNFe),
-        (pedido_consulta_recibo("351000000000001").unwrap(), Esquema::ConsReciNFe),
-        (inutilizacao().xml, Esquema::InutNFe),
-        (lote_evento(&evento.xml, 1), Esquema::EnvEventoCancelamento),
-        (
-            lote_evento(&carta_correcao(chave.clone()).xml, 1),
-            Esquema::EnvEventoCartaCorrecao,
-        ),
-    ];
-    for (xml, esquema) in casos {
-        v.validar(&xml, esquema).unwrap_or_else(|e| panic!("{esquema:?}: {e}"));
+    for ambiente in AMBIENTES {
+        let (chave, nfe) = nfe_assinada(ambiente);
+        let evento = cancelamento(chave.clone(), ambiente);
+        let casos = [
+            (lote_nfe(&nfe, 1), Esquema::EnviNFe),
+            (pedido_status(ambiente, Uf::Sp), Esquema::ConsStatServ),
+            (pedido_consulta_protocolo(ambiente, &chave), Esquema::ConsSitNFe),
+            (
+                pedido_consulta_recibo(ambiente, "351000000000001").unwrap(),
+                Esquema::ConsReciNFe,
+            ),
+            (inutilizacao().xml, Esquema::InutNFe),
+            (lote_evento(&evento.xml, 1), Esquema::EnvEventoCancelamento),
+            (
+                lote_evento(&carta_correcao(chave.clone(), ambiente).xml, 1),
+                Esquema::EnvEventoCartaCorrecao,
+            ),
+        ];
+        for (xml, esquema) in casos {
+            v.validar(&xml, esquema)
+                .unwrap_or_else(|e| panic!("{ambiente:?} {esquema:?}: {e}"));
+        }
     }
 }
