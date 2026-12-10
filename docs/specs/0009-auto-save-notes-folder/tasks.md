@@ -97,7 +97,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste (CA17): nos fluxos de CA11, CA12 e CA14, a auditoria e o log citam série, número, chave, ambiente e motivo, e não contêm `<`, nem o nome ou o documento do destinatário.
   - Verificar: `just test -p emissor-nfe --test fluxo_pasta_notas`
 
-- [ ] **T11** — documentação
+- [x] **T11** — documentação
   - Requisitos: R14
   - Arquivos: `docs/architecture.md`, `CHANGELOG.md` (`[Unreleased]`), `docs/roteiro-app-producao-sp.md`, `docs/specs/README.md`
   - Teste: —
@@ -114,3 +114,5 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T3: a montagem saiu como `documentos_da_nota` (os XMLs) e `DocumentosNota::danfe`, que só é chamado quando o DANFE vai ser gravado. O teste do CA16 foi para a T5, porque só existe pasta das notas depois da gravação automática.
 - T5: o CA16 entrou em `tests/pasta_notas.rs`. Os testes de fluxo, que criam o estado à mão, passaram a chamar `comum::usar_pasta_temporaria`, para nenhum teste gravar na pasta Documentos de quem os roda. O `emite_com_990_linhas` desliga as fontes: o limite de 60 s é da montagem, da assinatura e do envio, e o DANFE de dezenas de folhas, gerado depois do desfecho, ficaria dentro da medida em modo de depuração.
+- T9: o `estilo.css` não precisou mudar (a tela usa as classes que já existem); o aviso da pasta ficou numa função `avisarPasta` em `util.js`, usada por `emitir.js` e `notas.js`.
+- T10: o fluxo emite notas denegadas, para não depender das fontes do sistema. A raiz temporária dos testes e a raiz num arquivo vão direto ao banco, então só as duas trocas pelo serviço aparecem como `pasta_notas_alterada`.

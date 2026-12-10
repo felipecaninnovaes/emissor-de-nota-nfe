@@ -1,9 +1,9 @@
 # 0009 — Gravação automática das notas numa pasta por emitente
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-10
-- **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0010](../../adr/0010-cancellation-table-and-derived-status.md), [0011](../../adr/0011-production-environment-and-numbering.md); ADR novo a escrever no `/plan` (formato da pasta das notas)
+- **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0010](../../adr/0010-cancellation-table-and-derived-status.md), [0011](../../adr/0011-production-environment-and-numbering.md), [0012](../../adr/0012-notes-folder-layout.md) (formato da pasta das notas)
 
 ## Contexto e problema
 Com a Produção ligada (spec 0008), as empresas emitem notas reais, mas o XML e o DANFE só saem do app pelo botão "Exportar XML e DANFE…" do detalhe de cada nota, escolhendo a pasta toda vez. Na prática:
@@ -93,10 +93,11 @@ Os testes de serviço usam uma `Sefaz` falsa e uma pasta raiz temporária; nada 
 - **Testes:** pasta raiz e fontes injetáveis nos serviços; testes sem janela.
 
 ## Questões em aberto
-- [ ] **Formato da pasta como contrato:** o caminho `<raiz>\[Homologação\]<RAZÃO - CNPJ>\<AAAA-MM>\` e os nomes dos arquivos viram contrato com contadores e ERPs que leem a pasta. Registrar em ADR no `/plan`.
-- [ ] **Código de `arquivo.rs` do NFS-e:** copiar (`nome_seguro`, `gravar`) para o app ou para um crate do NF-e, e se isso entra na regra de cópias da [ADR 0004](../../adr/0004-repositorio-separado-com-crates-copiados.md). Decidir no `/plan`.
-- [ ] **Pasta Documentos fora do Windows** (Linux com `~/Documentos`, como o NFS-e trata): decidir no `/plan` se a regra do NFS-e vem junto.
+- [x] **Formato da pasta como contrato:** o caminho `<raiz>\[Homologação\]<RAZÃO - CNPJ>\<AAAA-MM>\` e os nomes dos arquivos viram contrato com contadores e ERPs que leem a pasta. Registrar em ADR no `/plan`. → Resolvida: [ADR 0012](../../adr/0012-notes-folder-layout.md).
+- [x] **Código de `arquivo.rs` do NFS-e:** copiar (`nome_seguro`, `gravar`) para o app ou para um crate do NF-e, e se isso entra na regra de cópias da [ADR 0004](../../adr/0004-repositorio-separado-com-crates-copiados.md). Decidir no `/plan`. → Resolvida no [plano](plan.md): adaptado (não copiado) em `crates/app/src/pasta_notas.rs`, porque aqui o XML nunca é sobrescrito; fica fora da regra de cópias da ADR 0004.
+- [ ] **Pasta Documentos fora do Windows** (Linux com `~/Documentos`, como o NFS-e trata): decidir no `/plan` se a regra do NFS-e vem junto. → Resolvida no [plano](plan.md): `$HOME/Documents/NF-e`, sem a regra do NFS-e nem XDG.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-10 | Status → implementada; ADR 0012 no cabeçalho; questões em aberto marcadas como resolvidas, com a decisão. Na implementação, a gravação depois da carta de correção também completa os arquivos que faltavam da nota (uma rotina só para todos os gatilhos), além do que o R4c pede. | Fim do `/implement`; desvio combinado no plano |

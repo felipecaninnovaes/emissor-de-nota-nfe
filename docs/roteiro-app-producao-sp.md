@@ -28,7 +28,7 @@ just app
 | 2 | **Notas** | As notas antigas estão lá, com o filtro "Homologação (testes)" e o selo "Homologação" em cada uma; série, número e situação iguais aos de antes |
 | 3 | **Emitentes** → Abrir o emitente | O bloco "Ambiente da SEFAZ-SP" mostra "Homologação"; "Série e numeração da NF-e (Homologação)" tem a mesma série e o mesmo próximo número de antes; o status diz "(Homologação SP)" |
 | 4 | **Status da SEFAZ** | cStat **107** (homologação) |
-| 5 | **Ativar Produção…** | O diálogo mostra os três avisos (valor fiscal, sem backup, credenciamento), série 1 e número 1 e o campo do CNPJ; "Ativar Produção" fica desabilitado |
+| 5 | **Ativar Produção…** | O diálogo mostra os três avisos (valor fiscal, copiar a pasta das notas para fora do computador, credenciamento), série 1 e número 1 e o campo do CNPJ; "Ativar Produção" fica desabilitado |
 | 6 | Digite um CNPJ diferente do emitente | "Ativar Produção" continua desabilitado |
 | 7 | Digite o CNPJ certo, com pontuação → mude a série para 890 → **Ativar Produção** | Recusa com a faixa da série ("a série vai de 0 a 889"); o emitente continua em Homologação |
 | 8 | Deixe a série e o próximo número combinados com o contador (passo 4 de "Antes de começar") → **Ativar Produção** (um clique) | O botão mostra "Consultando a SEFAZ de Produção…" e trava; com cStat 107, o diálogo fecha com "Produção ativada" |
@@ -39,7 +39,7 @@ just app
 | 13 | **Emitir** → destinatário e produto da venda real → **Revisar** | O quadro diz "NF-e modelo 55 · Produção SP", e o texto diz que a NF-e "vai para a Produção da SEFAZ-SP e tem valor fiscal"; série e número de Produção; destinatário com o **nome real** |
 | 14 | **Confirmar e emitir** (um clique) — **CA17** | "Autorizada" (cStat **100**), com chave e protocolo. Se voltar rejeitada, anote o `cStat` e o `xMotivo` (975: veja o CSRT em "Antes de começar") e use **Corrigir e reenviar** |
 | 15 | Abra a nota | Sem o selo "Homologação"; a chave tem `55` no modelo e a série e o número de Produção |
-| 16 | **Exportar XML e DANFE…** numa pasta vazia → abra o PDF | `<chave>-procNFe.xml` com `<tpAmb>1</tpAmb>` e o nome real do destinatário em `xNome`; o DANFE **sem** "SEM VALOR FISCAL" nem o texto de homologação. Guarde os dois arquivos fora deste computador e entregue o DANFE ao destinatário |
+| 16 | **Exportar XML e DANFE…** numa pasta vazia → abra o PDF | `<chave>-procNFe.xml` com `<tpAmb>1</tpAmb>` e o nome real do destinatário em `xNome`; o DANFE **sem** "SEM VALOR FISCAL" nem o texto de homologação. Entregue o DANFE ao destinatário. Os mesmos arquivos já estão na pasta das notas: **Abrir pasta** no detalhe abre `<raiz>\<RAZÃO - CNPJ>\<AAAA-MM>\` (sem `Homologação\`; a raiz aparece em **Configurações**). Copie essa pasta para fora deste computador com regularidade |
 | 17 | Confira a nota no portal da SEFAZ-SP (consulta pública pela chave de acesso) | A nota consta como autorizada |
 | 18 | **Notas** → filtro "Homologação (testes)" → abra uma nota antiga autorizada → **Cancelar nota** (só se for preciso cancelar uma nota de teste) | O diálogo diz que o pedido vai para "a homologação da SEFAZ-SP (testes, sem valor fiscal)", mesmo com o emitente em Produção. Feche sem cancelar se não for o caso |
 | 19 | Abra a nota de Produção do passo 14 → **Carta de correção** e **Cancelar nota** (abra os diálogos sem enviar) | Os dois dizem que o evento vai para "a Produção da SEFAZ-SP e tem valor fiscal". **Não envie** sem combinar com o contador: o cancelamento de Produção é definitivo |

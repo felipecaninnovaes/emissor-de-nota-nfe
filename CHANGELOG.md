@@ -34,8 +34,11 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Selo "Produção" no cabeçalho (sem a faixa "MODO TESTE") e na lista de emitentes; a revisão e os diálogos de cancelamento e de carta de correção dizem para qual ambiente vão; a lista de notas abre no ambiente do emitente, tem filtro do outro e marca as notas de teste com o selo "Homologação".
 - Em Produção, a emissão a partir de 01/01/2027 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2027.
 - Roteiro manual de Produção (`docs/roteiro-app-producao-sp.md`), executado pela pessoa responsável.
+- Pasta das notas no app: o XML e o DANFE de cada nota autorizada, denegada ou cancelada (com os eventos de cancelamento e de carta de correção) são gravados sozinhos em `Documentos\NF-e\<RAZÃO - CNPJ>\<AAAA-MM>\`, com as notas de teste à parte, em `Homologação\`. Um arquivo já existente com outro conteúdo nunca é sobrescrito, e uma falha na gravação vira aviso, sem desfazer a nota.
+- Tela "Configurações" com a pasta raiz das notas (escolher, voltar ao padrão e abrir); "Abrir pasta" e "Gravar as que faltam na pasta" na tela Notas e "Abrir pasta" no detalhe da nota.
 
 ### Changed
+- O diálogo "Ativar Produção" passa a pedir que a pasta das notas seja copiada para fora do computador, no lugar de exportar cada nota.
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
 - As notas já gravadas no app passam a guardar o formulário como lista de itens (migração automática na abertura do cofre).
 - DANFE no leiaute do MOC (Anexo II) e da NT 2026.010 (DANFE da Reforma Tributária), no lugar do DANFE simples:
