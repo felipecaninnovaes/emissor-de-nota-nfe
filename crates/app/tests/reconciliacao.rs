@@ -298,6 +298,7 @@ async fn enviando_vira_incerta_na_abertura() {
     let (nota_id, _) = banco
         .reservar_numero(
             c.empresa,
+            nfe_db::empresas::Ambiente::Homologacao,
             1,
             1,
             &DadosTentativa {

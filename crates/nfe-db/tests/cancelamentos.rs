@@ -9,6 +9,7 @@ use std::str::FromStr;
 use comum::banco_com_empresas;
 use nfe_db::Banco;
 use nfe_db::cancelamentos::{DesfechoCancelamento, SituacaoCancelamento, TipoXmlCancelamento};
+use nfe_db::empresas::Ambiente;
 use nfe_db::notas::{DadosTentativa, Desfecho, Situacao};
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -31,7 +32,10 @@ fn dados(chave: &'static str) -> DadosTentativa<'static> {
 
 /// Nota de número `numero` com o desfecho dado.
 async fn nota_com(banco: &Banco, empresa: i64, numero: u32, chave: &'static str, desfecho: Desfecho) -> i64 {
-    let (nota, tentativa) = banco.reservar_numero(empresa, 1, numero, &dados(chave)).await.unwrap();
+    let (nota, tentativa) = banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, numero, &dados(chave))
+        .await
+        .unwrap();
     banco
         .registrar_desfecho(nota, tentativa, &[], &desfecho, "nfe_enviada")
         .await
@@ -160,7 +164,10 @@ async fn registrado_deriva_cancelada() {
     assert_eq!(c.protocolo.as_deref(), Some("135260000000002"));
     assert_eq!(c.c_stat, Some(135));
     assert_eq!(banco.nota(nota).await.unwrap().situacao, Situacao::Cancelada);
-    assert_eq!(banco.notas(empresa).await.unwrap()[0].situacao, Situacao::Cancelada);
+    assert_eq!(
+        banco.notas(empresa, Ambiente::Homologacao).await.unwrap()[0].situacao,
+        Situacao::Cancelada
+    );
     assert!(banco.cancelamento_pendente(nota).await.unwrap().is_none());
     assert_eq!(
         banco
@@ -239,7 +246,10 @@ async fn incerto_nao_bloqueia_reservar_numero() {
         SituacaoCancelamento::Incerto
     );
     assert!(banco.nota_pendente(empresa).await.unwrap().is_none());
-    banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await.unwrap();
+    banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2))
+        .await
+        .unwrap();
     // O incerto ainda recebe o desfecho da consulta.
     let c = banco
         .registrar_desfecho_cancelamento(

@@ -11,6 +11,7 @@ use nfe_cert::CertificadoA1;
 use nfe_core::{ChaveAcesso, NumeroNf, gerar_cnf};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::cartas_correcao::{CartaCorrecao, MAXIMO_CARTAS, SituacaoCartaCorrecao};
+use nfe_db::empresas::Ambiente;
 use nfe_db::notas::{DadosTentativa, Desfecho, Nota, Situacao, Tentativa, TipoXml};
 use nfe_db::numeracao::Numeracao;
 use nfe_db::{Banco, ErroBanco};
@@ -69,10 +70,11 @@ pub async fn disponibilidade_em(estado: &Estado, empresa_id: i64, agora: DateTim
     let sessao = estado.sessao()?;
     let banco = &sessao.banco;
     let motivos = motivos_de_bloqueio(banco, &sessao, empresa_id, agora).await?;
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
     Ok(Disponibilidade {
         disponivel: motivos.is_empty(),
         motivos,
-        numeracao: banco.numeracao(empresa_id).await.map_err(texto)?,
+        numeracao: banco.numeracao(empresa_id, ambiente).await.map_err(texto)?,
     })
 }
 
@@ -136,7 +138,8 @@ pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEm
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
-    let n = banco.numeracao(empresa_id).await.map_err(texto)?;
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    let n = banco.numeracao(empresa_id, ambiente).await.map_err(texto)?;
     let cnf = gerar_cnf(NumeroNf::new(u64::from(n.proximo_numero)).map_err(texto)?);
     Ok(montar(
         banco,
@@ -299,7 +302,8 @@ where
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
-    let n = banco.numeracao(empresa_id).await.map_err(texto)?;
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    let n = banco.numeracao(empresa_id, ambiente).await.map_err(texto)?;
     if n.proximo_numero != numero_esperado {
         return Err(format!(
             "a numeração mudou desde a revisão (agora o próximo número é {}); revise a nota de novo",
@@ -327,6 +331,7 @@ where
     let (nota_id, tentativa_id) = banco
         .reservar_numero(
             empresa_id,
+            ambiente,
             n.serie,
             n.proximo_numero,
             &dados_tentativa(&assinada, &json, &emitida_em),
@@ -501,8 +506,15 @@ async fn motivo_da_539(banco: &Banco, nota_id: i64, chave: &str) -> R<Option<Str
         .map(|p| p.situacao.x_motivo))
 }
 
-pub async fn listar(estado: &Estado, empresa_id: i64) -> R<Vec<Nota>> {
-    estado.sessao()?.banco.notas(empresa_id).await.map_err(texto)
+/// Notas do emitente no ambiente pedido; sem ambiente, no ambiente atual do emitente (spec 0008,
+/// R11).
+pub async fn listar(estado: &Estado, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Nota>> {
+    let banco = &estado.sessao()?.banco;
+    let ambiente = match ambiente {
+        Some(a) => a,
+        None => banco.empresa(empresa_id).await.map_err(texto)?.ambiente,
+    };
+    banco.notas(empresa_id, ambiente).await.map_err(texto)
 }
 
 /// Detalhe da nota (R11): chave, protocolo, histórico de tentativas e o que se pode fazer com ela.

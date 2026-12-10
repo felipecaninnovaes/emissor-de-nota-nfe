@@ -46,7 +46,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
     - `producao_cancelada_tem_a_marca_em_todas_as_folhas`.
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T5** — migração 0010 e numeração por ambiente
+- [x] **T5** — migração 0010 e numeração por ambiente
   - Requisitos: R1, R2, R11
   - Arquivos: `crates/nfe-db/migrations/0010_ambiente_producao.sql`, `crates/nfe-db/src/{empresas,numeracao,notas}.rs`, `crates/nfe-db/tests/migracao_ambiente.rs`
   - Começar pelo teste de migração. Se o SQLCipher recusar a recriação com `defer_foreign_keys`, parar e trazer o plano B.
@@ -140,3 +140,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: o `nfe-sefaz` passa a depender do `nfe-core` (para o `Ambiente`); as URLs de Produção conferem com a tabela do Portal (2026-12-10).
 - T3: os testes de Produção foram escritos junto com o código, não antes. O `xmlsec1` não está instalado nesta máquina; `tres_assinaturas_conferem_xmlsec1` (agora nos dois ambientes) só roda no job `xml` do CI, e o XSD dos pedidos rodou localmente nos dois ambientes.
+- T5: a recriação com `defer_foreign_keys` funcionou de primeira no SQLCipher (plano B dispensado), e entrou `violacao_adiada_desfaz_a_migracao`, que prova o rollback da ADR 0011. A reserva em Produção depende da ativação, então a parte de banco do CA2 (o mesmo número nos dois ambientes pela API) fica na T6; na T5, o mesmo número é provado no esquema. O app já lê a numeração do ambiente atual do emitente, e `listar_notas` aceita o ambiente como opcional (sem ele, vale o do emitente), para a interface seguir funcionando até a T10.

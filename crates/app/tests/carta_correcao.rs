@@ -304,7 +304,7 @@ async fn ca6_evento_gravado_antes_do_envio() {
 async fn ca7_registrada_135() {
     let c = cenario("cce-ca7").await;
     let nota = autorizada(&c).await;
-    assert!(!notas::listar(&c.estado, c.empresa).await.unwrap()[0].tem_carta_correcao);
+    assert!(!notas::listar(&c.estado, c.empresa, None).await.unwrap()[0].tem_carta_correcao);
     let (r, sefaz) = enviar(&c, &nota, ret_carta(1, "135", "Evento registrado")).await;
     assert_eq!(r.situacao, SituacaoCartaCorrecao::Registrado);
     let banco = c.estado.sessao().unwrap().banco;
@@ -337,7 +337,7 @@ async fn ca7_registrada_135() {
     assert_eq!(d.cartas_correcao[0].c_stat, Some(135));
     assert!(d.pode_corrigir && d.pode_cancelar && d.pode_exportar);
     assert!(!d.pode_consultar_carta_correcao);
-    let lista = notas::listar(&c.estado, c.empresa).await.unwrap();
+    let lista = notas::listar(&c.estado, c.empresa, None).await.unwrap();
     assert!(lista[0].tem_carta_correcao);
     assert_eq!(lista[0].situacao, Situacao::Autorizada);
 }

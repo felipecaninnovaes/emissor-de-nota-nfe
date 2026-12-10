@@ -20,6 +20,19 @@ pub(crate) fn ambiente_de(texto: &str) -> Resultado<Ambiente> {
     Ambiente::de(texto).ok_or_else(|| ErroBanco::DadoInvalido(format!("ambiente {texto:?}")))
 }
 
+/// Ambiente atual do emitente, dentro da transação.
+pub(crate) async fn ambiente_do_emitente(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    empresa_id: i64,
+) -> Resultado<Ambiente> {
+    let r = sqlx::query("SELECT ambiente FROM empresa WHERE id = ?")
+        .bind(empresa_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(ErroBanco::NaoEncontrado("empresa"))?;
+    ambiente_de(&r.get::<String, _>(0))
+}
+
 /// Endereço do emitente (`enderEmit`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Endereco {

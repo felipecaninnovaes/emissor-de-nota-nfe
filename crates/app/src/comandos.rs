@@ -275,9 +275,10 @@ pub async fn confirmar_emissao(
     .map_err(texto)?
 }
 
+/// Sem `ambiente`, lista as notas do ambiente atual do emitente.
 #[tauri::command]
-pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64) -> R<Vec<Nota>> {
-    notas::listar(&estado, empresa_id).await
+pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Nota>> {
+    notas::listar(&estado, empresa_id, ambiente).await
 }
 
 #[tauri::command]

@@ -93,7 +93,7 @@ async fn revisao_recusa_valores_invalidos() {
         let erro = notas::preparar(&c.estado, c.empresa, f).await.unwrap_err();
         assert!(erro.contains(campo), "{campo}: {erro}");
     }
-    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
     assert_eq!(proximo(&c).await, 1);
 }
 
@@ -112,7 +112,7 @@ async fn revisao_nao_grava() {
         r.tributos
     );
     // "Cancelar" é simplesmente não confirmar.
-    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
     assert_eq!(proximo(&c).await, 1);
 }
 
@@ -178,7 +178,7 @@ async fn linhas_invalidas_recusadas_sem_reservar() {
         assert!(erro.is_err());
         assert!(sefaz.pedidos.borrow().is_empty());
     }
-    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
     assert_eq!(proximo(&c).await, 1);
 }
 
@@ -248,7 +248,7 @@ async fn xsd_recusado_nao_reserva() {
     .unwrap_err();
     assert!(erro.contains("nada foi gravado"), "{erro}");
     assert!(sefaz.pedidos.borrow().is_empty());
-    assert!(notas::listar(&c.estado, c.empresa).await.unwrap().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
     assert_eq!(proximo(&c).await, 1);
 }
 
@@ -493,7 +493,10 @@ async fn gravada_antes_do_envio_e_valida_no_xsd() {
             tokio::task::yield_now().await;
         }
         let banco = c.estado.sessao().unwrap().banco;
-        let gravadas = banco.notas(c.empresa).await.unwrap();
+        let gravadas = banco
+            .notas(c.empresa, nfe_db::empresas::Ambiente::Homologacao)
+            .await
+            .unwrap();
         assert_eq!(gravadas.len(), 1);
         assert_eq!(gravadas[0].situacao, Situacao::Enviando);
         assert_eq!(gravadas[0].numero, 1);
@@ -572,7 +575,7 @@ async fn autorizada_com_tres_itens() {
     let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
     assert_eq!(detalhe.quantidade_itens, Some(3));
     assert_eq!(detalhe.formulario, Some(tres_linhas(&c, &extras)));
-    let lista = notas::listar(&c.estado, c.empresa).await.unwrap();
+    let lista = notas::listar(&c.estado, c.empresa, None).await.unwrap();
     assert_eq!(lista[0].valor_total_centavos, 12_633);
 }
 

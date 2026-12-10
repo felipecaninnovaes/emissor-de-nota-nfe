@@ -202,6 +202,7 @@ async fn ca5_sem_certificado_ativo() {
     let (nota_id, tentativa) = banco
         .reservar_numero(
             c.empresa,
+            nfe_db::empresas::Ambiente::Homologacao,
             1,
             1,
             &DadosTentativa {

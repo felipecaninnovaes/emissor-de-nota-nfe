@@ -10,6 +10,7 @@ use comum::banco_com_empresas;
 use nfe_db::Banco;
 use nfe_db::cancelamentos::DesfechoCancelamento;
 use nfe_db::cartas_correcao::{DesfechoCartaCorrecao, SituacaoCartaCorrecao, TipoXmlCartaCorrecao};
+use nfe_db::empresas::Ambiente;
 use nfe_db::notas::{DadosTentativa, Desfecho, Situacao};
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -31,7 +32,10 @@ fn dados(chave: &'static str) -> DadosTentativa<'static> {
 }
 
 async fn nota_com(banco: &Banco, empresa: i64, numero: u32, chave: &'static str, desfecho: Desfecho) -> i64 {
-    let (nota, tentativa) = banco.reservar_numero(empresa, 1, numero, &dados(chave)).await.unwrap();
+    let (nota, tentativa) = banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, numero, &dados(chave))
+        .await
+        .unwrap();
     banco
         .registrar_desfecho(nota, tentativa, &[], &desfecho, "nfe_enviada")
         .await
@@ -269,7 +273,10 @@ async fn carta_e_cancelamento_pendentes_se_excluem() {
         .unwrap_err();
     assert!(erro.to_string().contains("carta de correção sem resposta"), "{erro}");
     assert!(banco.cancelamentos(nota).await.unwrap().is_empty());
-    banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await.unwrap();
+    banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2))
+        .await
+        .unwrap();
 
     // Resolvida a carta, o cancelamento passa; e com ele pendente, a carta é recusada.
     banco

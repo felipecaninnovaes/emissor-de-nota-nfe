@@ -23,17 +23,18 @@ pub async fn salvar_responsavel_tecnico(estado: &Estado, formulario: FormularioR
         .resumo())
 }
 
+/// Numeração do ambiente atual do emitente (spec 0008, R2).
 pub async fn numeracao(estado: &Estado, empresa_id: i64) -> R<Numeracao> {
-    estado.sessao()?.banco.numeracao(empresa_id).await.map_err(texto)
+    let banco = &estado.sessao()?.banco;
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    banco.numeracao(empresa_id, ambiente).await.map_err(texto)
 }
 
+/// Altera a numeração do ambiente atual do emitente.
 pub async fn alterar_numeracao(estado: &Estado, empresa_id: i64, nova: Numeracao) -> R<Numeracao> {
-    estado
-        .sessao()?
-        .banco
-        .alterar_numeracao(empresa_id, nova)
-        .await
-        .map_err(texto)
+    let banco = &estado.sessao()?.banco;
+    let ambiente = banco.empresa(empresa_id).await.map_err(texto)?.ambiente;
+    banco.alterar_numeracao(empresa_id, ambiente, nova).await.map_err(texto)
 }
 
 pub async fn listar_destinatarios(estado: &Estado, empresa_id: i64, incluir_desativados: bool) -> R<Vec<Destinatario>> {

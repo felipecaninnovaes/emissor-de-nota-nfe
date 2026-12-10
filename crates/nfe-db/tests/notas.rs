@@ -4,6 +4,7 @@
 mod comum;
 
 use comum::banco_com_empresas;
+use nfe_db::empresas::Ambiente;
 use nfe_db::notas::{DadosTentativa, Desfecho, Situacao, TipoXml};
 use nfe_db::numeracao::Numeracao;
 use nfe_db::{Banco, ErroBanco};
@@ -32,7 +33,10 @@ fn rejeitada(reenviavel: bool) -> Desfecho {
 }
 
 async fn reservar_primeira(banco: &Banco, empresa: i64) -> (i64, i64) {
-    banco.reservar_numero(empresa, 1, 1, &dados(CHAVE_1)).await.unwrap()
+    banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 1, &dados(CHAVE_1))
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -49,7 +53,14 @@ async fn reserva_grava_a_nfe_e_avanca_o_numero() {
             .as_deref(),
         Some("<NFe>assinada</NFe>")
     );
-    assert_eq!(banco.numeracao(empresa).await.unwrap().proximo_numero, 2);
+    assert_eq!(
+        banco
+            .numeracao(empresa, Ambiente::Homologacao)
+            .await
+            .unwrap()
+            .proximo_numero,
+        2
+    );
 }
 
 #[tokio::test]
@@ -58,6 +69,7 @@ async fn numero_esperado_divergente_nao_grava() {
     banco
         .alterar_numeracao(
             empresa,
+            Ambiente::Homologacao,
             Numeracao {
                 serie: 1,
                 proximo_numero: 5,
@@ -65,10 +77,20 @@ async fn numero_esperado_divergente_nao_grava() {
         )
         .await
         .unwrap();
-    let erro = banco.reservar_numero(empresa, 1, 1, &dados(CHAVE_1)).await.unwrap_err();
+    let erro = banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 1, &dados(CHAVE_1))
+        .await
+        .unwrap_err();
     assert!(erro.to_string().contains("numeração mudou"), "{erro}");
-    assert!(banco.notas(empresa).await.unwrap().is_empty());
-    assert_eq!(banco.numeracao(empresa).await.unwrap().proximo_numero, 5);
+    assert!(banco.notas(empresa, Ambiente::Homologacao).await.unwrap().is_empty());
+    assert_eq!(
+        banco
+            .numeracao(empresa, Ambiente::Homologacao)
+            .await
+            .unwrap()
+            .proximo_numero,
+        5
+    );
 }
 
 /// CA3: com nota gravada, a série não muda (o próximo número ainda pode subir).
@@ -83,6 +105,7 @@ async fn ca3_serie_bloqueada_com_nota() {
     let erro = banco
         .alterar_numeracao(
             empresa,
+            Ambiente::Homologacao,
             Numeracao {
                 serie: 2,
                 proximo_numero: 2,
@@ -94,6 +117,7 @@ async fn ca3_serie_bloqueada_com_nota() {
     banco
         .alterar_numeracao(
             empresa,
+            Ambiente::Homologacao,
             Numeracao {
                 serie: 1,
                 proximo_numero: 9,
@@ -109,7 +133,7 @@ async fn pendente_impede_nova_reserva() {
     let (nota, tentativa) = reservar_primeira(&banco, empresa).await;
     // Em envio.
     assert!(matches!(
-        banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await,
+        banco.reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2)).await,
         Err(ErroBanco::Regra(m)) if m.contains("Consultar na SEFAZ")
     ));
     let incerta = Desfecho::Incerta {
@@ -121,7 +145,12 @@ async fn pendente_impede_nova_reserva() {
         .registrar_desfecho(nota, tentativa, &[], &incerta, "nfe_enviada")
         .await
         .unwrap();
-    assert!(banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await.is_err());
+    assert!(
+        banco
+            .reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2))
+            .await
+            .is_err()
+    );
     assert_eq!(banco.nota_pendente(empresa).await.unwrap().unwrap().id, nota);
     // Outro emitente segue emitindo.
     assert!(banco.nota_pendente(outra).await.unwrap().is_none());
@@ -146,7 +175,14 @@ async fn reenvio_da_rejeitada_com_o_mesmo_numero() {
     let em_envio = banco.nota(nota).await.unwrap();
     assert_eq!((em_envio.situacao, em_envio.numero), (Situacao::Enviando, 1));
     assert_eq!(em_envio.chave, CHAVE_2);
-    assert_eq!(banco.numeracao(empresa).await.unwrap().proximo_numero, 2);
+    assert_eq!(
+        banco
+            .numeracao(empresa, Ambiente::Homologacao)
+            .await
+            .unwrap()
+            .proximo_numero,
+        2
+    );
     // Só a rejeitada reenviável é reenviada.
     assert!(banco.nova_tentativa(nota, &dados(CHAVE_2)).await.is_err());
 
@@ -251,7 +287,10 @@ async fn rejeitada_sem_reenvio_nao_aceita_tentativa() {
         .unwrap();
     assert!(banco.nova_tentativa(nota, &dados(CHAVE_2)).await.is_err());
     // E não bloqueia a próxima emissão.
-    banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await.unwrap();
+    banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -272,7 +311,16 @@ async fn lista_da_mais_recente_para_a_mais_antiga() {
         .registrar_desfecho(n1, t1, &[], &rejeitada(false), "nfe_enviada")
         .await
         .unwrap();
-    let (n2, _) = banco.reservar_numero(empresa, 1, 2, &dados(CHAVE_2)).await.unwrap();
-    let ids: Vec<_> = banco.notas(empresa).await.unwrap().iter().map(|n| n.id).collect();
+    let (n2, _) = banco
+        .reservar_numero(empresa, Ambiente::Homologacao, 1, 2, &dados(CHAVE_2))
+        .await
+        .unwrap();
+    let ids: Vec<_> = banco
+        .notas(empresa, Ambiente::Homologacao)
+        .await
+        .unwrap()
+        .iter()
+        .map(|n| n.id)
+        .collect();
     assert_eq!(ids, [n2, n1]);
 }

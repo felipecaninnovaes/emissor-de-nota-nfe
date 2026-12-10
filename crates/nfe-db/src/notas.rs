@@ -9,7 +9,8 @@ use serde::Serialize;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
-use crate::numeracao::NUMERO_MAXIMO;
+use crate::empresas::{Ambiente, ambiente_de, ambiente_do_emitente};
+use crate::numeracao::{NUMERO_MAXIMO, Numeracao, gravar_numeracao, numeracao_em};
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -135,6 +136,9 @@ impl Desfecho {
 pub struct Nota {
     pub id: i64,
     pub empresa_id: i64,
+    /// Ambiente em que a nota foi emitida: decide o `tpAmb` e o endereço da consulta e dos eventos
+    /// (spec 0008, R6).
+    pub ambiente: Ambiente,
     pub serie: u16,
     pub numero: u32,
     pub situacao: Situacao,
@@ -170,7 +174,8 @@ const SELECT_NOTA: &str = "SELECT id, empresa_id, serie, numero,
         THEN 'cancelada' ELSE situacao END AS situacao_lida,
     reenviavel, destinatario_nome, valor_total_centavos, emitida_em, chave, protocolo, c_stat, x_motivo, formulario,
     EXISTS (SELECT 1 FROM carta_correcao cc WHERE cc.nota_id = nota.id AND cc.situacao = 'registrado')
-        AS tem_carta_correcao
+        AS tem_carta_correcao,
+    ambiente
     FROM nota";
 
 fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
@@ -190,6 +195,7 @@ fn nota_de(r: &SqliteRow) -> Resultado<Nota> {
         x_motivo: r.get(12),
         formulario: r.get(13),
         tem_carta_correcao: r.get(14),
+        ambiente: ambiente_de(&r.get::<String, _>(15))?,
     })
 }
 
@@ -249,22 +255,29 @@ async fn inserir_xml(
 
 impl Banco {
     /// Reserva o número e grava a NF-e assinada numa transação só, antes do envio (R2, R7). O
-    /// número esperado tem de ser o próximo do emitente, na série esperada: se outra mudança passou
-    /// na frente, nada é gravado. Devolve `(nota_id, tentativa_id)`.
+    /// emitente tem de estar no ambiente esperado, e o número esperado tem de ser o próximo dele
+    /// nesse ambiente, na série esperada (spec 0008, R2): se outra mudança passou na frente, nada é
+    /// gravado. Devolve `(nota_id, tentativa_id)`.
     pub async fn reservar_numero(
         &self,
         empresa_id: i64,
+        ambiente: Ambiente,
         serie: u16,
         numero: u32,
         dados: &DadosTentativa<'_>,
     ) -> Resultado<(i64, i64)> {
         let mut tx = self.transacao().await?;
-        let r = sqlx::query("SELECT serie, proximo_numero FROM empresa WHERE id = ?")
-            .bind(empresa_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(ErroBanco::NaoEncontrado("empresa"))?;
-        let (serie_atual, proximo): (u16, u32) = (r.get(0), r.get(1));
+        let atual = ambiente_do_emitente(&mut tx, empresa_id).await?;
+        if atual != ambiente {
+            return Err(ErroBanco::Regra(format!(
+                "o emitente agora está em {}; revise a nota de novo",
+                atual.nome()
+            )));
+        }
+        let Numeracao {
+            serie: serie_atual,
+            proximo_numero: proximo,
+        } = numeracao_em(&mut tx, empresa_id, ambiente).await?;
         if (serie_atual, proximo) != (serie, numero) {
             return Err(ErroBanco::Regra(format!(
                 "a numeração mudou (agora série {serie_atual}, número {proximo}); revise a nota de novo"
@@ -276,11 +289,12 @@ impl Banco {
         exigir_sem_pendente(&mut tx, empresa_id).await?;
         let agora = agora();
         let nota_id: i64 = sqlx::query(
-            "INSERT INTO nota (empresa_id, serie, numero, situacao, destinatario_nome, valor_total_centavos,
-                 emitida_em, chave, formulario, atualizada_em)
-             VALUES (?, ?, ?, 'enviando', ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO nota (empresa_id, ambiente, serie, numero, situacao, destinatario_nome,
+                 valor_total_centavos, emitida_em, chave, formulario, atualizada_em)
+             VALUES (?, ?, ?, ?, 'enviando', ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(empresa_id)
+        .bind(ambiente.texto())
         .bind(serie)
         .bind(numero)
         .bind(dados.destinatario_nome)
@@ -293,11 +307,11 @@ impl Banco {
         .await?
         .get(0);
         let tentativa_id = inserir_tentativa(&mut tx, nota_id, dados).await?;
-        sqlx::query("UPDATE empresa SET proximo_numero = ? WHERE id = ?")
-            .bind(numero + 1)
-            .bind(empresa_id)
-            .execute(&mut *tx)
-            .await?;
+        let proxima = Numeracao {
+            serie,
+            proximo_numero: numero + 1,
+        };
+        gravar_numeracao(&mut tx, empresa_id, ambiente, proxima).await?;
         tx.commit().await?;
         Ok((nota_id, tentativa_id))
     }
@@ -428,7 +442,8 @@ impl Banco {
             (None, None) => "sem retorno".into(),
         };
         let detalhe = format!(
-            "série {}, número {}, chave {chave}, {resultado}, {}",
+            "ambiente {}, série {}, número {}, chave {chave}, {resultado}, {}",
+            nota.ambiente.texto(),
             nota.serie,
             nota.numero,
             desfecho.situacao().texto()
@@ -447,15 +462,19 @@ impl Banco {
         nota_de(&r)
     }
 
-    /// Notas do emitente, da mais recente para a mais antiga (R11).
-    pub async fn notas(&self, empresa_id: i64) -> Resultado<Vec<Nota>> {
-        sqlx::query(&format!("{SELECT_NOTA} WHERE empresa_id = ? ORDER BY id DESC"))
-            .bind(empresa_id)
-            .fetch_all(self.pool())
-            .await?
-            .iter()
-            .map(nota_de)
-            .collect()
+    /// Notas do emitente num ambiente, da mais recente para a mais antiga (spec 0003, R11; spec
+    /// 0008, R11).
+    pub async fn notas(&self, empresa_id: i64, ambiente: Ambiente) -> Resultado<Vec<Nota>> {
+        sqlx::query(&format!(
+            "{SELECT_NOTA} WHERE empresa_id = ? AND ambiente = ? ORDER BY id DESC"
+        ))
+        .bind(empresa_id)
+        .bind(ambiente.texto())
+        .fetch_all(self.pool())
+        .await?
+        .iter()
+        .map(nota_de)
+        .collect()
     }
 
     /// Histórico de tentativas da nota, da primeira para a última.
@@ -510,7 +529,7 @@ impl Banco {
     pub async fn marcar_envios_interrompidos(&self) -> Resultado<u64> {
         let mut tx = self.transacao().await?;
         let interrompidas =
-            sqlx::query("SELECT id, empresa_id, serie, numero, chave FROM nota WHERE situacao = 'enviando'")
+            sqlx::query("SELECT id, empresa_id, serie, numero, chave, ambiente FROM nota WHERE situacao = 'enviando'")
                 .fetch_all(&mut *tx)
                 .await?;
         for r in &interrompidas {
@@ -523,7 +542,8 @@ impl Banco {
             .execute(&mut *tx)
             .await?;
             let detalhe = format!(
-                "série {}, número {}, chave {}",
+                "ambiente {}, série {}, número {}, chave {}",
+                r.get::<String, _>(5),
                 r.get::<i64, _>(2),
                 r.get::<i64, _>(3),
                 r.get::<String, _>(4)
