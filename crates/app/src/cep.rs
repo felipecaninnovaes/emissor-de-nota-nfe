@@ -25,15 +25,22 @@ pub async fn consultar(cep: &str) -> Result<DadosCep, String> {
     interpretar(&corpo).ok_or_else(|| "CEP não encontrado".into())
 }
 
-/// Busca CEPs pelo nome da rua (até 50 resultados, como o ViaCEP devolve). Serve a quem não sabe o CEP.
+/// Busca CEPs pelo nome da rua (até 50 resultados, como o ViaCEP devolve). Serve a quem não sabe o CEP
+/// (spec 0011, R7).
 pub async fn buscar_por_endereco(uf: &str, cidade: &str, logradouro: &str) -> Result<Vec<DadosCep>, String> {
+    let url = url_por_endereco(uf, cidade, logradouro)?;
+    let corpo = buscar(url.as_str()).await?;
+    Ok(interpretar_lista(&corpo))
+}
+
+/// URL da busca por endereço: UF, cidade e rua codificadas no caminho (`/ws/SP/S%C3%A3o%20Paulo/…/json`).
+pub fn url_por_endereco(uf: &str, cidade: &str, logradouro: &str) -> Result<reqwest::Url, String> {
     let mut url = reqwest::Url::parse(URL).map_err(|e| e.to_string())?;
     url.path_segments_mut()
         .map_err(|_| "URL da consulta de CEP inválida".to_string())?
         .pop_if_empty()
         .extend([uf, cidade, logradouro, "json"]);
-    let corpo = buscar(url.as_str()).await?;
-    Ok(interpretar_lista(&corpo))
+    Ok(url)
 }
 
 async fn buscar(url: &str) -> Result<Value, String> {
@@ -118,6 +125,35 @@ mod testes {
         assert_eq!(lista[1].bairro.as_deref(), Some("Vila Nova"));
         assert!(interpretar_lista(&serde_json::json!([])).is_empty());
         assert!(interpretar_lista(&serde_json::json!({"erro": true})).is_empty());
+    }
+
+    /// Spec 0011, CA7: UF, cidade e rua vão codificadas no caminho; a barra no nome da rua não
+    /// vira outro segmento.
+    #[test]
+    fn url_da_busca_por_endereco() {
+        let url = url_por_endereco("SP", "São Paulo", "Paulista").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://viacep.com.br/ws/SP/S%C3%A3o%20Paulo/Paulista/json"
+        );
+        let url = url_por_endereco("SP", "Santa Bárbara d'Oeste", "Rua 7/A").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://viacep.com.br/ws/SP/Santa%20B%C3%A1rbara%20d'Oeste/Rua%207%2FA/json"
+        );
+    }
+
+    /// Spec 0011, CA7: a resposta com 50 itens vira 50 resultados; a que não é lista, nenhum.
+    #[test]
+    fn lista_com_50_itens() {
+        let itens: Vec<_> = (0..50)
+            .map(|i| {
+                serde_json::json!({"cep": format!("01310-{i:03}"), "logradouro": "Avenida Paulista",
+                "localidade": "São Paulo", "uf": "SP", "ibge": "3550308"})
+            })
+            .collect();
+        assert_eq!(interpretar_lista(&serde_json::Value::Array(itens)).len(), 50);
+        assert!(interpretar_lista(&serde_json::json!("erro")).is_empty());
     }
 
     #[test]

@@ -112,6 +112,22 @@ pub async fn consultar_cep(estado: State<'_, Estado>, cep: String) -> R<DadosCep
     consultas::consultar_cep(&estado, &cep).await
 }
 
+/// Tabela de municípios embutida: não lê dados do usuário, dispensa o cofre (spec 0011, R2).
+#[tauri::command]
+pub fn buscar_municipios(termo: String, uf: String) -> R<consultas::Municipios> {
+    consultas::buscar_municipios(&termo, &uf)
+}
+
+#[tauri::command]
+pub async fn buscar_cep_por_endereco(
+    estado: State<'_, Estado>,
+    uf: String,
+    municipio: String,
+    logradouro: String,
+) -> R<Vec<DadosCep>> {
+    consultas::buscar_cep_por_endereco(&estado, &uf, &municipio, &logradouro).await
+}
+
 /// Abre o seletor de arquivos do sistema para o `.pfx`. O caminho fica no lado Rust; a interface
 /// recebe só o índice e o nome. `None` se cancelar.
 #[tauri::command]

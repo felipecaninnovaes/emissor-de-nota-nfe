@@ -5,7 +5,7 @@ mod comum;
 
 use comum::{CSRT, cenario, formulario_destinatario, formulario_produto, formulario_responsavel, produtos_extras};
 use emissor_nfe::COFRE_BLOQUEADO;
-use emissor_nfe::servicos::{cadastros, cofre, empresas};
+use emissor_nfe::servicos::{cadastros, cofre, consultas, empresas};
 use nfe_db::numeracao::Numeracao;
 
 #[tokio::test]
@@ -243,4 +243,26 @@ async fn reenvio_acha_desativados_so_do_emitente() {
             .is_empty()
     );
     cofre::bloquear(&c.estado).await.unwrap();
+}
+
+/// Spec 0011, CA8: a busca de CEP pelo nome da rua exige a sessão e recusa o pedido inválido sem
+/// consultar o ViaCEP (os casos de recusa estão em `servicos::consultas`).
+#[tokio::test]
+async fn busca_de_cep_por_endereco_recusa_antes_da_consulta() {
+    let c = cenario("cad-busca-cep").await;
+    for (uf, municipio, rua, campo) in [
+        ("SP", "3550308", "Pa", "nome da rua:"),
+        ("SP", "3500006", "Paulista", "cidade:"),
+        ("RJ", "3304557", "Atlântica", "UF:"),
+    ] {
+        let e = consultas::buscar_cep_por_endereco(&c.estado, uf, municipio, rua)
+            .await
+            .unwrap_err();
+        assert!(e.starts_with(campo), "{e}");
+    }
+    cofre::bloquear(&c.estado).await.unwrap();
+    let e = consultas::buscar_cep_por_endereco(&c.estado, "SP", "3550308", "Paulista")
+        .await
+        .unwrap_err();
+    assert_eq!(e, COFRE_BLOQUEADO);
 }

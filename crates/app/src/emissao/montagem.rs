@@ -323,6 +323,26 @@ pub fn montar(
 mod tests {
     use super::*;
 
+    /// Spec 0011, CA6: o `xMun` é o nome gravado no cadastro, mesmo que difira do oficial da tabela.
+    #[test]
+    fn municipio_do_xml_e_o_gravado() {
+        let gravado = EnderecoDb {
+            logradouro: "Rua A".into(),
+            numero: "1".into(),
+            complemento: None,
+            bairro: "Centro".into(),
+            codigo_municipio: nfe_core::CodigoMunicipio::parse("3550308", nfe_core::Uf::Sp).unwrap(),
+            municipio: "S. Paulo".into(),
+            uf: nfe_core::Uf::Sp,
+            cep: nfe_core::Cep::parse("01310100").unwrap(),
+        };
+        let e = endereco(&gravado, None);
+        assert_eq!(
+            (e.codigo_municipio.as_str(), e.municipio.as_str()),
+            ("3550308", "S. Paulo")
+        );
+    }
+
     #[test]
     fn percentuais_e_reais() {
         assert_eq!(percentual(9_000), "0,9%");

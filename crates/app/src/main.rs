@@ -91,6 +91,8 @@ fn main() {
             comandos::reativar_empresa,
             comandos::consultar_cnpj,
             comandos::consultar_cep,
+            comandos::buscar_municipios,
+            comandos::buscar_cep_por_endereco,
             comandos::escolher_certificado,
             comandos::importar_certificado,
             comandos::ativar_certificado,

@@ -20,7 +20,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA4, CA5 (nada gravado), CA6 (linha antiga lida como está; salvar troca o nome)
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T3** — busca de município e de CEP por endereço no app
+- [x] **T3** — busca de município e de CEP por endereço no app
   - Requisitos: R2, R7, R8
   - Arquivos: `crates/app/src/{cep,comandos,main}.rs`, `crates/app/src/servicos/consultas.rs`, `crates/app/src/emissao/montagem.rs` (teste), `crates/app/tests/cadastros.rs`
   - Teste: CA6 (`xMun` do nome gravado), CA7, CA8; `buscar_municipios` devolve fonte e itens
