@@ -293,6 +293,8 @@ ligarConsultaCep({
 // ================================================================ produtos
 
 let produtoEditado = null;
+/** Quem abriu o diálogo e quer o produto salvo (a linha da emissão, spec 0010, R6). */
+let aoSalvarProduto = null;
 const formProd = $("#form-produto");
 const campoProd = (nome) => formProd.elements.namedItem(nome);
 
@@ -346,8 +348,13 @@ $("#novo-produto").addEventListener("click", () => {
   abrirProduto(null);
 });
 
-function abrirProduto(p) {
+/**
+ * Abre o diálogo de produto. Para um produto novo, `descricao` já vem preenchida (o termo digitado
+ * na linha da emissão) e `aoSalvar(salvo)` roda depois de salvar (spec 0010, R6).
+ */
+export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
   produtoEditado = p;
+  aoSalvarProduto = aoSalvar;
   formProd.reset();
   $("#erro-produto").hidden = true;
   $("#titulo-produto").textContent = p ? "Editar produto" : "Novo produto";
@@ -357,13 +364,15 @@ function abrirProduto(p) {
     campoProd("ncm").value = p.ncm;
     campoProd("unidade").value = p.unidade;
     campoProd("preco").value = decimalE4(p.precoE4).replace(/\./g, "");
+  } else {
+    campoProd("descricao").value = descricao;
   }
   abrirDialogo($("#dlg-produto"), { erro: $("#erro-produto"), mapa: CAMPOS_PRODUTO, salvar: salvarProduto });
 }
 
 async function salvarProduto() {
   const texto = (n) => campoProd(n).value.trim();
-  await chamar("salvar_produto", {
+  const salvo = await chamar("salvar_produto", {
     empresaId: emitenteAtual(),
     id: produtoEditado?.id ?? null,
     formulario: {
@@ -375,7 +384,11 @@ async function salvarProduto() {
     },
   });
   toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");
-  return carregarProdutos;
+  const aoSalvar = aoSalvarProduto;
+  return () => {
+    aoSalvar?.(salvo);
+    return carregarProdutos();
+  };
 }
 
 // ================================================================ responsável técnico (R1)

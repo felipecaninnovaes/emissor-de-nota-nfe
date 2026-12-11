@@ -21,9 +21,12 @@ let proximoId = 0;
  * - `opcao(item)` devolve o HTML de cada opção (com o texto já escapado);
  * - `aoEscolher(item)` recebe o escolhido;
  * - `acaoFinal`, opcional: `{ texto, aoEscolher(termo) }`, a última opção da lista ("Cadastrar
- *   novo produto…").
+ *   novo produto…");
+ * - `termo()`, opcional: o termo buscado pelo clique e pela seta para baixo com a lista fechada
+ *   (o produto da linha mostra "código — descrição", que não é termo de busca).
  */
-export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, opcao, aoEscolher, acaoFinal }) {
+export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, opcao, aoEscolher, acaoFinal, termo }) {
+  const termoDoCampo = termo ?? (() => input.value.trim());
   let pendente = 0;
   let sequencia = 0;
   let resultados = [];
@@ -121,7 +124,7 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
 
   // Clique no campo com a lista fechada: mostra os primeiros (ou os do termo digitado).
   input.addEventListener("click", () => {
-    if (caixa.hidden) pesquisar(input.value.trim(), 0);
+    if (caixa.hidden) pesquisar(termoDoCampo(), 0);
   });
 
   input.addEventListener("keydown", (ev) => {
@@ -134,7 +137,7 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
     if (caixa.hidden) {
       if (ev.key === "ArrowDown") {
         ev.preventDefault();
-        pesquisar(input.value.trim(), 0);
+        pesquisar(termoDoCampo(), 0);
       }
       return;
     }

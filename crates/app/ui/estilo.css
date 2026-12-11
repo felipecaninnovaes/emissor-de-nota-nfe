@@ -451,6 +451,8 @@ section.soltando .soltar-aqui { display: block; padding: var(--espaco-3); margin
 .linhas-itens .w-remover { width: 5.75rem; }
 .linhas-itens tfoot th, .linhas-itens tfoot td { font-weight: 600; border-bottom: 0; }
 .linhas-itens tr.linha-invalida { background: var(--vermelho-claro); }
+/* A lista de produtos da linha passa da largura da coluna, para a descrição caber (spec 0010, R5). */
+.linhas-itens .resultados { min-width: min(26rem, 80vw); }
 .celula-botoes .ajuda { align-self: center; margin: 0; }
 .itens-revisao { grid-column: span 12; max-height: 22rem; overflow: auto; border-right: 1px solid var(--fio-forte); border-bottom: 1px solid var(--fio-forte); }
 .itens-revisao table { font-size: 0.8125rem; }

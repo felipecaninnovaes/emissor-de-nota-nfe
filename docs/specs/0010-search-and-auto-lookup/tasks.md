@@ -62,7 +62,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA10)
   - Verificar: `just check`
 
-- [ ] **T10** — produto por busca na linha e reenvio da rejeitada
+- [x] **T10** — produto por busca na linha e reenvio da rejeitada
   - Requisitos: R5, R6, R7
   - Arquivos: `crates/app/ui/js/{emitir,cadastros}.js`, `crates/app/ui/estilo.css`
   - Teste: manual (CA10, CA11)
@@ -87,3 +87,4 @@ Os critérios CA8 a CA15 da spec, na ordem.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T5: as telas e a emissão passaram a pedir `listar_*` com termo vazio e 100 por página, só para continuarem funcionando até a T8 (telas) e a T9 e a T10 (emissão), que trocam essas chamadas. O teste de `pode_emitir_outra` foi para `tests/emissao.rs`, que já emite uma nota autorizada.
 - T9: `marcarErro` e `limparErro` (`formularios.js`) passaram a achar o parágrafo de erro pelo id (`<campo>-erro`), e não pelo primeiro `.erro-campo` da célula: na emissão, o aviso do destinatário desativado fica na mesma célula e era apagado.
+- T10: a linha nova começa sem produto (antes vinha o primeiro ativo que ainda não estava na nota), porque a busca não traz mais a lista inteira; "Revisar" com uma linha sem produto mostra "Escolha o produto desta linha." nela. Trocar o emitente limpa as linhas. Ao voltar à tela Emitir, os produtos das linhas são relidos com `produtos_por_id`, para o aviso de desativado continuar valendo. O `ligarCombobox` ganhou a opção `termo()`, porque o campo do produto mostra "código — descrição", que não é termo de busca.

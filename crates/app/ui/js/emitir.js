@@ -7,7 +7,7 @@ import { emitenteAtual, irPara } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 import { anunciar, ligarCombobox } from "./componentes.js";
 import { limparErro, marcarErro } from "./formularios.js";
-import { abrirDestinatario } from "./cadastros.js";
+import { abrirDestinatario, abrirProduto } from "./cadastros.js";
 
 const form = $("#form-emitir");
 const campo = (nome) => form.elements.namedItem(nome);
@@ -15,7 +15,8 @@ const campo = (nome) => form.elements.namedItem(nome);
 let opcoes = null;
 /** Destinatário escolhido (spec 0010, R3); null enquanto nenhum foi escolhido. */
 let destinatario = null;
-let produtos = [];
+/** Há produto ativo para escolher: sem nenhum, a emissão fica indisponível (CA6). */
+let haProdutos = false;
 /** Número da revisão: a confirmação é recusada se a numeração mudou desde então. */
 let revisada = null;
 /** Corrigindo uma rejeitada: `{ notaId, serie, numero }`; null numa emissão nova. */
@@ -35,15 +36,19 @@ quandoEntrar(async () => {
 
 document.addEventListener("emitente", () => {
   reenvio = null;
-  // Destinatário de outro emitente não vale para este: a escolha é descartada.
+  // Destinatário e produtos de outro emitente não valem para este: as escolhas são descartadas.
   escolherDestinatario(null);
+  corpoLinhas.replaceChildren();
   carregar().catch((e) => toast(String(e), true));
 });
 document.addEventListener("tela", (ev) => {
   if (ev.detail === "emitir") carregar().catch((e) => toast(String(e), true));
 });
 
-/** Disponibilidade (R1, R10) e os produtos ativos (CA6); o destinatário vem pela busca (spec 0010, R3). */
+/**
+ * Disponibilidade (R1, R10) e se há destinatário e produto ativos (CA6); os dois vêm pela busca
+ * (spec 0010, R3, R5).
+ */
 async function carregar() {
   const empresaId = emitenteAtual();
   const aviso = $("#emitir-indisponivel");
@@ -55,12 +60,12 @@ async function carregar() {
   const [disp, dests, prods] = await Promise.all([
     invoke("disponibilidade_emissao", { empresaId }),
     invoke("buscar_destinatarios", { empresaId, termo: "" }),
-    invoke("listar_produtos", { empresaId, termo: "", incluirDesativados: false, pagina: 0, porPagina: 100 }),
-  ]).then(([d, a, b]) => [d, a, b.itens]);
-  produtos = prods;
+    invoke("buscar_produtos", { empresaId, termo: "" }),
+  ]);
+  haProdutos = prods.length > 0;
   const faltam = [];
   if (!dests.length) faltam.push("cadastre um destinatário em Destinatários");
-  if (!prods.length) faltam.push("cadastre um produto em Produtos");
+  if (!haProdutos) faltam.push("cadastre um produto em Produtos");
   const motivos = [...disp.motivos, ...faltam];
   aviso.innerHTML = motivos.length
     ? `<div class="aviso atencao" role="status"><span><strong>Emissão indisponível.</strong><ul>${motivos
@@ -68,68 +73,121 @@ async function carregar() {
         .join("")}</ul></span></div>`
     : "";
   form.hidden = motivos.length > 0;
-  preencherEscolhas();
+  await atualizarProdutosDasLinhas();
+  if (!linhas().length && haProdutos) adicionarLinha();
+  ajustarConsumidor();
+  recalcular();
   mostrarReenvio();
 }
 
-function preencherEscolhas() {
-  // Cada linha guarda o produto escolhido; as opções são refeitas com os ativos de agora.
-  for (const tr of linhas()) opcoesProduto(tr, tr.querySelector("select").value);
-  if (!linhas().length && produtos.length) adicionarLinha();
-  ajustarConsumidor();
-  recalcular();
-}
-
-// ---------------------------------------------------------------- linhas de item (spec 0004, R3)
+// ---------------------------------------------------------------- linhas de item (spec 0004, R3; spec 0010, R5, R6)
 
 const linhas = () => [...corpoLinhas.querySelectorAll("tr")];
+/** Produto escolhido na linha (o objeto do cadastro), ou undefined. */
+const produtoDa = (tr) => tr.produto;
+const campoProduto = (tr) => tr.querySelector("[data-produto]");
 
 /** Preço do produto como a tela mostra: vírgula, sem separador de milhar. */
 const precoDoProduto = (p) => decimalE4(p.precoE4).replace(/\./g, "");
+const INDISPONIVEL = "Produto indisponível (desativado ou de outro emitente)";
+/** O que o campo mostra com o produto escolhido. */
+const rotuloProduto = (p) => (!p ? "" : p.descricao === undefined ? INDISPONIVEL : `${p.codigo} — ${p.descricao}`);
 
 /**
- * Opções de produto da linha: os ativos do emitente. Um produto que não está entre eles (reenvio de
- * uma rejeitada cujo produto foi desativado) fica escolhido como "indisponível" e a linha marcada.
+ * Marca o produto da linha. `p` é o produto do cadastro ou, no reenvio de uma rejeitada cujo produto
+ * não é mais deste emitente, só `{ id }`: fica escolhido como indisponível, com o aviso (R7).
  */
-function opcoesProduto(tr, escolhido) {
-  const select = tr.querySelector("select");
-  const ativo = produtos.some((p) => String(p.id) === String(escolhido));
-  const indisponivel =
-    escolhido && !ativo
-      ? `<option value="${esc(escolhido)}">Produto indisponível (desativado ou de outro emitente)</option>`
-      : "";
-  select.innerHTML =
-    indisponivel + produtos.map((p) => `<option value="${p.id}">${esc(p.codigo)} — ${esc(p.descricao)}</option>`).join("");
-  if (escolhido) select.value = String(escolhido);
+function escolherProduto(tr, p) {
+  tr.produto = p ?? undefined;
+  if (p) tr.dataset.produtoId = String(p.id);
+  else delete tr.dataset.produtoId;
+  campoProduto(tr).value = rotuloProduto(p);
 }
 
-/** Acrescenta uma linha; sem `dados`, com o primeiro produto ativo que ainda não está na nota. */
+/**
+ * Relê os produtos das linhas (desativado ou alterado em Produtos desde a escolha). Só o cadastro
+ * muda: o preço digitado na linha fica.
+ */
+async function atualizarProdutosDasLinhas() {
+  const ids = [...new Set(linhas().map((tr) => produtoDa(tr)?.id).filter((id) => id !== undefined))];
+  if (!ids.length) return;
+  const achados = await invoke("produtos_por_id", { empresaId: emitenteAtual(), ids });
+  const porId = new Map(achados.map((p) => [p.id, p]));
+  for (const tr of linhas()) {
+    const id = produtoDa(tr)?.id;
+    if (id !== undefined) escolherProduto(tr, porId.get(id) ?? { id });
+  }
+}
+
+/** Acrescenta uma linha: vazia, com quantidade 1, ou com `dados` da rejeitada (`produto` já lido). */
 function adicionarLinha(dados = null) {
   if (linhas().length >= MAX_ITENS) return null;
   const tr = document.createElement("tr");
   tr.innerHTML = `
-    <td><select required></select><p class="erro-campo" hidden></p></td>
+    <td><div class="busca"><input data-produto autocomplete="off" spellcheck="false" placeholder="Código ou descrição">
+      <div class="resultados" hidden></div></div><p class="erro-campo" hidden></p></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="quantidade"></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="preco"></td>
     <td class="num dado" data-campo="valor">—</td>
     <td><button type="button" class="botao pequeno perigo" data-remover>Remover</button></td>`;
   corpoLinhas.append(tr);
-  const usados = new Set(linhas().map((l) => l.querySelector("select").value));
-  const produto = dados ? dados.produtoId : produtos.find((p) => !usados.has(String(p.id)))?.id ?? produtos[0]?.id;
-  opcoesProduto(tr, produto ?? "");
+  ligarProduto(tr);
+  escolherProduto(tr, dados?.produto ?? null);
   tr.querySelector('[data-campo="quantidade"]').value = dados ? dados.quantidade : "1";
-  const p = produtos.find((x) => String(x.id) === String(produto));
-  tr.querySelector('[data-campo="preco"]').value = dados ? dados.precoUnitario : p ? precoDoProduto(p) : "";
+  tr.querySelector('[data-campo="preco"]').value = dados ? dados.precoUnitario : "";
   rotular();
   recalcular();
   return tr;
+}
+
+/** Busca do produto na linha (R5), com "Cadastrar novo produto…" no fim da lista (R6). */
+function ligarProduto(tr) {
+  const input = campoProduto(tr);
+  const aoEscolher = (p) => {
+    escolherProduto(tr, p);
+    tr.querySelector('[data-campo="preco"]').value = precoDoProduto(p);
+    recalcular();
+    anunciar(`Produto escolhido: ${rotuloProduto(p)}. Preço unitário ${precoDoProduto(p)}.`);
+  };
+  ligarCombobox(input, tr.querySelector(".resultados"), {
+    rotulo: "Produtos",
+    vazio: "Nenhum produto ativo encontrado.",
+    contagem: (n) => (n === 1 ? "1 produto encontrado." : `${n} produtos encontrados.`),
+    // Com o produto escolhido à vista, clicar ou descer a seta mostra os primeiros.
+    termo: () => (input.value === rotuloProduto(produtoDa(tr)) ? "" : input.value.trim()),
+    buscar: (termo) => {
+      const empresaId = emitenteAtual();
+      return empresaId ? invoke("buscar_produtos", { empresaId, termo }) : null;
+    },
+    opcao: (p) => `${esc(p.codigo)} — ${esc(p.descricao)}<small>R$ ${esc(precoDoProduto(p))} / ${esc(p.unidade)}</small>`,
+    aoEscolher,
+    acaoFinal: {
+      texto: "Cadastrar novo produto…",
+      aoEscolher: (termo) => {
+        if (!emitenteAtual()) return toast("Escolha um emitente no topo.", true);
+        // Salvo, o novo fica na linha com o preço dele; cancelar não muda a linha.
+        abrirProduto(null, {
+          descricao: termo === rotuloProduto(produtoDa(tr)) ? "" : termo,
+          aoSalvar: (salvo) => {
+            haProdutos = true;
+            if (tr.isConnected) aoEscolher(salvo);
+          },
+        });
+      },
+    },
+  });
+  // Saindo do campo sem escolher, ele volta a mostrar o produto da linha.
+  input.addEventListener("blur", () => {
+    input.value = rotuloProduto(produtoDa(tr));
+  });
+  input.addEventListener("focus", () => input.select());
 }
 
 /** Rótulos acessíveis com o número da linha, refeitos quando uma linha sai. */
 function rotular() {
   linhas().forEach((tr, i) => {
     const n = i + 1;
-    tr.querySelector("select").setAttribute("aria-label", `Produto da linha ${n}`);
+    campoProduto(tr).setAttribute("aria-label", `Produto da linha ${n}`);
     tr.querySelector('[data-campo="quantidade"]').setAttribute("aria-label", `Quantidade da linha ${n}`);
     tr.querySelector('[data-campo="preco"]').setAttribute("aria-label", `Preço unitário da linha ${n}`);
     tr.querySelector("[data-remover]").setAttribute("aria-label", `Remover a linha ${n}`);
@@ -151,7 +209,7 @@ function recalcular() {
   let completo = true;
   const vistos = new Map();
   linhas().forEach((tr, i) => {
-    const select = tr.querySelector("select");
+    const produto = produtoDa(tr);
     const q = e4(tr.querySelector('[data-campo="quantidade"]').value);
     const p = e4(tr.querySelector('[data-campo="preco"]').value);
     const valor = q !== null && p !== null ? (q * p + 500000n) / 1000000n : null;
@@ -159,37 +217,42 @@ function recalcular() {
     if (valor === null) completo = false;
     else total += valor;
     let aviso = "";
-    if (!produtos.some((x) => String(x.id) === select.value)) {
+    if (!produto) {
+      // Linha ainda sem produto: o aviso só aparece ao revisar.
+      aviso = tr.dataset.semProduto ? "Escolha o produto desta linha." : "";
+    } else if (!produto.ativo) {
       aviso = "Produto desativado ou de outro emitente: troque o produto ou remova a linha.";
-    } else if (vistos.has(select.value)) {
-      aviso = `Este produto já está na linha ${vistos.get(select.value)}: ajuste a quantidade lá.`;
+    } else if (vistos.has(produto.id)) {
+      aviso = `Este produto já está na linha ${vistos.get(produto.id)}: ajuste a quantidade lá.`;
     } else {
-      vistos.set(select.value, i + 1);
+      vistos.set(produto.id, i + 1);
     }
+    if (produto) delete tr.dataset.semProduto;
     const erro = tr.querySelector(".erro-campo");
     erro.textContent = aviso;
     erro.hidden = !aviso;
     tr.classList.toggle("linha-invalida", Boolean(aviso));
+    campoProduto(tr).toggleAttribute("aria-invalid", Boolean(aviso));
   });
   const n = linhas().length;
   $("#emitir-total").textContent = completo && n ? reais(Number(total)) : "—";
-  $("#emitir-adicionar").disabled = n >= MAX_ITENS || !produtos.length;
+  $("#emitir-adicionar").disabled = n >= MAX_ITENS || !haProdutos;
   $("#emitir-contagem").textContent =
     n >= MAX_ITENS ? `${n} itens: é o máximo de uma NF-e.` : `${n} ${n === 1 ? "item" : "itens"}`;
 }
 
-/** Marca a linha citada numa mensagem do Rust ("linha N: …"). */
+/** Marca a linha citada numa mensagem do Rust ("linha N: …") e põe o foco no produto dela. */
 function marcarLinhaDoErro(mensagem) {
   const m = /linha (\d+):/.exec(String(mensagem));
   const tr = m ? linhas()[Number(m[1]) - 1] : null;
   if (tr) {
     tr.classList.add("linha-invalida");
-    tr.querySelector("select").focus();
+    campoProduto(tr).focus();
   }
 }
 
 $("#emitir-adicionar").addEventListener("click", () => {
-  adicionarLinha()?.querySelector("select").focus();
+  adicionarLinha()?.querySelector("[data-produto]").focus();
 });
 
 corpoLinhas.addEventListener("click", (ev) => {
@@ -203,18 +266,8 @@ corpoLinhas.addEventListener("click", (ev) => {
   (seguinte?.querySelector("[data-remover]") ?? $("#emitir-adicionar")).focus();
 });
 
-corpoLinhas.addEventListener("change", (ev) => {
-  if (ev.target.tagName !== "SELECT") return;
-  const tr = ev.target.closest("tr");
-  // Trocar o produto sugere o preço dele e tira a opção "indisponível".
-  opcoesProduto(tr, ev.target.value);
-  const p = produtos.find((x) => String(x.id) === ev.target.value);
-  if (p) tr.querySelector('[data-campo="preco"]').value = precoDoProduto(p);
-  recalcular();
-});
-
 corpoLinhas.addEventListener("input", (ev) => {
-  if (ev.target.tagName === "INPUT") recalcular();
+  if (ev.target.dataset.campo) recalcular();
 });
 
 // ---------------------------------------------------------------- destinatário (spec 0010, R3, R4, R7)
@@ -286,7 +339,9 @@ function limpar() {
   campo("naturezaOperacao").value = opcoes?.naturezaPadrao ?? "";
   campo("formaPagamento").value = "17";
   corpoLinhas.replaceChildren();
-  preencherEscolhas();
+  if (haProdutos) adicionarLinha();
+  ajustarConsumidor();
+  recalcular();
   mostrarReenvio();
 }
 $("#emitir-limpar").addEventListener("click", limpar);
@@ -309,9 +364,13 @@ export async function corrigirEReenviar(nota, formulario) {
   reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero, ambiente: nota.ambiente };
   if (formulario) {
     await escolherDestinatarioDaNota(nota, formulario.destinatarioId);
-    // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5).
+    // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5). Produto
+    // desativado fica escolhido com o aviso; o de outro emitente, como indisponível (spec 0010, R7).
+    const ids = [...new Set(formulario.itens.map((l) => l.produtoId))];
+    const achados = await invoke("produtos_por_id", { empresaId: emitenteAtual(), ids });
+    const porId = new Map(achados.map((p) => [p.id, p]));
     corpoLinhas.replaceChildren();
-    for (const l of formulario.itens) adicionarLinha(l);
+    for (const l of formulario.itens) adicionarLinha({ ...l, produto: porId.get(l.produtoId) ?? { id: l.produtoId } });
     campo("naturezaOperacao").value = formulario.naturezaOperacao;
     campo("formaPagamento").value = formulario.formaPagamento;
     campo("consumidorFinal").checked = formulario.consumidorFinal;
@@ -335,7 +394,7 @@ function lerFormulario() {
   return {
     destinatarioId: destinatario.id,
     itens: linhas().map((tr) => ({
-      produtoId: Number(tr.querySelector("select").value),
+      produtoId: produtoDa(tr)?.id ?? null,
       quantidade: tr.querySelector('[data-campo="quantidade"]').value.trim(),
       precoUnitario: tr.querySelector('[data-campo="preco"]').value.trim(),
     })),
@@ -355,6 +414,14 @@ form.addEventListener("submit", async (ev) => {
     // Sem destinatário, o erro aparece junto do campo (spec 0010, R3).
     marcarErro(termoDestinatario, "Escolha o destinatário da nota.");
     termoDestinatario.focus();
+    return;
+  }
+  // Linha sem produto: o aviso aparece na linha, com o foco no campo dela (spec 0010, R5).
+  const vazia = linhas().find((tr) => !produtoDa(tr));
+  if (vazia) {
+    vazia.dataset.semProduto = "1";
+    recalcular();
+    campoProduto(vazia).focus();
     return;
   }
   const formulario = lerFormulario();
