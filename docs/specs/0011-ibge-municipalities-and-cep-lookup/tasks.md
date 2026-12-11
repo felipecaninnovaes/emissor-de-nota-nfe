@@ -26,7 +26,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA6 (`xMun` do nome gravado), CA7, CA8; `buscar_municipios` devolve fonte e itens
   - Verificar: `just test -p emissor-nfe`
 
-- [ ] **T4** — campo de município na interface
+- [x] **T4** — campo de município na interface
   - Requisitos: R3, R5, R6
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/estilo.css`, `crates/app/ui/js/{componentes,empresas,cadastros}.js`
   - Teste: manual (CA9); `node --check`

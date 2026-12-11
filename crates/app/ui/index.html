@@ -288,8 +288,11 @@
           <div class="c2"><label for="empresa-numero">Número</label><input id="empresa-numero" name="numero" required maxlength="60"></div>
           <div class="c4"><label for="empresa-complemento">Complemento</label><input id="empresa-complemento" name="complemento" maxlength="60"></div>
           <div class="c4"><label for="empresa-bairro">Bairro</label><input id="empresa-bairro" name="bairro" required maxlength="60"></div>
-          <div class="c4"><label for="empresa-municipio">Município</label><input id="empresa-municipio" name="municipio" required maxlength="60"></div>
-          <div class="c4"><label for="empresa-ibge">Código IBGE do município</label><input id="empresa-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
+          <div class="c4 campo-municipio"><label for="empresa-municipio">Município</label>
+            <div class="busca"><input id="empresa-municipio" name="codigoMunicipio" required autocomplete="off" placeholder="Nome ou código IBGE">
+              <div class="resultados" hidden></div></div>
+            <p class="ajuda" id="empresa-municipio-nome" aria-live="polite"></p>
+            <p class="ajuda" id="empresa-municipio-troca" hidden></p></div>
           <div class="c2"><label for="empresa-uf">UF</label><select id="empresa-uf" name="uf"><option value="SP">SP</option></select>
             <p class="ajuda">Por enquanto, só SP.</p></div>
           <div class="c6"><label>Ambiente</label><p class="dado" id="empresa-ambiente">Homologação (testes, sem valor fiscal)</p>
@@ -449,8 +452,11 @@
           <div class="c2"><label for="dest-numero">Número</label><input id="dest-numero" name="numero" required maxlength="60"></div>
           <div class="c4"><label for="dest-complemento">Complemento</label><input id="dest-complemento" name="complemento" maxlength="60"></div>
           <div class="c4"><label for="dest-bairro">Bairro</label><input id="dest-bairro" name="bairro" required maxlength="60"></div>
-          <div class="c4"><label for="dest-municipio">Município</label><input id="dest-municipio" name="municipio" required maxlength="60"></div>
-          <div class="c4"><label for="dest-ibge">Código IBGE do município</label><input id="dest-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
+          <div class="c4 campo-municipio"><label for="dest-municipio">Município</label>
+            <div class="busca"><input id="dest-municipio" name="codigoMunicipio" required autocomplete="off" placeholder="Nome ou código IBGE">
+              <div class="resultados" hidden></div></div>
+            <p class="ajuda" id="dest-municipio-nome" aria-live="polite"></p>
+            <p class="ajuda" id="dest-municipio-troca" hidden></p></div>
           <div class="c2"><label for="dest-uf">UF</label><select id="dest-uf" name="uf"><option value="SP">SP</option></select></div>
           <div class="c4"><label for="dest-telefone">Telefone</label><input id="dest-telefone" name="telefone" inputmode="tel" data-formato="telefone"></div>
         </div>

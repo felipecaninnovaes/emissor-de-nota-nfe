@@ -4,6 +4,7 @@
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
+import { ligarCampoMunicipio } from "./componentes.js";
 import { emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -155,6 +156,7 @@ export function abrirDestinatario(d, aoSalvar = null) {
   $("#titulo-destinatario").textContent = d ? "Editar destinatário" : "Novo destinatário";
   campoDest("documento").readOnly = !!d;
   reiniciarConsultaCnpj();
+  $("#dest-municipio-troca").hidden = true;
   if (d) {
     const valores = {
       documento: documento(d.documento),
@@ -168,13 +170,13 @@ export function abrirDestinatario(d, aoSalvar = null) {
       numero: d.endereco.numero,
       complemento: d.endereco.complemento ?? "",
       bairro: d.endereco.bairro,
-      municipio: d.endereco.municipio,
       codigoMunicipio: d.endereco.codigo_municipio,
       uf: d.endereco.uf,
     };
     for (const [k, v] of Object.entries(valores)) campoDest(k).value = v;
     for (const nome of ["cep", "telefone"]) aplicarMascara(campoDest(nome));
   }
+  mostrarMunicipioDest(d?.endereco.municipio);
   ajustarIe();
   abrirDialogo($("#dlg-destinatario"), {
     erro: $("#erro-destinatario"),
@@ -190,7 +192,6 @@ const CAMPOS_ENDERECO = {
   número: "numero",
   complemento: "complemento",
   bairro: "bairro",
-  município: "municipio",
   "código do município (IBGE)": "codigoMunicipio",
   UF: "uf",
 };
@@ -234,7 +235,6 @@ async function salvarDestinatario() {
     complemento: opcional("complemento"),
     bairro: texto("bairro"),
     codigoMunicipio: texto("codigoMunicipio"),
-    municipio: texto("municipio"),
     uf: campoDest("uf").value,
     cep: texto("cep"),
   };
@@ -249,6 +249,30 @@ async function salvarDestinatario() {
     aoSalvar?.(salvo);
     return carregarDestinatarios();
   };
+}
+
+// Município pela tabela do IBGE (spec 0011, R3, R5, R6).
+const descreverMunicipioDest = ligarCampoMunicipio(campoDest("codigoMunicipio"), $("#dest-municipio-nome"), {
+  uf: () => campoDest("uf").value,
+  aoMudar: () => ($("#dest-municipio-troca").hidden = true),
+});
+
+/** "Nome/UF" do código e, se o nome gravado difere do oficial, a dica da troca ao salvar (R5). */
+async function mostrarMunicipioDest(gravado) {
+  const m = await descreverMunicipioDest();
+  const troca = $("#dest-municipio-troca");
+  if (m && gravado && gravado !== m.nome) {
+    troca.textContent = `O nome gravado, "${gravado}", será trocado pelo oficial, "${m.nome}", ao salvar.`;
+    troca.hidden = false;
+  }
+}
+
+/** A consulta trouxe o código do município: põe no campo e descreve (R6). */
+function preencherMunicipioDest(codigo) {
+  if (!codigo) return;
+  preencherDest("codigoMunicipio", codigo);
+  $("#dest-municipio-troca").hidden = true;
+  descreverMunicipioDest();
 }
 
 // Consultas de CNPJ e de CEP (spec 0010, R9, R10, R12).
@@ -268,8 +292,7 @@ const reiniciarConsultaCnpj = ligarConsultaCnpj({
     preencherDest("complemento", d.complemento);
     preencherDest("bairro", d.bairro);
     preencherDest("cep", d.cep);
-    preencherDest("municipio", d.municipio_nome);
-    preencherDest("codigoMunicipio", d.municipio);
+    preencherMunicipioDest(d.municipio);
     preencherDest("telefone", d.telefone);
     preencherDest("email", d.email);
   },
@@ -285,8 +308,7 @@ ligarConsultaCep({
   preencher: (d) => {
     preencherDest("logradouro", d.logradouro);
     preencherDest("bairro", d.bairro);
-    preencherDest("municipio", d.municipio_nome);
-    preencherDest("codigoMunicipio", d.municipio);
+    preencherMunicipioDest(d.municipio);
   },
 });
 

@@ -3,6 +3,7 @@
 import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
+import { ligarCampoMunicipio } from "./componentes.js";
 import { quandoEntrar } from "./trava.js";
 
 /** Lista exibida: cada item é a empresa com `certificado` (situação do ativo) ou null. */
@@ -95,6 +96,7 @@ export function abrirFormulario(e) {
   $("#consultar-cnpj").hidden = !!e;
   $("#empresa-cnpj-ajuda").hidden = !!e;
   reiniciarConsultaCnpj();
+  $("#empresa-municipio-troca").hidden = true;
   if (e) {
     const valores = {
       cnpj: formatarCnpj(e.cnpj),
@@ -107,7 +109,6 @@ export function abrirFormulario(e) {
       numero: e.endereco.numero,
       complemento: e.endereco.complemento ?? "",
       bairro: e.endereco.bairro,
-      municipio: e.endereco.municipio,
       codigoMunicipio: e.endereco.codigo_municipio,
       uf: e.endereco.uf,
       telefone: e.telefone ?? "",
@@ -116,6 +117,7 @@ export function abrirFormulario(e) {
     for (const [k, v] of Object.entries(valores)) campo(k).value = v;
     for (const nome of ["cep", "telefone"]) aplicarMascara(campo(nome));
   }
+  mostrarMunicipio(e?.endereco.municipio);
   abrirDialogo($("#dlg-empresa"), { erro: $("#erro-empresa"), mapa: CAMPOS_EMPRESA, salvar: salvarEmpresa });
 }
 
@@ -131,7 +133,6 @@ const CAMPOS_EMPRESA = {
   número: "numero",
   complemento: "complemento",
   bairro: "bairro",
-  município: "municipio",
   "código do município (IBGE)": "codigoMunicipio",
   UF: "uf",
   telefone: "telefone",
@@ -150,7 +151,6 @@ function lerFormulario() {
     complemento: opcional("complemento"),
     bairro: texto("bairro"),
     codigoMunicipio: texto("codigoMunicipio"),
-    municipio: texto("municipio"),
     uf: campo("uf").value,
     cep: texto("cep"),
     telefone: opcional("telefone"),
@@ -196,6 +196,33 @@ async function oferecerCadastroExistente() {
   });
 }
 
+// Município pela tabela do IBGE (spec 0011, R3, R5, R6).
+const descreverMunicipio = ligarCampoMunicipio(campo("codigoMunicipio"), $("#empresa-municipio-nome"), {
+  uf: () => campo("uf").value,
+  aoMudar: () => ($("#empresa-municipio-troca").hidden = true),
+});
+
+/**
+ * Mostra "Nome/UF" do código no campo e, se o nome gravado (`gravado`) é diferente do oficial, a
+ * dica de que ele será trocado ao salvar (R5).
+ */
+async function mostrarMunicipio(gravado) {
+  const m = await descreverMunicipio();
+  const troca = $("#empresa-municipio-troca");
+  if (m && gravado && gravado !== m.nome) {
+    troca.textContent = `O nome gravado, "${gravado}", será trocado pelo oficial, "${m.nome}", ao salvar.`;
+    troca.hidden = false;
+  }
+}
+
+/** A consulta trouxe o código do município: põe no campo e descreve (R6). */
+function preencherMunicipio(codigo) {
+  if (!codigo) return;
+  preencher("codigoMunicipio", codigo);
+  $("#empresa-municipio-troca").hidden = true;
+  descreverMunicipio();
+}
+
 // Consultas de CNPJ e de CEP (spec 0010, R9 a R12).
 const preencher = (nome, valor) => copiarSeVeio(campo(nome), valor);
 
@@ -214,8 +241,7 @@ const reiniciarConsultaCnpj = ligarConsultaCnpj({
     preencher("complemento", d.complemento);
     preencher("bairro", d.bairro);
     preencher("cep", d.cep);
-    preencher("municipio", d.municipio_nome);
-    preencher("codigoMunicipio", d.municipio);
+    preencherMunicipio(d.municipio);
     preencher("telefone", d.telefone);
     preencher("email", d.email);
     // R11: o CRT sugerido só vale para o emitente novo; na edição, o CRT não muda.
@@ -233,7 +259,6 @@ ligarConsultaCep({
   preencher: (d) => {
     preencher("logradouro", d.logradouro);
     preencher("bairro", d.bairro);
-    preencher("municipio", d.municipio_nome);
-    preencher("codigoMunicipio", d.municipio);
+    preencherMunicipio(d.municipio);
   },
 });

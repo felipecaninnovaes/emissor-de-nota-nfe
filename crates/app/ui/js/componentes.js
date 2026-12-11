@@ -1,7 +1,9 @@
 // Campo de busca no padrão combobox (ARIA 1.2) para o destinatário e o produto da emissão
-// (spec 0010, R3, R5, R6). Adaptado do componentes.js do Emissor de NFS-e.
+// (spec 0010, R3, R5, R6) e o campo de município (spec 0011, R3). Adaptado do componentes.js do
+// Emissor de NFS-e.
 
-import { $, esc, toast } from "./util.js";
+import { $, esc, invoke, toast } from "./util.js";
+import { limparErro, soDigitos } from "./formularios.js";
 
 /** Anuncia um texto curto no leitor de tela sem mostrar nada (região viva escondida). */
 export function anunciar(texto) {
@@ -189,4 +191,55 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
     esperando = escolherAoChegar = false;
     caixa.hidden = true;
   });
+}
+
+/**
+ * Campo de município (spec 0011, R3): aceita o nome ou o código IBGE e busca na tabela embutida, só
+ * na UF de `uf()`. O valor do campo é o código; `ajuda` mostra "Nome/UF" abaixo dele, ou o aviso de
+ * código fora da tabela. `aoMudar()`, opcional, roda quando a pessoa digita ou escolhe na lista.
+ * Devolve `descrever()`, que atualiza a ajuda (ao pôr um código no campo sem digitação) e resolve
+ * com o município da tabela ou `null`.
+ */
+export function ligarCampoMunicipio(campo, ajuda, { uf = () => "SP", aoMudar = () => {} } = {}) {
+  let sequencia = 0;
+
+  async function descrever() {
+    const minha = ++sequencia;
+    const codigo = soDigitos(campo.value);
+    if (codigo.length !== 7) {
+      ajuda.textContent = "";
+      return null;
+    }
+    try {
+      const { itens } = await invoke("buscar_municipios", { termo: codigo, uf: uf() });
+      // A pessoa já mudou o campo: a descrição desta resposta não vale mais.
+      if (minha !== sequencia) return null;
+      const m = itens.find((i) => i.codigo === codigo) ?? null;
+      ajuda.textContent = m ? `${m.nome}/${m.uf}` : `Município não encontrado na tabela do IBGE de ${uf()}`;
+      return m;
+    } catch (e) {
+      toast(String(e), true);
+      return null;
+    }
+  }
+
+  campo.addEventListener("input", () => {
+    aoMudar();
+    descrever();
+  });
+  ligarCombobox(campo, campo.parentElement.querySelector(".resultados"), {
+    rotulo: "Municípios",
+    vazio: "Nenhum município encontrado.",
+    contagem: (n) => `${n} município(s) encontrado(s).`,
+    // Campo vazio não abre a lista: a tabela tem centenas de municípios por UF.
+    buscar: async (termo) => (termo ? (await invoke("buscar_municipios", { termo, uf: uf() })).itens : null),
+    opcao: (m) => `${esc(m.nome)} · ${esc(m.uf)}<small>${esc(m.codigo)}</small>`,
+    aoEscolher(m) {
+      campo.value = m.codigo;
+      limparErro(campo);
+      aoMudar();
+      descrever();
+    },
+  });
+  return descrever;
 }
