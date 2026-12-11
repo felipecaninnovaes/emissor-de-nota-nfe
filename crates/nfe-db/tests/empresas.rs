@@ -13,7 +13,6 @@ fn formulario() -> FormularioEmpresa {
         complemento: None,
         bairro: "Centro".into(),
         codigo_municipio: "3550308".into(),
-        municipio: "São Paulo".into(),
         uf: "SP".into(),
         cep: "01310-100".into(),
         telefone: Some("1133334444".into()),
@@ -198,4 +197,46 @@ async fn empresa_inexistente() {
         banco.desativar_empresa(99).await,
         Err(ErroBanco::NaoEncontrado(_))
     ));
+}
+
+/// Spec 0011, CA4: o nome do município gravado é o oficial da tabela do IBGE, mesmo que a
+/// interface mande outro.
+#[tokio::test]
+async fn grava_o_nome_oficial_do_municipio() {
+    let banco = Banco::em_memoria().await.unwrap();
+    let mut json = serde_json::to_value(formulario()).unwrap();
+    json["municipio"] = "sao paulo".into();
+    let f: FormularioEmpresa = serde_json::from_value(json).unwrap();
+    let e = banco.cadastrar_empresa(&nova(f)).await.unwrap();
+    assert_eq!(
+        (e.endereco.codigo_municipio.as_str(), e.endereco.municipio.as_str()),
+        ("3550308", "São Paulo")
+    );
+    let campinas = FormularioEmpresa {
+        codigo_municipio: "3509502".into(),
+        ..formulario()
+    };
+    let e = banco.atualizar_empresa(e.id, &nova(campinas)).await.unwrap();
+    assert_eq!(e.endereco.municipio, "Campinas");
+}
+
+/// Spec 0011, CA5: dígito verificador errado é recusado como hoje; código com dígito certo, mas
+/// fora da tabela da UF, é recusado junto do campo do código.
+#[test]
+fn codigo_fora_da_tabela_e_recusado() {
+    let digito = NovaEmpresa::de_formulario(FormularioEmpresa {
+        codigo_municipio: "3550307".into(),
+        ..formulario()
+    })
+    .unwrap_err();
+    assert!(digito.motivo.contains("verificador"), "{digito}");
+    let fora = NovaEmpresa::de_formulario(FormularioEmpresa {
+        codigo_municipio: "3500006".into(),
+        ..formulario()
+    })
+    .unwrap_err();
+    assert_eq!(
+        fora.to_string(),
+        "código do município (IBGE): município não está na tabela do IBGE (DTB 2025)"
+    );
 }

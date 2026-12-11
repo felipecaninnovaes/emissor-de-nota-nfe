@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
+use nfe_core::municipios::municipio_oficial;
 use nfe_core::{Cep, CodigoMunicipio, DocumentoPessoa, ErroCadastro, InscricaoEstadual, Uf, ie_do_destinatario};
 
 use crate::busca::{Pagina, Termo, ordenar_destinatarios, paginar};
@@ -24,8 +25,8 @@ pub struct FormularioDestinatario {
     pub numero: String,
     pub complemento: Option<String>,
     pub bairro: String,
+    /// Só o código: o nome gravado é o oficial da tabela do IBGE (spec 0011, R4).
     pub codigo_municipio: String,
-    pub municipio: String,
     pub uf: String,
     pub cep: String,
 }
@@ -78,6 +79,7 @@ impl NovoDestinatario {
     pub fn de_formulario(f: FormularioDestinatario) -> Result<Self, ErroCadastro> {
         let documento = DocumentoPessoa::parse(&f.documento)?;
         let uf = uf_do_destinatario(&f.uf)?;
+        let (codigo_municipio, municipio) = municipio_oficial(&f.codigo_municipio, uf)?;
         Ok(Self {
             documento,
             nome: texto("nome", &f.nome, 2)?,
@@ -90,8 +92,8 @@ impl NovoDestinatario {
                 numero: texto("número", &f.numero, 1)?,
                 complemento: texto_opcional("complemento", f.complemento.as_deref())?,
                 bairro: texto("bairro", &f.bairro, 2)?,
-                codigo_municipio: CodigoMunicipio::parse(&f.codigo_municipio, uf)?,
-                municipio: texto("município", &f.municipio, 2)?,
+                codigo_municipio,
+                municipio: municipio.nome.to_owned(),
                 uf,
                 cep: Cep::parse(&f.cep)?,
             },
@@ -331,5 +333,60 @@ impl Banco {
         auditar_em(&mut tx, acao, atual.empresa_id, &format!("destinatário {id}")).await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::empresas::{FormularioEmpresa, NovaEmpresa};
+
+    fn formulario() -> FormularioDestinatario {
+        FormularioDestinatario {
+            documento: "529.982.247-25".into(),
+            nome: "Maria".into(),
+            ind_ie_dest: 9,
+            logradouro: "Rua A".into(),
+            numero: "1".into(),
+            bairro: "Centro".into(),
+            codigo_municipio: "3550308".into(),
+            uf: "SP".into(),
+            cep: "01310100".into(),
+            ..Default::default()
+        }
+    }
+
+    /// Spec 0011, CA6: o destinatário gravado antes da tabela fica com o nome que tem até ser
+    /// editado e salvo; aí passa ao nome oficial.
+    #[tokio::test]
+    async fn nome_antigo_fica_ate_editar() {
+        let banco = Banco::em_memoria().await.unwrap();
+        let empresa = NovaEmpresa::de_formulario(FormularioEmpresa {
+            cnpj: "11222333000181".into(),
+            razao_social: "EMPRESA TESTE LTDA".into(),
+            logradouro: "Rua das Flores".into(),
+            numero: "100".into(),
+            bairro: "Centro".into(),
+            codigo_municipio: "3550308".into(),
+            uf: "SP".into(),
+            cep: "01310100".into(),
+            ie: "110042490114".into(),
+            crt: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        let emitente = banco.cadastrar_empresa(&empresa).await.unwrap().id;
+        let novo = NovoDestinatario::de_formulario(formulario()).unwrap();
+        let id = banco.cadastrar_destinatario(emitente, &novo).await.unwrap().id;
+        sqlx::query("UPDATE destinatario SET municipio = 'S. Paulo' WHERE id = ?")
+            .bind(id)
+            .execute(banco.pool())
+            .await
+            .unwrap();
+
+        assert_eq!(banco.destinatario(id).await.unwrap().endereco.municipio, "S. Paulo");
+        let editado = banco.atualizar_destinatario(id, &novo).await.unwrap();
+        assert_eq!(editado.endereco.municipio, "São Paulo");
+        assert_eq!(banco.destinatario(id).await.unwrap().endereco.municipio, "São Paulo");
     }
 }

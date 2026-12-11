@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
+use nfe_core::municipios::municipio_oficial;
 use nfe_core::{
     Cep, Cnpj, CodigoMunicipio, Crt, ErroCadastro, InscricaoEstadual, Uf, texto_tstring_valido, uf_do_emitente,
 };
@@ -57,8 +58,8 @@ pub struct FormularioEmpresa {
     pub numero: String,
     pub complemento: Option<String>,
     pub bairro: String,
+    /// Só o código: o nome gravado é o oficial da tabela do IBGE (spec 0011, R4).
     pub codigo_municipio: String,
-    pub municipio: String,
     pub uf: String,
     pub cep: String,
     pub telefone: Option<String>,
@@ -165,6 +166,7 @@ impl NovaEmpresa {
     pub fn de_formulario(f: FormularioEmpresa) -> Result<Self, ErroCadastro> {
         let cnpj = Cnpj::parse(&f.cnpj).map_err(|e| erro("CNPJ", e.to_string()))?;
         let uf = uf_do_emitente(&f.uf)?;
+        let (codigo_municipio, municipio) = municipio_oficial(&f.codigo_municipio, uf)?;
         Ok(Self {
             cnpj,
             razao_social: texto("razão social", &f.razao_social, 2)?,
@@ -174,8 +176,8 @@ impl NovaEmpresa {
                 numero: texto("número", &f.numero, 1)?,
                 complemento: texto_opcional("complemento", f.complemento.as_deref())?,
                 bairro: texto("bairro", &f.bairro, 2)?,
-                codigo_municipio: CodigoMunicipio::parse(&f.codigo_municipio, uf)?,
-                municipio: texto("município", &f.municipio, 2)?,
+                codigo_municipio,
+                municipio: municipio.nome.to_owned(),
                 uf,
                 cep: Cep::parse(&f.cep)?,
             },

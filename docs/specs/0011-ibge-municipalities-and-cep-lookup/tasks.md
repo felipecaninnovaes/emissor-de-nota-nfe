@@ -14,7 +14,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA1, CA2, CA3; todo código de SP passa no `CodigoMunicipio::parse`; busca em menos de 50 ms; `municipio_oficial` com `3550307` (dígito) e `3500006` (fora da tabela)
   - Verificar: `just test -p nfe-core municipios`
 
-- [ ] **T2** — nome oficial ao salvar emitente e destinatário
+- [x] **T2** — nome oficial ao salvar emitente e destinatário
   - Requisitos: R4
   - Arquivos: `crates/nfe-db/src/{empresas,destinatarios,certificados}.rs`, testes do `nfe-db` e do app que montam formulários
   - Teste: CA4, CA5 (nada gravado), CA6 (linha antiga lida como está; salvar troca o nome)

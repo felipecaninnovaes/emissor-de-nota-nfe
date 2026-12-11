@@ -49,7 +49,6 @@ async fn nenhum_segredo_em_auditoria_ou_log() {
             numero: "100".into(),
             bairro: "Centro".into(),
             codigo_municipio: "3550308".into(),
-            municipio: "São Paulo".into(),
             uf: "SP".into(),
             cep: "01310100".into(),
             ie: "110042490114".into(),

@@ -161,3 +161,40 @@ async fn ca6_desativar_e_reativar() {
         assert!(!detalhe.unwrap_or_default().contains("52998224725"));
     }
 }
+
+/// Spec 0011, CA4: o destinatário salvo com o município "sao paulo" fica com o nome oficial.
+#[tokio::test]
+async fn grava_o_nome_oficial_do_municipio() {
+    let (banco, emitente, _) = banco_com_empresas().await;
+    let mut json = serde_json::to_value(formulario_destinatario()).unwrap();
+    json["municipio"] = "sao paulo".into();
+    let f: FormularioDestinatario = serde_json::from_value(json).unwrap();
+    let d = banco.cadastrar_destinatario(emitente, &novo(f)).await.unwrap();
+    assert_eq!(
+        (d.endereco.codigo_municipio.as_str(), d.endereco.municipio.as_str()),
+        ("3550308", "São Paulo")
+    );
+}
+
+/// Spec 0011, CA5: código fora da tabela de SP é recusado e o cadastro gravado não muda.
+#[tokio::test]
+async fn codigo_fora_da_tabela_nao_grava() {
+    let (banco, emitente, _) = banco_com_empresas().await;
+    let d = banco
+        .cadastrar_destinatario(emitente, &novo(formulario_destinatario()))
+        .await
+        .unwrap();
+    for (codigo, trecho) in [
+        ("3550307", "verificador"),
+        ("3500006", "não está na tabela do IBGE (DTB 2025)"),
+    ] {
+        let e = NovoDestinatario::de_formulario(FormularioDestinatario {
+            codigo_municipio: codigo.into(),
+            ..formulario_destinatario()
+        })
+        .unwrap_err();
+        assert_eq!(e.campo, "código do município (IBGE)", "{codigo}");
+        assert!(e.motivo.contains(trecho), "{codigo}: {e}");
+    }
+    assert_eq!(banco.destinatarios(emitente, true).await.unwrap(), vec![d]);
+}

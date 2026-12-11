@@ -16,7 +16,6 @@ pub fn formulario_empresa() -> FormularioEmpresa {
         complemento: None,
         bairro: "Centro".into(),
         codigo_municipio: "3550308".into(),
-        municipio: "São Paulo".into(),
         uf: "SP".into(),
         cep: "01310-100".into(),
         telefone: None,

@@ -146,7 +146,6 @@ pub fn formulario_empresa() -> FormularioEmpresa {
         numero: "100".into(),
         bairro: "Centro".into(),
         codigo_municipio: "3550308".into(),
-        municipio: "São Paulo".into(),
         uf: "SP".into(),
         cep: "01310100".into(),
         ie: "110042490114".into(),
@@ -175,7 +174,6 @@ pub fn formulario_destinatario() -> FormularioDestinatario {
         numero: "1000".into(),
         bairro: "Bela Vista".into(),
         codigo_municipio: "3550308".into(),
-        municipio: "São Paulo".into(),
         uf: "SP".into(),
         cep: "01310-100".into(),
         ..Default::default()
