@@ -22,6 +22,47 @@ fn contem(palheiro: &[u8], agulha: &[u8]) -> bool {
     palheiro.windows(agulha.len()).any(|w| w == agulha)
 }
 
+/// A senha do .pfx como valor próprio: os dígitos não podem estar colados a outra letra ou dígito.
+/// Dentro de um número ou de um hexadecimal maior (a chave de acesso, com o cNF sorteado, ou o
+/// thumbprint) eles são outro valor, e a busca simples falhava de vez em quando por isso.
+fn contem_senha_pfx(texto: &str) -> bool {
+    let colado = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    texto
+        .match_indices(SENHA_PFX)
+        .any(|(i, s)| !colado(texto[..i].chars().next_back()) && !colado(texto[i + s.len()..].chars().next()))
+}
+
+#[test]
+fn chave_com_a_senha_no_cnf_nao_conta_como_senha_vazada() {
+    // O cNF é sorteado a cada emissão; quando sai com "1234", a chave de acesso que a auditoria
+    // guarda contém a senha do .pfx de teste sem que a senha tenha vazado.
+    let cnpj = nfe_core::Cnpj::parse("11222333000181").unwrap();
+    let chave = nfe_core::ChaveAcesso::montar(&nfe_core::CamposChave {
+        uf: nfe_core::Uf::Sp,
+        ano: 2026,
+        mes: 12,
+        cnpj: &cnpj,
+        serie: nfe_core::Serie::new(1).unwrap(),
+        numero: nfe_core::NumeroNf::new(1).unwrap(),
+        cnf: nfe_core::CodigoNumerico::new(123_400).unwrap(),
+    })
+    .unwrap();
+    let detalhe = format!("nfe_enviada ambiente homologacao, série 1, número 1, chave {chave}, cStat 100, autorizada");
+    assert!(!contem_senha_pfx(&detalhe), "falso positivo: {detalhe}");
+    // O thumbprint (hexadecimal) também pode conter os dígitos da senha.
+    assert!(!contem_senha_pfx("certificado_importado 9F0A123400BC"));
+    // A senha como valor próprio continua sendo encontrada.
+    for vazada in [
+        "1234",
+        "senha 1234",
+        "senha=1234;",
+        "{\"senha\":\"1234\"}",
+        "pfx 1234\n",
+    ] {
+        assert!(contem_senha_pfx(vazada), "não achou a senha em {vazada:?}");
+    }
+}
+
 fn formulario(destinatario_id: i64, produto_id: i64) -> FormularioEmissao {
     FormularioEmissao {
         destinatario_id,
@@ -73,9 +114,6 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
     certificados::importar(&estado, empresa, arquivo.id, SENHA_PFX.into())
         .await
         .unwrap();
-    let thumbprint = empresas::detalhe(&estado, empresa).await.unwrap().certificados[0]
-        .thumbprint
-        .clone();
     cadastros::salvar_responsavel_tecnico(&estado, formulario_responsavel())
         .await
         .unwrap();
@@ -171,10 +209,7 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
         "nome do destinatário na auditoria"
     );
     assert!(!detalhes.contains("52998224725"), "CPF do destinatário na auditoria");
-    assert!(
-        !detalhes.replace(&thumbprint, "").contains(SENHA_PFX),
-        "senha do .pfx na auditoria"
-    );
+    assert!(!contem_senha_pfx(&detalhes), "senha do .pfx na auditoria:\n{detalhes}");
 
     // Log: espera a última linha do fluxo chegar ao arquivo (o gravador é assíncrono).
     let mut log = String::new();
@@ -200,15 +235,13 @@ async fn emissao_sem_xml_nem_segredo_em_auditoria_ou_log() {
     }
     let log_sem_horario: String = log
         .lines()
-        .map(|linha| {
-            linha
-                .split_once(' ')
-                .map_or(linha, |(_, resto)| resto)
-                .replace(&thumbprint, "")
-        })
+        .map(|linha| linha.split_once(' ').map_or(linha, |(_, resto)| resto))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(!log_sem_horario.contains(SENHA_PFX), "senha do .pfx no log");
+    assert!(
+        !contem_senha_pfx(&log_sem_horario),
+        "senha do .pfx no log:\n{log_sem_horario}"
+    );
 
     let pfx = std::fs::read(pfx_de_teste()).unwrap();
     for (nome, texto) in [("auditoria", &detalhes), ("log", &log)] {
