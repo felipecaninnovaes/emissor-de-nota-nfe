@@ -14,7 +14,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: `texto::tests` (acentos, ç, NFD, pontuação intacta)
   - Verificar: `just test -p nfe-core texto`
 
-- [ ] **T2** — busca e paginação no `nfe-db`
+- [x] **T2** — busca e paginação no `nfe-db`
   - Requisitos: R1, R2, R3, R5, R8
   - Arquivos: `crates/nfe-db/src/{busca,destinatarios,produtos,lib}.rs`, `crates/nfe-db/tests/busca.rs`
   - Teste: CA1, CA2, CA3, CA4, CA5, CA6; termo "./-"; `produtos_por_id` sem outro emitente; 5.000 destinatários em menos de 200 ms

@@ -7,6 +7,7 @@ use sqlx::sqlite::SqliteRow;
 
 use nfe_core::{Cep, CodigoMunicipio, DocumentoPessoa, ErroCadastro, InscricaoEstadual, Uf, ie_do_destinatario};
 
+use crate::busca::{Pagina, Termo, ordenar_destinatarios, paginar};
 use crate::empresas::{Endereco, email, erro, invalido, telefone, texto, texto_opcional};
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
@@ -212,16 +213,56 @@ impl Banco {
         destinatario_de(&r)
     }
 
-    /// Destinatários do emitente por nome; os desativados só com `incluir_desativados`.
+    /// Destinatários do emitente por nome, sem acento e sem diferenciar maiúsculas; os desativados
+    /// só com `incluir_desativados`.
     pub async fn destinatarios(&self, empresa_id: i64, incluir_desativados: bool) -> Resultado<Vec<Destinatario>> {
         let filtro = if incluir_desativados { "" } else { "AND ativo = 1" };
-        sqlx::query(&format!("{SELECT} WHERE empresa_id = ? {filtro} ORDER BY nome, id"))
+        let mut lista = sqlx::query(&format!("{SELECT} WHERE empresa_id = ? {filtro}"))
             .bind(empresa_id)
             .fetch_all(self.pool())
             .await?
             .iter()
             .map(destinatario_de)
-            .collect()
+            .collect::<Resultado<Vec<_>>>()?;
+        ordenar_destinatarios(&mut lista);
+        Ok(lista)
+    }
+
+    /// Busca da emissão (spec 0010, R3): os ativos do emitente que casam com o termo (R1), até
+    /// `limite`.
+    pub async fn buscar_destinatarios(
+        &self,
+        empresa_id: i64,
+        termo: &str,
+        limite: usize,
+    ) -> Resultado<Vec<Destinatario>> {
+        let termo = Termo::novo(termo);
+        Ok(self
+            .destinatarios(empresa_id, false)
+            .await?
+            .into_iter()
+            .filter(|d| termo.casa_destinatario(d))
+            .take(limite)
+            .collect())
+    }
+
+    /// Tela Destinatários (spec 0010, R8): os que casam com o termo, uma página por vez.
+    pub async fn listar_destinatarios(
+        &self,
+        empresa_id: i64,
+        termo: &str,
+        incluir_desativados: bool,
+        pagina: usize,
+        por_pagina: usize,
+    ) -> Resultado<Pagina<Destinatario>> {
+        let termo = Termo::novo(termo);
+        let lista = self
+            .destinatarios(empresa_id, incluir_desativados)
+            .await?
+            .into_iter()
+            .filter(|d| termo.casa_destinatario(d))
+            .collect();
+        Ok(paginar(lista, pagina, por_pagina))
     }
 
     pub async fn atualizar_destinatario(&self, id: i64, dados: &NovoDestinatario) -> Resultado<Destinatario> {

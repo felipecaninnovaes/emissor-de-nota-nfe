@@ -6,6 +6,7 @@
 
 mod abertura;
 pub mod ambiente;
+pub mod busca;
 pub mod cancelamentos;
 pub mod cartas_correcao;
 pub mod certificados;

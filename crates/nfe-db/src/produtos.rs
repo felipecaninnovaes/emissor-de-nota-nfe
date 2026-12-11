@@ -7,6 +7,7 @@ use sqlx::sqlite::SqliteRow;
 
 use nfe_core::{ErroCadastro, Ncm, decimal_e4};
 
+use crate::busca::{Pagina, Termo, ordenar_produtos, paginar};
 use crate::empresas::{invalido, texto_ate};
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
@@ -141,18 +142,63 @@ impl Banco {
         produto_de(&r)
     }
 
-    /// Produtos do emitente por descrição; os desativados só com `incluir_desativados`.
+    /// Produtos do emitente por código, sem diferenciar maiúsculas; os desativados só com
+    /// `incluir_desativados`.
     pub async fn produtos(&self, empresa_id: i64, incluir_desativados: bool) -> Resultado<Vec<Produto>> {
         let filtro = if incluir_desativados { "" } else { "AND ativo = 1" };
-        sqlx::query(&format!(
-            "{SELECT} WHERE empresa_id = ? {filtro} ORDER BY descricao, id"
-        ))
-        .bind(empresa_id)
-        .fetch_all(self.pool())
-        .await?
-        .iter()
-        .map(produto_de)
-        .collect()
+        let mut lista = sqlx::query(&format!("{SELECT} WHERE empresa_id = ? {filtro}"))
+            .bind(empresa_id)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(produto_de)
+            .collect::<Resultado<Vec<_>>>()?;
+        ordenar_produtos(&mut lista);
+        Ok(lista)
+    }
+
+    /// Busca da linha de item (spec 0010, R5): os ativos do emitente que casam com o termo (R2),
+    /// até `limite`.
+    pub async fn buscar_produtos(&self, empresa_id: i64, termo: &str, limite: usize) -> Resultado<Vec<Produto>> {
+        let termo = Termo::novo(termo);
+        Ok(self
+            .produtos(empresa_id, false)
+            .await?
+            .into_iter()
+            .filter(|p| termo.casa_produto(p))
+            .take(limite)
+            .collect())
+    }
+
+    /// Tela Produtos (spec 0010, R8): os que casam com o termo, uma página por vez.
+    pub async fn listar_produtos(
+        &self,
+        empresa_id: i64,
+        termo: &str,
+        incluir_desativados: bool,
+        pagina: usize,
+        por_pagina: usize,
+    ) -> Resultado<Pagina<Produto>> {
+        let termo = Termo::novo(termo);
+        let lista = self
+            .produtos(empresa_id, incluir_desativados)
+            .await?
+            .into_iter()
+            .filter(|p| termo.casa_produto(p))
+            .collect();
+        Ok(paginar(lista, pagina, por_pagina))
+    }
+
+    /// Produtos do emitente com estes ids, inclusive os desativados (reenvio da rejeitada, spec
+    /// 0010, R7). Id de outro emitente ou inexistente fica de fora.
+    pub async fn produtos_por_id(&self, empresa_id: i64, ids: &[i64]) -> Resultado<Vec<Produto>> {
+        let ids: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        Ok(self
+            .produtos(empresa_id, true)
+            .await?
+            .into_iter()
+            .filter(|p| ids.contains(&p.id))
+            .collect())
     }
 
     pub async fn atualizar_produto(&self, id: i64, dados: &NovoProduto) -> Resultado<Produto> {
