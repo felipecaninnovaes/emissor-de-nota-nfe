@@ -1,6 +1,6 @@
 # 0010 — Busca de destinatário e de produto e consulta automática de CNPJ e CEP
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-10
 - **ADRs relacionados:** [0007](../../adr/0007-copy-db-vault-and-app-from-nfse.md)
@@ -92,10 +92,11 @@ Os critérios de regra (busca, paginação, CRT) viram testes de serviço sem ja
 - **Acessibilidade:** combobox no padrão ARIA 1.2, como o do NFS-e.
 
 ## Questões em aberto
-- [ ] **Normalização sem acento:** copiar `sem_acento_minusculo` do `nfse-core::texto` para o `nfe-core` ou escrever a própria; decidir no `/plan`.
-- [ ] **Campos dos erros do Rust:** os erros de cadastro identificam o campo por nomes como "CEP", "IE", "indIEDest" (`ErroCadastro::campo`), e outros vêm só como texto. Mapear para os campos do formulário (e completar os que faltam) no `/plan`.
-- [ ] **Paginação no banco ou em memória:** decidir no `/plan`, dentro da restrição de desempenho.
+- [x] **Normalização sem acento:** `nfe-core::texto::sem_acento_minusculo`, adaptada do NFS-e, que também descarta os acentos combinantes (NFD).
+- [x] **Campos dos erros do Rust:** cada diálogo tem um mapa do nome do campo no Rust para o do formulário; prefixo fora do mapa vai para o aviso geral. Documento e código repetidos e a senha do certificado passaram a vir com o campo.
+- [x] **Paginação no banco ou em memória:** em memória, como no NFS-e; o teste com 5.000 destinatários fica abaixo de 200 ms.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-10 | Status → implementada; questões em aberto marcadas como resolvidas, com a decisão. Na implementação, a linha de item nova começa sem produto (a busca não traz mais a lista inteira) e "Revisar" com linha sem produto avisa na linha. | Fim do `/implement`; desvios em `tasks.md` |

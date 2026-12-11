@@ -74,7 +74,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA15); regra em T5
   - Verificar: `just check`
 
-- [ ] **T12** — documentação
+- [x] **T12** — documentação
   - Requisitos: R18
   - Arquivos: `docs/architecture.md`, `CHANGELOG.md`, `docs/specs/README.md`, `docs/specs/0010-search-and-auto-lookup/spec.md`
   - Teste: —

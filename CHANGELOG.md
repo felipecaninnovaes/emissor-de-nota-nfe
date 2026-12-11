@@ -36,8 +36,14 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Roteiro manual de Produção (`docs/roteiro-app-producao-sp.md`), executado pela pessoa responsável.
 - Pasta das notas no app: o XML e o DANFE de cada nota autorizada, denegada ou cancelada (com os eventos de cancelamento e de carta de correção) são gravados sozinhos em `Documentos\NF-e\<RAZÃO - CNPJ>\<AAAA-MM>\`, com as notas de teste à parte, em `Homologação\`. Um arquivo já existente com outro conteúdo nunca é sobrescrito, e uma falha na gravação vira aviso, sem desfazer a nota.
 - Tela "Configurações" com a pasta raiz das notas (escolher, voltar ao padrão e abrir); "Abrir pasta" e "Gravar as que faltam na pasta" na tela Notas e "Abrir pasta" no detalhe da nota.
+- Busca de destinatário (nome ou CPF/CNPJ) e de produto (código ou descrição) na emissão, sem diferenciar acentos nem maiúsculas, no lugar das listas com todos os cadastros. "Cadastrar novo destinatário" e "Cadastrar novo produto…" salvam e já deixam o novo escolhido.
+- Campo de busca e páginas de 25 nas telas Destinatários e Produtos.
+- "Emitir outra para este destinatário" no detalhe da nota autorizada.
+- Consulta automática do CNPJ ao sair do campo (com o nome ainda vazio) e do CEP, no cadastro do emitente e do destinatário; a consulta do CNPJ mostra a situação na Receita quando não é "Ativa" e sugere o CRT do emitente novo (MEI, Simples Nacional ou regime normal).
 
 ### Changed
+- Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
+- Os produtos passam a aparecer em ordem de código (antes, de descrição).
 - O diálogo "Ativar Produção" passa a pedir que a pasta das notas seja copiada para fora do computador, no lugar de exportar cada nota.
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
 - As notas já gravadas no app passam a guardar o formulário como lista de itens (migração automática na abertura do cofre).
