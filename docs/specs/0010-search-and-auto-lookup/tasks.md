@@ -50,7 +50,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA8, CA9); `node --check`
   - Verificar: `just check`
 
-- [ ] **T8** — busca e páginas nas telas Destinatários e Produtos
+- [x] **T8** — busca e páginas nas telas Destinatários e Produtos
   - Requisitos: R8
   - Arquivos: `crates/app/ui/js/cadastros.js`, `crates/app/ui/index.html`
   - Teste: manual (CA12); regras em T2

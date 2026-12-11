@@ -8,45 +8,103 @@ import { emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
 document.addEventListener("emitente", () => {
-  carregarDestinatarios().catch((e) => toast(String(e), true));
-  carregarProdutos().catch((e) => toast(String(e), true));
+  listaDestinatarios.doInicio().catch((e) => toast(String(e), true));
+  listaProdutos.doInicio().catch((e) => toast(String(e), true));
 });
 
 const semEmitente = (colunas) =>
   `<tr><td colspan="${colunas}" class="vazio">Cadastre um emitente em Emitentes e escolha-o no topo.</td></tr>`;
 
+const POR_PAGINA = 25;
+
+/**
+ * Lista de uma tela de cadastro com busca e páginas de 25 (spec 0010, R8). Mudar o termo, o
+ * emitente ou "Mostrar desativados" volta à primeira página; se a página atual deixar de existir,
+ * vai para a última que existe. Os elementos seguem o prefixo: `#busca-<p>`, `#lista-<p>`,
+ * `#mostrar-<p>-desativados`, `#paginacao-<p>`, `#<p>-faixa`, `#<p>-anterior` e `#<p>-proxima`.
+ */
+function listaComBusca({ prefixo, comando, colunas, vazio, desenhar }) {
+  const busca = $(`#busca-${prefixo}`);
+  const desativados = $(`#mostrar-${prefixo}-desativados`);
+  const corpo = $(`#lista-${prefixo}`);
+  let pagina = 0;
+  let itens = [];
+  let sequencia = 0;
+
+  function desenharPaginacao(total) {
+    const paginas = Math.ceil(total / POR_PAGINA);
+    $(`#paginacao-${prefixo}`).hidden = paginas <= 1;
+    const inicio = pagina * POR_PAGINA;
+    $(`#${prefixo}-faixa`).textContent =
+      `${inicio + 1} a ${Math.min(inicio + POR_PAGINA, total)} de ${total} · página ${pagina + 1} de ${paginas}`;
+    $(`#${prefixo}-anterior`).disabled = pagina === 0;
+    $(`#${prefixo}-proxima`).disabled = pagina >= paginas - 1;
+  }
+
+  async function carregar() {
+    const minha = ++sequencia;
+    const empresaId = emitenteAtual();
+    if (!empresaId) {
+      itens = [];
+      corpo.innerHTML = semEmitente(colunas);
+      desenharPaginacao(0);
+      return;
+    }
+    const termo = busca.value.trim();
+    const pedir = () =>
+      invoke(comando, { empresaId, termo, incluirDesativados: desativados.checked, pagina, porPagina: POR_PAGINA });
+    let resultado = await pedir();
+    // A página pode ter sumido (cadastro desativado, busca mais curta): volta para a última que existe.
+    if (!resultado.itens.length && pagina > 0) {
+      pagina = Math.max(0, Math.ceil(resultado.total / POR_PAGINA) - 1);
+      resultado = await pedir();
+    }
+    // Só a resposta do último pedido aparece (digitação rápida).
+    if (minha !== sequencia) return;
+    itens = resultado.itens;
+    desenharPaginacao(resultado.total);
+    corpo.innerHTML = itens.length
+      ? desenhar(itens)
+      : `<tr><td colspan="${colunas}" class="vazio">${esc(vazio(termo))}</td></tr>`;
+  }
+
+  const doInicio = () => {
+    pagina = 0;
+    return carregar();
+  };
+  const avisar = (p) => p.catch((e) => toast(String(e), true));
+  let espera = null;
+  busca.addEventListener("input", () => {
+    clearTimeout(espera);
+    espera = setTimeout(() => avisar(doInicio()), 200);
+  });
+  desativados.addEventListener("change", () => avisar(doInicio()));
+  $(`#${prefixo}-anterior`).addEventListener("click", () => {
+    pagina = Math.max(0, pagina - 1);
+    avisar(carregar());
+  });
+  $(`#${prefixo}-proxima`).addEventListener("click", () => {
+    pagina += 1;
+    avisar(carregar());
+  });
+  return { carregar, doInicio, item: (i) => itens[Number(i)] };
+}
+
 // ================================================================ destinatários
 
-let destinatarios = [];
 let destinatarioEditado = null;
 const formDest = $("#form-destinatario");
 const campoDest = (nome) => formDest.elements.namedItem(nome);
 
-$("#mostrar-destinatarios-desativados").addEventListener("change", () =>
-  carregarDestinatarios().catch((e) => toast(String(e), true)),
-);
-
-async function carregarDestinatarios() {
-  const empresaId = emitenteAtual();
-  const corpo = $("#lista-destinatarios");
-  if (!empresaId) {
-    destinatarios = [];
-    corpo.innerHTML = semEmitente(4);
-    return;
-  }
-  destinatarios = (
-    await invoke("listar_destinatarios", {
-      empresaId,
-      termo: "",
-      incluirDesativados: $("#mostrar-destinatarios-desativados").checked,
-      pagina: 0,
-      porPagina: 100,
-    })
-  ).itens;
-  corpo.innerHTML = destinatarios.length
-    ? destinatarios
-        .map(
-          (d, i) => `<tr>
+const listaDestinatarios = listaComBusca({
+  prefixo: "destinatarios",
+  comando: "listar_destinatarios",
+  colunas: 4,
+  vazio: (termo) => (termo ? "Nenhum destinatário encontrado." : "Nenhum destinatário cadastrado neste emitente."),
+  desenhar: (lista) =>
+    lista
+      .map(
+        (d, i) => `<tr>
         <td class="dado">${esc(documento(d.documento))}</td>
         <td>${esc(d.nome)}${d.ativo ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
         <td>${esc(d.endereco.municipio)}/${esc(d.endereco.uf)}</td>
@@ -57,15 +115,15 @@ async function carregarDestinatarios() {
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
         }</td>
       </tr>`,
-        )
-        .join("")
-    : `<tr><td colspan="4" class="vazio">Nenhum destinatário cadastrado neste emitente.</td></tr>`;
-}
+      )
+      .join(""),
+});
+const carregarDestinatarios = listaDestinatarios.carregar;
 
 $("#lista-destinatarios").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button[data-acao]");
   if (!b) return;
-  const d = destinatarios[Number(b.dataset.i)];
+  const d = listaDestinatarios.item(b.dataset.i);
   try {
     if (b.dataset.acao === "editar") abrirDestinatario(d);
     else if (b.dataset.acao === "desativar") {
@@ -226,36 +284,19 @@ ligarConsultaCep({
 
 // ================================================================ produtos
 
-let produtos = [];
 let produtoEditado = null;
 const formProd = $("#form-produto");
 const campoProd = (nome) => formProd.elements.namedItem(nome);
 
-$("#mostrar-produtos-desativados").addEventListener("change", () =>
-  carregarProdutos().catch((e) => toast(String(e), true)),
-);
-
-async function carregarProdutos() {
-  const empresaId = emitenteAtual();
-  const corpo = $("#lista-produtos");
-  if (!empresaId) {
-    produtos = [];
-    corpo.innerHTML = semEmitente(6);
-    return;
-  }
-  produtos = (
-    await invoke("listar_produtos", {
-      empresaId,
-      termo: "",
-      incluirDesativados: $("#mostrar-produtos-desativados").checked,
-      pagina: 0,
-      porPagina: 100,
-    })
-  ).itens;
-  corpo.innerHTML = produtos.length
-    ? produtos
-        .map(
-          (p, i) => `<tr>
+const listaProdutos = listaComBusca({
+  prefixo: "produtos",
+  comando: "listar_produtos",
+  colunas: 6,
+  vazio: (termo) => (termo ? "Nenhum produto encontrado." : "Nenhum produto cadastrado neste emitente."),
+  desenhar: (lista) =>
+    lista
+      .map(
+        (p, i) => `<tr>
         <td class="dado">${esc(p.codigo)}</td>
         <td>${esc(p.descricao)}${p.ativo ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
         <td class="dado">${esc(p.ncm)}</td>
@@ -268,15 +309,15 @@ async function carregarProdutos() {
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
         }</td>
       </tr>`,
-        )
-        .join("")
-    : `<tr><td colspan="6" class="vazio">Nenhum produto cadastrado neste emitente.</td></tr>`;
-}
+      )
+      .join(""),
+});
+const carregarProdutos = listaProdutos.carregar;
 
 $("#lista-produtos").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button[data-acao]");
   if (!b) return;
-  const p = produtos[Number(b.dataset.i)];
+  const p = listaProdutos.item(b.dataset.i);
   try {
     if (b.dataset.acao === "editar") return abrirProduto(p);
     if (b.dataset.acao === "desativar") {

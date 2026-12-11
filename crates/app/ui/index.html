@@ -150,6 +150,9 @@
       <section data-tela="destinatarios" hidden>
         <h1 tabindex="-1">Destinatários</h1>
         <div class="cartao barra">
+          <div class="barra-filtros barra-busca">
+            <input id="busca-destinatarios" type="search" placeholder="Buscar por nome ou CPF/CNPJ…" aria-label="Buscar por nome ou CPF/CNPJ" autocomplete="off">
+          </div>
           <div class="barra-acoes">
             <button class="botao primario" id="novo-destinatario">Novo destinatário</button>
             <label class="linha-check"><input type="checkbox" id="mostrar-destinatarios-desativados"> Mostrar desativados</label>
@@ -163,6 +166,11 @@
             <tbody id="lista-destinatarios"></tbody>
           </table>
           </div>
+          <div class="paginacao" id="paginacao-destinatarios" role="navigation" aria-label="Páginas da lista de destinatários" hidden>
+            <span id="destinatarios-faixa" aria-live="polite"></span>
+            <button type="button" class="botao pequeno" id="destinatarios-anterior">‹ Anterior</button>
+            <button type="button" class="botao pequeno" id="destinatarios-proxima">Próxima ›</button>
+          </div>
         </div>
       </section>
 
@@ -170,6 +178,9 @@
       <section data-tela="produtos" hidden>
         <h1 tabindex="-1">Produtos</h1>
         <div class="cartao barra">
+          <div class="barra-filtros barra-busca">
+            <input id="busca-produtos" type="search" placeholder="Buscar por código ou descrição…" aria-label="Buscar por código ou descrição" autocomplete="off">
+          </div>
           <div class="barra-acoes">
             <button class="botao primario" id="novo-produto">Novo produto</button>
             <label class="linha-check"><input type="checkbox" id="mostrar-produtos-desativados"> Mostrar desativados</label>
@@ -182,6 +193,11 @@
             <thead><tr><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th><th scope="col">Unidade</th><th scope="col" class="num">Preço (R$)</th><th scope="col" class="w-acoes mais-larga"><span class="sr">Ações</span></th></tr></thead>
             <tbody id="lista-produtos"></tbody>
           </table>
+          </div>
+          <div class="paginacao" id="paginacao-produtos" role="navigation" aria-label="Páginas da lista de produtos" hidden>
+            <span id="produtos-faixa" aria-live="polite"></span>
+            <button type="button" class="botao pequeno" id="produtos-anterior">‹ Anterior</button>
+            <button type="button" class="botao pequeno" id="produtos-proxima">Próxima ›</button>
           </div>
         </div>
       </section>
