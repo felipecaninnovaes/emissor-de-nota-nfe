@@ -8,7 +8,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T1** — `nfe-core::texto::sem_acento_minusculo`
+- [x] **T1** — `nfe-core::texto::sem_acento_minusculo`
   - Requisitos: R1, R2
   - Arquivos: `crates/nfe-core/src/{texto,lib}.rs`
   - Teste: `texto::tests` (acentos, ç, NFD, pontuação intacta)

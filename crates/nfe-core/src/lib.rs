@@ -4,6 +4,7 @@ mod ambiente;
 mod cadastro;
 mod chave;
 mod documento;
+mod texto;
 mod tipos;
 
 pub use ambiente::Ambiente;
@@ -13,6 +14,7 @@ pub use cadastro::{
 };
 pub use chave::{CamposChave, ChaveAcesso, ChaveInvalida, CodigoNumerico, MODELO_NFE, TP_EMIS_NORMAL, gerar_cnf};
 pub use documento::{Cnpj, Cpf, DocumentoInvalido};
+pub use texto::sem_acento_minusculo;
 pub use tipos::{Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf, ValorInvalido, texto_tstring_valido};
 
 #[cfg(test)]
