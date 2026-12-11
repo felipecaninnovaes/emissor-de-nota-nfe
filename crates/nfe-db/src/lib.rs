@@ -287,9 +287,10 @@ mod testes {
             .unwrap();
         banco.fechar().await;
         // O `close` do sqlx devolve antes de a última conexão terminar o checkpoint do WAL: espera
-        // o `-wal` sumir para o hash ser o do arquivo já quieto.
+        // o `-wal` sumir para o hash ser o do arquivo já quieto. No runner do CI isso já passou de
+        // 5 s; a espera sai assim que o arquivo some.
         let wal = dir.join("emissor-nfe.db-wal");
-        for _ in 0..100 {
+        for _ in 0..600 {
             if !wal.exists() {
                 break;
             }
