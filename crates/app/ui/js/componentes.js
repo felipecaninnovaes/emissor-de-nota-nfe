@@ -32,6 +32,10 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
   let resultados = [];
   let termoAtual = "";
   let foco = -1;
+  /** Busca agendada ou em curso cuja resposta ainda não chegou. */
+  let esperando = false;
+  /** Enter apertado enquanto a busca do termo novo não chegou: escolhe o primeiro dela. */
+  let escolherAoChegar = false;
   caixa.id ||= input.id ? `${input.id}-lista` : `combobox-${++proximoId}`;
   caixa.setAttribute("role", "listbox");
   caixa.setAttribute("aria-label", `${rotulo} encontrados`);
@@ -78,9 +82,10 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
   }
 
   function escolher(i) {
+    // Quem escolhe recebe a lista já fechada (o produto da linha não a fecha sozinho).
+    caixa.hidden = true;
     if (i < resultados.length) aoEscolher(resultados[i]);
     else if (acaoFinal && i === resultados.length) {
-      caixa.hidden = true;
       acaoFinal.aoEscolher(termoAtual);
     }
   }
@@ -89,23 +94,35 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
   function pesquisar(termo, espera) {
     clearTimeout(pendente);
     const minha = ++sequencia;
+    esperando = true;
     pendente = setTimeout(async () => {
       let achados;
       try {
         achados = await buscar(termo);
       } catch (e) {
-        if (minha === sequencia) toast(String(e), true);
+        if (minha === sequencia) {
+          esperando = escolherAoChegar = false;
+          toast(String(e), true);
+        }
         return;
       }
       // Resposta de uma busca antiga que chega depois da nova: descartada.
       if (minha !== sequencia || document.activeElement !== input) return;
+      esperando = false;
       if (!achados) {
+        escolherAoChegar = false;
         caixa.hidden = true;
         return;
       }
       resultados = achados;
       termoAtual = termo;
       foco = total() ? 0 : -1;
+      if (escolherAoChegar && resultados.length) {
+        escolherAoChegar = false;
+        escolher(0);
+        return;
+      }
+      escolherAoChegar = false;
       desenhar();
       anunciar(resultados.length ? contagem(resultados.length) : vazio);
     }, espera);
@@ -113,9 +130,11 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
 
   input.addEventListener("input", () => {
     const termo = input.value.trim();
+    escolherAoChegar = false;
     if (!termo) {
       clearTimeout(pendente);
       sequencia++;
+      esperando = false;
       caixa.hidden = true;
       return;
     }
@@ -129,9 +148,11 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
 
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
-      // Enter na busca nunca envia o formulário da emissão.
+      // Enter na busca nunca envia o formulário da emissão. Com a busca do termo digitado ainda a
+      // caminho, a lista na tela é a do termo anterior: o Enter vale para o primeiro da nova.
       ev.preventDefault();
-      if (!caixa.hidden && foco >= 0) escolher(foco);
+      if (esperando) escolherAoChegar = true;
+      else if (!caixa.hidden && foco >= 0) escolher(foco);
       return;
     }
     if (caixa.hidden) {
@@ -165,6 +186,7 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
   input.addEventListener("blur", () => {
     clearTimeout(pendente);
     sequencia++;
+    esperando = escolherAoChegar = false;
     caixa.hidden = true;
   });
 }

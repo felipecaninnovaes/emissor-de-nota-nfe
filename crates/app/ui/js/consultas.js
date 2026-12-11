@@ -30,13 +30,15 @@ function ocupar(botao) {
  * CNPJ (R9, R10): ao sair do campo com 14 caracteres e `nome` vazio, consulta sozinho; Enter no
  * campo e o botão consultam sempre. Só a resposta da última consulta vale, e fechar o diálogo
  * descarta a que estiver em curso. A situação diferente de "Ativa" aparece em `faixa`. Devolve a
- * função que reinicia o estado ao abrir o diálogo.
+ * função que reinicia o estado ao abrir o diálogo. A automática não repete o último CNPJ consultado.
  */
 export function ligarConsultaCnpj({ dlg, campo, botao, nome, faixa, erro, preencher }) {
   let sequencia = 0;
   let liberar = null;
+  let ultimo = "";
   const reiniciar = () => {
     sequencia++;
+    ultimo = "";
     liberar?.();
     liberar = null;
     faixa.hidden = true;
@@ -57,6 +59,8 @@ export function ligarConsultaCnpj({ dlg, campo, botao, nome, faixa, erro, preenc
       }
       return;
     }
+    if (automatica && cnpj === ultimo) return;
+    ultimo = cnpj;
     const minha = ++sequencia;
     liberar?.();
     liberar = ocupar(botao);
@@ -97,13 +101,17 @@ export function ligarConsultaCnpj({ dlg, campo, botao, nome, faixa, erro, preenc
 
 /**
  * CEP (R12): ao sair do campo com 8 dígitos, Enter no campo ou o botão consultam e preenchem o que
- * vier; o foco vai ao Número, ou ao Logradouro quando o CEP é geral da cidade.
+ * vier; o foco vai ao Número, ou ao Logradouro quando o CEP é geral da cidade. A automática não
+ * repete o último CEP consultado: depois do Enter, o foco que vai ao Número tira o foco do CEP e
+ * dispararia outra consulta, que preencheria de novo o que a pessoa já mudou.
  */
 export function ligarConsultaCep({ dlg, campo, botao, erro, preencher, numero, logradouro }) {
   let sequencia = 0;
   let liberar = null;
+  let ultimo = "";
   dlg.addEventListener("close", () => {
     sequencia++;
+    ultimo = "";
     liberar?.();
     liberar = null;
   });
@@ -114,6 +122,8 @@ export function ligarConsultaCep({ dlg, campo, botao, erro, preencher, numero, l
       if (!automatica) mostrarErro(erro, "Digite o CEP com 8 dígitos para buscar.");
       return;
     }
+    if (automatica && cep === ultimo) return;
+    ultimo = cep;
     const minha = ++sequencia;
     liberar?.();
     liberar = ocupar(botao);

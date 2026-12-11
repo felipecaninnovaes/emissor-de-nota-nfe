@@ -232,7 +232,9 @@ function recalcular() {
     erro.textContent = aviso;
     erro.hidden = !aviso;
     tr.classList.toggle("linha-invalida", Boolean(aviso));
-    campoProduto(tr).toggleAttribute("aria-invalid", Boolean(aviso));
+    // aria-invalid="" vale como falso: o leitor de tela só anuncia com "true".
+    if (aviso) campoProduto(tr).setAttribute("aria-invalid", "true");
+    else campoProduto(tr).removeAttribute("aria-invalid");
   });
   const n = linhas().length;
   $("#emitir-total").textContent = completo && n ? reais(Number(total)) : "—";

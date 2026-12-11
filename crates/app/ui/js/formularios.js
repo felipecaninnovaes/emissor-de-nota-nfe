@@ -205,8 +205,12 @@ export function abrirDialogo(dlg, { erro, mapa = {}, salvar }) {
     }
   };
 
+  // Um envio por vez: o Enter usa requestSubmit(), que envia mesmo com o botão travado.
+  let salvando = false;
   form.onsubmit = async (ev) => {
     ev.preventDefault();
+    if (salvando) return;
+    salvando = true;
     const botao = ev.submitter ?? $("button[type=submit], button:not([type])", form);
     erro.hidden = true;
     limparErros(form);
@@ -222,6 +226,7 @@ export function abrirDialogo(dlg, { erro, mapa = {}, salvar }) {
       return;
     } finally {
       botao.disabled = false;
+      salvando = false;
     }
     dlg.close();
     // Com o diálogo já fechado, uma falha aqui (recarregar a lista) não parece falha do cadastro.
