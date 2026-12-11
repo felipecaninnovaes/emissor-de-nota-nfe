@@ -38,7 +38,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA4 e CA5 pelo serviço; comandos novos com cofre bloqueado; `pode_emitir_outra` com destinatário ativo, desativado e nota não autorizada
   - Verificar: `just test -p emissor-nfe --test cadastros`
 
-- [ ] **T6** — diálogos: Enter, descartar alterações, erro junto do campo e máscaras
+- [x] **T6** — diálogos: Enter, descartar alterações, erro junto do campo e máscaras
   - Requisitos: R13, R14, R15, R16
   - Arquivos: `crates/app/ui/js/{formularios,empresas,cadastros,detalhe}.js`, `crates/app/ui/index.html`
   - Teste: manual (CA13, CA14); `node --check`

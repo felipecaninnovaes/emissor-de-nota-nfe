@@ -2,6 +2,7 @@
 // R1, R3, R4). Desativar não apaga: o cadastro some das escolhas da emissão e pode ser reativado.
 
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from "./util.js";
+import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -108,10 +109,43 @@ function abrirDestinatario(d) {
       uf: d.endereco.uf,
     };
     for (const [k, v] of Object.entries(valores)) campoDest(k).value = v;
+    for (const nome of ["cep", "telefone"]) aplicarMascara(campoDest(nome));
   }
   ajustarIe();
-  $("#dlg-destinatario").showModal();
+  abrirDialogo($("#dlg-destinatario"), {
+    erro: $("#erro-destinatario"),
+    mapa: CAMPOS_DESTINATARIO,
+    salvar: salvarDestinatario,
+  });
 }
+
+/** Nome do campo nos erros do Rust → campo do formulário (spec 0010, R15). */
+const CAMPOS_ENDERECO = {
+  CEP: "cep",
+  logradouro: "logradouro",
+  número: "numero",
+  complemento: "complemento",
+  bairro: "bairro",
+  município: "municipio",
+  "código do município (IBGE)": "codigoMunicipio",
+  UF: "uf",
+};
+const CAMPOS_DESTINATARIO = {
+  ...CAMPOS_ENDERECO,
+  "CPF/CNPJ": "documento",
+  nome: "nome",
+  indIEDest: "indIeDest",
+  IE: "ie",
+  "e-mail": "email",
+  telefone: "telefone",
+};
+const CAMPOS_PRODUTO = {
+  código: "codigo",
+  descrição: "descricao",
+  NCM: "ncm",
+  unidade: "unidade",
+  "preço unitário": "preco",
+};
 
 /** IE só com indIEDest 1 (R3). */
 function ajustarIe() {
@@ -121,11 +155,7 @@ function ajustarIe() {
 }
 campoDest("indIeDest").addEventListener("change", ajustarIe);
 
-formDest.addEventListener("submit", async (ev) => {
-  if (ev.submitter?.value !== "salvar") return;
-  ev.preventDefault();
-  const erro = $("#erro-destinatario");
-  erro.hidden = true;
+async function salvarDestinatario() {
   const texto = (n) => campoDest(n).value.trim();
   const opcional = (n) => texto(n) || null;
   const formulario = {
@@ -144,23 +174,22 @@ formDest.addEventListener("submit", async (ev) => {
     uf: campoDest("uf").value,
     cep: texto("cep"),
   };
-  try {
-    await chamar("salvar_destinatario", {
-      empresaId: emitenteAtual(),
-      id: destinatarioEditado?.id ?? null,
-      formulario,
-    });
-    $("#dlg-destinatario").close();
-    toast(destinatarioEditado ? "Destinatário atualizado." : "Destinatário cadastrado.");
-    await carregarDestinatarios();
-  } catch (e) {
-    mostrarErro(erro, e);
-  }
-});
+  await chamar("salvar_destinatario", {
+    empresaId: emitenteAtual(),
+    id: destinatarioEditado?.id ?? null,
+    formulario,
+  });
+  toast(destinatarioEditado ? "Destinatário atualizado." : "Destinatário cadastrado.");
+  return carregarDestinatarios;
+}
 
 const preencherDest = (nome, valor) => {
   if (valor) campoDest(nome).value = valor;
 };
+
+// Enter no CNPJ e no CEP consulta (R13); a consulta automática vem em consultas.js.
+campoDest("documento").addEventListener("consultar", () => $("#dest-consultar-cnpj").click());
+campoDest("cep").addEventListener("consultar", () => $("#dest-consultar-cep").click());
 
 $("#dest-consultar-cnpj").addEventListener("click", async () => {
   const erro = $("#erro-destinatario");
@@ -283,34 +312,25 @@ function abrirProduto(p) {
     campoProd("unidade").value = p.unidade;
     campoProd("preco").value = decimalE4(p.precoE4).replace(/\./g, "");
   }
-  $("#dlg-produto").showModal();
+  abrirDialogo($("#dlg-produto"), { erro: $("#erro-produto"), mapa: CAMPOS_PRODUTO, salvar: salvarProduto });
 }
 
-formProd.addEventListener("submit", async (ev) => {
-  if (ev.submitter?.value !== "salvar") return;
-  ev.preventDefault();
-  const erro = $("#erro-produto");
-  erro.hidden = true;
+async function salvarProduto() {
   const texto = (n) => campoProd(n).value.trim();
-  try {
-    await chamar("salvar_produto", {
-      empresaId: emitenteAtual(),
-      id: produtoEditado?.id ?? null,
-      formulario: {
-        codigo: texto("codigo"),
-        descricao: texto("descricao"),
-        ncm: texto("ncm"),
-        unidade: texto("unidade"),
-        preco: texto("preco"),
-      },
-    });
-    $("#dlg-produto").close();
-    toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");
-    await carregarProdutos();
-  } catch (e) {
-    mostrarErro(erro, e);
-  }
-});
+  await chamar("salvar_produto", {
+    empresaId: emitenteAtual(),
+    id: produtoEditado?.id ?? null,
+    formulario: {
+      codigo: texto("codigo"),
+      descricao: texto("descricao"),
+      ncm: texto("ncm"),
+      unidade: texto("unidade"),
+      preco: texto("preco"),
+    },
+  });
+  toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");
+  return carregarProdutos;
+}
 
 // ================================================================ responsável técnico (R1)
 

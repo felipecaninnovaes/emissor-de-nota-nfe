@@ -239,7 +239,7 @@
     <div class="dialogo-corpo">
       <div class="grade">
         <div class="c5"><label for="empresa-cnpj">CNPJ</label>
-          <div class="com-botao"><input id="empresa-cnpj" name="cnpj" required class="campo-doc" autocomplete="off">
+          <div class="com-botao"><input id="empresa-cnpj" name="cnpj" required class="campo-doc" autocomplete="off" data-formato="cnpj" data-consulta>
             <button type="button" class="botao pequeno" id="consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar</button></div></div>
         <div class="c7"><label for="empresa-razao">Razão social</label><input id="empresa-razao" name="razaoSocial" required maxlength="60"></div>
         <div class="c6"><label for="empresa-fantasia">Nome fantasia</label><input id="empresa-fantasia" name="nomeFantasia" maxlength="60"></div>
@@ -254,7 +254,7 @@
         <legend>Endereço</legend>
         <div class="grade">
           <div class="c3"><label for="empresa-cep">CEP</label>
-            <div class="com-botao"><input id="empresa-cep" name="cep" required inputmode="numeric" autocomplete="off">
+            <div class="com-botao"><input id="empresa-cep" name="cep" required inputmode="numeric" autocomplete="off" data-formato="cep" data-consulta>
               <button type="button" class="botao pequeno" id="consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
           <div class="c7"><label for="empresa-logradouro">Logradouro</label><input id="empresa-logradouro" name="logradouro" required maxlength="60"></div>
           <div class="c2"><label for="empresa-numero">Número</label><input id="empresa-numero" name="numero" required maxlength="60"></div>
@@ -271,14 +271,14 @@
       <fieldset class="bloco">
         <legend>Contato</legend>
         <div class="grade">
-          <div class="c4"><label for="empresa-telefone">Telefone</label><input id="empresa-telefone" name="telefone" inputmode="tel"></div>
+          <div class="c4"><label for="empresa-telefone">Telefone</label><input id="empresa-telefone" name="telefone" inputmode="tel" data-formato="telefone"></div>
           <div class="c8"><label for="empresa-email">E-mail</label><input id="empresa-email" name="email" type="email"></div>
         </div>
       </fieldset>
       <div id="aviso-empresa" class="aviso atencao" hidden></div>
       <div id="erro-empresa" class="aviso erro" role="alert" hidden></div>
     </div>
-    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+    <div class="acoes"><button type="button" class="botao" data-cancelar>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
   </form>
 </dialog>
 
@@ -380,14 +380,14 @@
     </header>
     <div class="dialogo-corpo">
       <div class="grade">
-        <div class="c12"><label for="certificado-arquivo">Arquivo .pfx / .p12</label><div class="com-botao"><input id="certificado-arquivo" readonly placeholder="Nenhum arquivo escolhido">
+        <div class="c12"><label for="certificado-arquivo">Arquivo .pfx / .p12</label><div class="com-botao"><input id="certificado-arquivo" name="arquivo" readonly placeholder="Nenhum arquivo escolhido">
           <button type="button" class="botao" id="escolher-certificado">Escolher arquivo…</button></div></div>
-        <div class="c12"><label for="certificado-senha">Senha do certificado</label><input id="certificado-senha" type="password" autocomplete="off"></div>
+        <div class="c12"><label for="certificado-senha">Senha do certificado</label><input id="certificado-senha" name="senha" type="password" autocomplete="off"></div>
       </div>
       <p class="ajuda">O certificado e a senha são guardados criptografados com a senha mestra. O arquivo original pode ser removido depois.</p>
       <div id="erro-certificado" class="aviso erro" role="alert" hidden></div>
     </div>
-    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="importar">Importar</button></div>
+    <div class="acoes"><button type="button" class="botao" data-cancelar>Cancelar</button><button class="botao primario" value="importar">Importar</button></div>
   </form>
 </dialog>
 
@@ -399,7 +399,7 @@
     <div class="dialogo-corpo">
       <div class="grade">
         <div class="c5"><label for="dest-documento">CPF ou CNPJ</label>
-          <div class="com-botao"><input id="dest-documento" name="documento" required class="campo-doc" autocomplete="off">
+          <div class="com-botao"><input id="dest-documento" name="documento" required class="campo-doc" autocomplete="off" data-formato="documento" data-consulta>
             <button type="button" class="botao pequeno" id="dest-consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar CNPJ</button></div></div>
         <div class="c7"><label for="dest-nome">Nome ou razão social</label><input id="dest-nome" name="nome" required maxlength="60"></div>
         <div class="c5"><label for="dest-ind-ie">Contribuinte do ICMS (indIEDest)</label><select id="dest-ind-ie" name="indIeDest">
@@ -413,7 +413,7 @@
         <legend>Endereço</legend>
         <div class="grade">
           <div class="c3"><label for="dest-cep">CEP</label>
-            <div class="com-botao"><input id="dest-cep" name="cep" required inputmode="numeric" autocomplete="off">
+            <div class="com-botao"><input id="dest-cep" name="cep" required inputmode="numeric" autocomplete="off" data-formato="cep" data-consulta>
               <button type="button" class="botao pequeno" id="dest-consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
           <div class="c7"><label for="dest-logradouro">Logradouro</label><input id="dest-logradouro" name="logradouro" required maxlength="60"></div>
           <div class="c2"><label for="dest-numero">Número</label><input id="dest-numero" name="numero" required maxlength="60"></div>
@@ -422,12 +422,12 @@
           <div class="c4"><label for="dest-municipio">Município</label><input id="dest-municipio" name="municipio" required maxlength="60"></div>
           <div class="c4"><label for="dest-ibge">Código IBGE do município</label><input id="dest-ibge" name="codigoMunicipio" required inputmode="numeric" maxlength="7"></div>
           <div class="c2"><label for="dest-uf">UF</label><select id="dest-uf" name="uf"><option value="SP">SP</option></select></div>
-          <div class="c4"><label for="dest-telefone">Telefone</label><input id="dest-telefone" name="telefone" inputmode="tel"></div>
+          <div class="c4"><label for="dest-telefone">Telefone</label><input id="dest-telefone" name="telefone" inputmode="tel" data-formato="telefone"></div>
         </div>
       </fieldset>
       <div id="erro-destinatario" class="aviso erro" role="alert" hidden></div>
     </div>
-    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+    <div class="acoes"><button type="button" class="botao" data-cancelar>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
   </form>
 </dialog>
 
@@ -446,7 +446,7 @@
       <p class="ajuda">Preço com até 4 casas decimais. Tributação fixa nesta versão: Simples Nacional, CSOSN 102, CFOP 5102.</p>
       <div id="erro-produto" class="aviso erro" role="alert" hidden></div>
     </div>
-    <div class="acoes"><button class="botao" value="cancelar" formnovalidate>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
+    <div class="acoes"><button type="button" class="botao" data-cancelar>Cancelar</button><button class="botao primario" value="salvar">Salvar</button></div>
   </form>
 </dialog>
 
@@ -550,6 +550,14 @@
       <div id="erro-carta" class="aviso erro" role="alert" hidden></div>
     </div>
     <div class="acoes"><button class="botao" value="voltar" formnovalidate>Voltar</button><button type="button" class="botao primario" id="carta-confirmar" disabled>Enviar carta de correção</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= confirmação (spec 0010, R14) ======================= -->
+<dialog id="dlg-confirmar" class="estreito" aria-labelledby="confirmar-texto">
+  <form method="dialog" id="form-confirmar">
+    <div class="dialogo-corpo"><p id="confirmar-texto" class="texto-confirmar"></p></div>
+    <div class="acoes"><button class="botao" value="nao" id="confirmar-nao">Cancelar</button><button class="botao primario" value="sim" id="confirmar-sim">Confirmar</button></div>
   </form>
 </dialog>
 

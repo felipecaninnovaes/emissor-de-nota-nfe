@@ -4,6 +4,7 @@
 
 import { $, chamar, data, esc, invoke, mostrarErro, nomeAmbiente, toast } from "./util.js";
 import { abrirFormulario, carregarEmpresas, celulaCertificado } from "./empresas.js";
+import { ErroCampo, abrirDialogo, limparErro } from "./formularios.js";
 
 /** Detalhe aberto (resposta de `detalhe_empresa`). */
 let atual = null;
@@ -114,9 +115,13 @@ $("#detalhe-desativar").addEventListener("click", async () => {
 $("#detalhe-importar").addEventListener("click", () => {
   arquivo = null;
   $("#form-certificado").reset();
-  $("#erro-certificado").hidden = true;
   $("#cert-empresa").textContent = `${atual.razao_social} — CNPJ ${atual.cnpj}`;
-  $("#dlg-certificado").showModal();
+  abrirDialogo($("#dlg-certificado"), {
+    erro: $("#erro-certificado"),
+    // Spec 0010, R15: a senha vazia ou errada volta com o campo "senha".
+    mapa: { senha: "senha" },
+    salvar: importarCertificado,
+  });
 });
 
 $("#escolher-certificado").addEventListener("click", async () => {
@@ -125,30 +130,24 @@ $("#escolher-certificado").addEventListener("click", async () => {
     if (!escolhido) return;
     arquivo = escolhido;
     $("#certificado-arquivo").value = escolhido.nome;
+    limparErro($("#certificado-arquivo"));
     $("#certificado-senha").focus();
   } catch (e) {
     mostrarErro($("#erro-certificado"), e);
   }
 });
 
-$("#form-certificado").addEventListener("submit", async (ev) => {
-  if (ev.submitter?.value !== "importar") return;
-  ev.preventDefault();
-  const erro = $("#erro-certificado");
-  erro.hidden = true;
-  if (!arquivo) return mostrarErro(erro, "Escolha o arquivo do certificado.");
+async function importarCertificado() {
+  if (!arquivo) throw new ErroCampo("arquivo", "Escolha o arquivo do certificado.");
   const senha = $("#certificado-senha").value;
-  try {
-    const c = await chamar("importar_certificado", { empresaId: atual.id, arquivo: arquivo.id, senha });
-    $("#certificado-senha").value = "";
-    $("#dlg-certificado").close();
-    toast(`Certificado de ${c.titular} importado (válido até ${data(c.valido_ate)}).`);
+  const c = await chamar("importar_certificado", { empresaId: atual.id, arquivo: arquivo.id, senha });
+  $("#certificado-senha").value = "";
+  toast(`Certificado de ${c.titular} importado (válido até ${data(c.valido_ate)}).`);
+  return async () => {
     await abrirDetalhe(atual.id);
     await carregarEmpresas();
-  } catch (e) {
-    mostrarErro(erro, e);
-  }
-});
+  };
+}
 
 // ---------------------------------------------------------------- status da SEFAZ (R10)
 

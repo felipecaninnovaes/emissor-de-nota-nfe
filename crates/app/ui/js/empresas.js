@@ -1,6 +1,7 @@
 // Emitentes: lista, cadastro, consultas de CNPJ/CEP, desativar e reativar (spec 0002, R5, R6, R8).
 
 import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
+import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { quandoEntrar } from "./trava.js";
 
 /** Lista exibida: cada item é a empresa com `certificado` (situação do ativo) ou null. */
@@ -110,9 +111,29 @@ export function abrirFormulario(e) {
       email: e.email ?? "",
     };
     for (const [k, v] of Object.entries(valores)) campo(k).value = v;
+    for (const nome of ["cep", "telefone"]) aplicarMascara(campo(nome));
   }
-  $("#dlg-empresa").showModal();
+  abrirDialogo($("#dlg-empresa"), { erro: $("#erro-empresa"), mapa: CAMPOS_EMPRESA, salvar: salvarEmpresa });
 }
+
+/** Nome do campo nos erros do Rust (`ErroCadastro`) → campo do formulário (spec 0010, R15). */
+const CAMPOS_EMPRESA = {
+  CNPJ: "cnpj",
+  "razão social": "razaoSocial",
+  "nome fantasia": "nomeFantasia",
+  IE: "ie",
+  CRT: "crt",
+  CEP: "cep",
+  logradouro: "logradouro",
+  número: "numero",
+  complemento: "complemento",
+  bairro: "bairro",
+  município: "municipio",
+  "código do município (IBGE)": "codigoMunicipio",
+  UF: "uf",
+  telefone: "telefone",
+  "e-mail": "email",
+};
 
 function lerFormulario() {
   const texto = (n) => campo(n).value.trim();
@@ -136,21 +157,17 @@ function lerFormulario() {
   };
 }
 
-form.addEventListener("submit", async (ev) => {
-  if (ev.submitter?.value !== "salvar") return;
-  ev.preventDefault();
-  const erro = $("#erro-empresa");
-  erro.hidden = true;
+async function salvarEmpresa() {
+  $("#aviso-empresa").hidden = true;
   try {
     await chamar("salvar_empresa", { id: editando?.id ?? null, formulario: lerFormulario() });
-    $("#dlg-empresa").close();
-    toast(editando ? "Emitente atualizado." : "Emitente cadastrado.");
-    await carregarEmpresas();
   } catch (e) {
-    mostrarErro(erro, e);
     if (String(e).includes("já está cadastrada")) oferecerCadastroExistente();
+    throw e;
   }
-});
+  toast(editando ? "Emitente atualizado." : "Emitente cadastrado.");
+  return carregarEmpresas;
+}
 
 /** CNPJ repetido: oferece abrir o cadastro que já existe (ativo ou desativado). */
 async function oferecerCadastroExistente() {
@@ -179,6 +196,9 @@ async function oferecerCadastroExistente() {
 const preencher = (nome, valor) => {
   if (valor) campo(nome).value = valor;
 };
+
+campo("cnpj").addEventListener("consultar", () => $("#consultar-cnpj").click());
+campo("cep").addEventListener("consultar", () => $("#consultar-cep").click());
 
 $("#consultar-cnpj").addEventListener("click", async () => {
   const erro = $("#erro-empresa");
