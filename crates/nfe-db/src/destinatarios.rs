@@ -148,14 +148,19 @@ async fn duplicado(
             .fetch_optional(&mut **tx)
             .await?;
     match existente {
-        Some(r) => Err(ErroBanco::Regra(format!(
-            "já há um destinatário com este documento neste emitente{}",
-            if r.get::<bool, _>(1) {
-                ""
-            } else {
-                " (desativado: reative-o)"
-            }
-        ))),
+        // Com o campo, para a interface marcar o CPF/CNPJ (spec 0010, R15).
+        Some(r) => Err(erro(
+            "CPF/CNPJ",
+            format!(
+                "já há um destinatário com este documento neste emitente{}",
+                if r.get::<bool, _>(1) {
+                    ""
+                } else {
+                    " (desativado: reative-o)"
+                }
+            ),
+        )
+        .into()),
         None => Ok(()),
     }
 }

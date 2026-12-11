@@ -8,7 +8,7 @@ use sqlx::sqlite::SqliteRow;
 use nfe_core::{ErroCadastro, Ncm, decimal_e4};
 
 use crate::busca::{Pagina, Termo, ordenar_produtos, paginar};
-use crate::empresas::{invalido, texto_ate};
+use crate::empresas::{erro, invalido, texto_ate};
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -86,14 +86,19 @@ async fn codigo_repetido(
         .fetch_optional(&mut **tx)
         .await?;
     match existente {
-        Some(r) => Err(ErroBanco::Regra(format!(
-            "já há um produto com o código {codigo:?} neste emitente{}",
-            if r.get::<bool, _>(0) {
-                ""
-            } else {
-                " (desativado: reative-o)"
-            }
-        ))),
+        // Com o campo, para a interface marcar o código (spec 0010, R15).
+        Some(r) => Err(erro(
+            "código",
+            format!(
+                "já há um produto com o código {codigo:?} neste emitente{}",
+                if r.get::<bool, _>(0) {
+                    ""
+                } else {
+                    " (desativado: reative-o)"
+                }
+            ),
+        )
+        .into()),
         None => Ok(()),
     }
 }

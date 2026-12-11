@@ -85,7 +85,12 @@ async fn ca7_ncm_curto_e_codigo_repetido() {
         .cadastrar_produto(emitente, &novo(formulario_produto()))
         .await
         .unwrap_err();
-    assert!(matches!(&erro, ErroBanco::Regra(m) if m.contains("\"001\"")), "{erro}");
+    assert!(matches!(&erro, ErroBanco::Cadastro(e) if e.campo == "código"), "{erro}");
+    assert!(
+        erro.to_string()
+            .starts_with("código: já há um produto com o código \"001\""),
+        "{erro}"
+    );
     // Em outro emitente, o mesmo código é aceito.
     banco
         .cadastrar_produto(outro, &novo(formulario_produto()))

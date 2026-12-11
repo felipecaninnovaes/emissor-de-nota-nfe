@@ -114,7 +114,8 @@ async fn ca5_documento_duplicado_no_emitente() {
     for doc in ["12.ABC.345/01DE-35", "12abc34501de35"] {
         let erro = banco.cadastrar_destinatario(emitente, &cnpj(doc)).await.unwrap_err();
         assert!(
-            matches!(&erro, ErroBanco::Regra(m) if m.contains("já há um destinatário")),
+            matches!(&erro, ErroBanco::Cadastro(e) if e.campo == "CPF/CNPJ")
+                && erro.to_string().starts_with("CPF/CNPJ: já há um destinatário"),
             "{erro}"
         );
     }

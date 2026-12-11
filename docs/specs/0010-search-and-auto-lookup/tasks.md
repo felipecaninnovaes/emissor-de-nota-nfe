@@ -20,7 +20,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA1, CA2, CA3, CA4, CA5, CA6; termo "./-"; `produtos_por_id` sem outro emitente; 5.000 destinatários em menos de 200 ms
   - Verificar: `just test -p nfe-db --test busca`
 
-- [ ] **T3** — erros de cadastro com campo
+- [x] **T3** — erros de cadastro com campo
   - Requisitos: R15
   - Arquivos: `crates/nfe-db/src/{destinatarios,produtos,certificados}.rs`, testes do `nfe-db`
   - Teste: documento repetido começa com `"CPF/CNPJ: "`, código repetido com `"código: "`, senha errada com `"senha: "`

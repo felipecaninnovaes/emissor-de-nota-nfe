@@ -11,7 +11,7 @@ use sqlx::Row;
 use nfe_cert::{CertificadoA1, InfoCertificado};
 use nfe_core::Cnpj;
 
-use crate::empresas::Empresa;
+use crate::empresas::{Empresa, erro};
 use crate::{Banco, Cofre, ErroBanco, Resultado, auditar_em, data_gravada};
 
 /// Com o certificado ativo vencendo nesse prazo (ou já vencido), a empresa aparece com aviso.
@@ -140,12 +140,14 @@ impl Banco {
         let empresa = self.empresa(empresa_id).await?;
         exigir_ativa(&empresa)?;
         if senha.is_empty() {
-            return Err(ErroBanco::Regra("informe a senha do certificado".into()));
+            // Com o campo, para a interface marcar a senha (spec 0010, R15).
+            return Err(erro("senha", "informe a senha do certificado").into());
         }
         let cert = CertificadoA1::carregar(pfx, senha).map_err(|_| {
-            ErroBanco::Regra(
-                "não foi possível abrir o certificado: a senha está errada ou o arquivo não é um .pfx (PKCS#12)".into(),
-            )
+            ErroBanco::from(erro(
+                "senha",
+                "não foi possível abrir o certificado: a senha está errada ou o arquivo não é um .pfx (PKCS#12)",
+            ))
         })?;
         let info = cert.info().clone();
         validar_certificado(&info, &empresa.cnpj, agora)?;

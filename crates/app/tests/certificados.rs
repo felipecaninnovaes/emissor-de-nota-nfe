@@ -73,6 +73,18 @@ async fn so_abre_arquivo_escolhido_no_dialogo() {
     cofre::bloquear(&estado).await.unwrap();
 }
 
+/// Spec 0010, R15: a senha vazia volta com o campo, para a interface marcá-lo.
+#[tokio::test]
+async fn senha_vazia_volta_com_o_campo() {
+    let (estado, empresa) = estado_com_empresa("cert-senha-vazia").await;
+    let escolhido = certificados::registrar_arquivo(&estado, pfx_de_teste());
+    let erro = certificados::importar(&estado, empresa, escolhido.id, String::new())
+        .await
+        .unwrap_err();
+    assert_eq!(erro, "senha: informe a senha do certificado");
+    cofre::bloquear(&estado).await.unwrap();
+}
+
 #[tokio::test]
 async fn senha_errada_e_recusada_com_mensagem() {
     let (estado, empresa) = estado_com_empresa("cert-senha").await;
@@ -80,7 +92,11 @@ async fn senha_errada_e_recusada_com_mensagem() {
     let erro = certificados::importar(&estado, empresa, escolhido.id, "9999".into())
         .await
         .unwrap_err();
-    assert!(erro.contains("senha está errada"), "{erro}");
+    // Com o campo, para a interface marcar a senha (spec 0010, R15).
+    assert!(
+        erro.starts_with("senha: ") && erro.contains("senha está errada"),
+        "{erro}"
+    );
     assert!(
         empresas::detalhe(&estado, empresa)
             .await
