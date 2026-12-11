@@ -13,3 +13,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 | [0007](0007-danfe-moc-layout/spec.md) | DANFE no leiaute do MOC | aprovada |
 | [0008](0008-production-environment/spec.md) | Emissão em Produção na SEFAZ-SP | implementada |
 | [0009](0009-auto-save-notes-folder/spec.md) | Gravação automática das notas numa pasta por emitente | implementada |
+| [0010](0010-search-and-auto-lookup/spec.md) | Busca de destinatário e de produto e consulta automática de CNPJ e CEP | aprovada |
