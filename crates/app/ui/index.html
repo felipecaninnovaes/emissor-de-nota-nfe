@@ -237,10 +237,12 @@
       <h2 id="titulo-empresa">Novo emitente</h2>
     </header>
     <div class="dialogo-corpo">
+      <div id="situacao-empresa" class="aviso atencao" role="status" hidden></div>
       <div class="grade">
         <div class="c5"><label for="empresa-cnpj">CNPJ</label>
           <div class="com-botao"><input id="empresa-cnpj" name="cnpj" required class="campo-doc" autocomplete="off" data-formato="cnpj" data-consulta>
-            <button type="button" class="botao pequeno" id="consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar</button></div></div>
+            <button type="button" class="botao pequeno" id="consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar</button></div>
+          <p class="ajuda" id="empresa-cnpj-ajuda">Com a razão social vazia, o CNPJ é consultado na Receita (BrasilAPI) ao sair do campo; só o CNPJ sai do computador.</p></div>
         <div class="c7"><label for="empresa-razao">Razão social</label><input id="empresa-razao" name="razaoSocial" required maxlength="60"></div>
         <div class="c6"><label for="empresa-fantasia">Nome fantasia</label><input id="empresa-fantasia" name="nomeFantasia" maxlength="60"></div>
         <div class="c3"><label for="empresa-ie">Inscrição estadual</label><input id="empresa-ie" name="ie" required autocomplete="off"></div>
@@ -397,10 +399,12 @@
   <form method="dialog" id="form-destinatario" novalidate>
     <header class="dialogo-topo"><h2 id="titulo-destinatario">Novo destinatário</h2></header>
     <div class="dialogo-corpo">
+      <div id="situacao-destinatario" class="aviso atencao" role="status" hidden></div>
       <div class="grade">
         <div class="c5"><label for="dest-documento">CPF ou CNPJ</label>
           <div class="com-botao"><input id="dest-documento" name="documento" required class="campo-doc" autocomplete="off" data-formato="documento" data-consulta>
-            <button type="button" class="botao pequeno" id="dest-consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar CNPJ</button></div></div>
+            <button type="button" class="botao pequeno" id="dest-consultar-cnpj" title="Consulta pública na BrasilAPI; só o CNPJ sai do computador">Consultar CNPJ</button></div>
+          <p class="ajuda">Com o nome vazio, o CNPJ é consultado na Receita (BrasilAPI) ao sair do campo; só o CNPJ sai do computador. CPF não é consultado.</p></div>
         <div class="c7"><label for="dest-nome">Nome ou razão social</label><input id="dest-nome" name="nome" required maxlength="60"></div>
         <div class="c5"><label for="dest-ind-ie">Contribuinte do ICMS (indIEDest)</label><select id="dest-ind-ie" name="indIeDest">
           <option value="9">9 — Não contribuinte</option>

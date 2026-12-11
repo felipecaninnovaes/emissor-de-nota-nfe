@@ -245,7 +245,8 @@ document.addEventListener("keydown", (ev) => {
   if (!form || el.tagName === "BUTTON") return;
   if (el.tagName === "TEXTAREA" && !ev.ctrlKey) return;
   ev.preventDefault();
-  if (!ev.ctrlKey && el.dataset.consulta !== undefined) {
+  // Campo só de leitura (o CNPJ na edição) não consulta: o Enter salva.
+  if (!ev.ctrlKey && el.dataset.consulta !== undefined && !el.readOnly) {
     el.dispatchEvent(new CustomEvent("consultar", { bubbles: true }));
     return;
   }

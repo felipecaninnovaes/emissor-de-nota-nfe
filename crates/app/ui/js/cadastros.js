@@ -3,6 +3,7 @@
 
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
+import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -91,6 +92,7 @@ function abrirDestinatario(d) {
   $("#erro-destinatario").hidden = true;
   $("#titulo-destinatario").textContent = d ? "Editar destinatário" : "Novo destinatário";
   campoDest("documento").readOnly = !!d;
+  reiniciarConsultaCnpj();
   if (d) {
     const valores = {
       documento: documento(d.documento),
@@ -183,19 +185,17 @@ async function salvarDestinatario() {
   return carregarDestinatarios;
 }
 
-const preencherDest = (nome, valor) => {
-  if (valor) campoDest(nome).value = valor;
-};
+// Consultas de CNPJ e de CEP (spec 0010, R9, R10, R12).
+const preencherDest = (nome, valor) => copiarSeVeio(campoDest(nome), valor);
 
-// Enter no CNPJ e no CEP consulta (R13); a consulta automática vem em consultas.js.
-campoDest("documento").addEventListener("consultar", () => $("#dest-consultar-cnpj").click());
-campoDest("cep").addEventListener("consultar", () => $("#dest-consultar-cep").click());
-
-$("#dest-consultar-cnpj").addEventListener("click", async () => {
-  const erro = $("#erro-destinatario");
-  erro.hidden = true;
-  try {
-    const d = await chamar("consultar_cnpj", { cnpj: campoDest("documento").value });
+const reiniciarConsultaCnpj = ligarConsultaCnpj({
+  dlg: $("#dlg-destinatario"),
+  campo: campoDest("documento"),
+  botao: $("#dest-consultar-cnpj"),
+  nome: campoDest("nome"),
+  faixa: $("#situacao-destinatario"),
+  erro: $("#erro-destinatario"),
+  preencher: (d) => {
     preencherDest("nome", d.razao_social);
     preencherDest("logradouro", d.logradouro);
     preencherDest("numero", d.numero);
@@ -206,25 +206,22 @@ $("#dest-consultar-cnpj").addEventListener("click", async () => {
     preencherDest("codigoMunicipio", d.municipio);
     preencherDest("telefone", d.telefone);
     preencherDest("email", d.email);
-    toast("Dados da Receita preenchidos; confira antes de salvar.");
-  } catch (e) {
-    mostrarErro(erro, `Não foi possível consultar o CNPJ (${e}). Preencha os dados à mão.`);
-  }
+  },
 });
 
-$("#dest-consultar-cep").addEventListener("click", async () => {
-  const erro = $("#erro-destinatario");
-  erro.hidden = true;
-  try {
-    const d = await chamar("consultar_cep", { cep: campoDest("cep").value });
+ligarConsultaCep({
+  dlg: $("#dlg-destinatario"),
+  campo: campoDest("cep"),
+  botao: $("#dest-consultar-cep"),
+  erro: $("#erro-destinatario"),
+  numero: campoDest("numero"),
+  logradouro: campoDest("logradouro"),
+  preencher: (d) => {
     preencherDest("logradouro", d.logradouro);
     preencherDest("bairro", d.bairro);
     preencherDest("municipio", d.municipio_nome);
     preencherDest("codigoMunicipio", d.municipio);
-    campoDest("numero").focus();
-  } catch (e) {
-    mostrarErro(erro, `Não foi possível buscar o CEP (${e}). Preencha o endereço à mão.`);
-  }
+  },
 });
 
 // ================================================================ produtos

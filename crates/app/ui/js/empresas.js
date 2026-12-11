@@ -2,6 +2,7 @@
 
 import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
+import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { quandoEntrar } from "./trava.js";
 
 /** Lista exibida: cada item é a empresa com `certificado` (situação do ativo) ou null. */
@@ -92,6 +93,8 @@ export function abrirFormulario(e) {
     e?.ambiente === "producao" ? "Produção (notas com valor fiscal)" : "Homologação (testes, sem valor fiscal)";
   campo("cnpj").readOnly = !!e;
   $("#consultar-cnpj").hidden = !!e;
+  $("#empresa-cnpj-ajuda").hidden = !!e;
+  reiniciarConsultaCnpj();
   if (e) {
     const valores = {
       cnpj: formatarCnpj(e.cnpj),
@@ -193,18 +196,17 @@ async function oferecerCadastroExistente() {
   });
 }
 
-const preencher = (nome, valor) => {
-  if (valor) campo(nome).value = valor;
-};
+// Consultas de CNPJ e de CEP (spec 0010, R9 a R12).
+const preencher = (nome, valor) => copiarSeVeio(campo(nome), valor);
 
-campo("cnpj").addEventListener("consultar", () => $("#consultar-cnpj").click());
-campo("cep").addEventListener("consultar", () => $("#consultar-cep").click());
-
-$("#consultar-cnpj").addEventListener("click", async () => {
-  const erro = $("#erro-empresa");
-  erro.hidden = true;
-  try {
-    const d = await chamar("consultar_cnpj", { cnpj: campo("cnpj").value });
+const reiniciarConsultaCnpj = ligarConsultaCnpj({
+  dlg: $("#dlg-empresa"),
+  campo: campo("cnpj"),
+  botao: $("#consultar-cnpj"),
+  nome: campo("razaoSocial"),
+  faixa: $("#situacao-empresa"),
+  erro: $("#erro-empresa"),
+  preencher: (d) => {
     preencher("razaoSocial", d.razao_social);
     preencher("nomeFantasia", d.nome_fantasia);
     preencher("logradouro", d.logradouro);
@@ -216,27 +218,22 @@ $("#consultar-cnpj").addEventListener("click", async () => {
     preencher("codigoMunicipio", d.municipio);
     preencher("telefone", d.telefone);
     preencher("email", d.email);
-    if (d.situacao && d.situacao.toUpperCase() !== "ATIVA") {
-      toast(`Situação na Receita: ${d.situacao}`, true);
-    } else {
-      toast("Dados da Receita preenchidos; confira antes de salvar.");
-    }
-  } catch (e) {
-    mostrarErro(erro, `Não foi possível consultar o CNPJ (${e}). Preencha os dados à mão.`);
-  }
+    // R11: o CRT sugerido só vale para o emitente novo; na edição, o CRT não muda.
+    if (!editando && d.crt_sugerido) campo("crt").value = String(d.crt_sugerido);
+  },
 });
 
-$("#consultar-cep").addEventListener("click", async () => {
-  const erro = $("#erro-empresa");
-  erro.hidden = true;
-  try {
-    const d = await chamar("consultar_cep", { cep: campo("cep").value });
+ligarConsultaCep({
+  dlg: $("#dlg-empresa"),
+  campo: campo("cep"),
+  botao: $("#consultar-cep"),
+  erro: $("#erro-empresa"),
+  numero: campo("numero"),
+  logradouro: campo("logradouro"),
+  preencher: (d) => {
     preencher("logradouro", d.logradouro);
     preencher("bairro", d.bairro);
     preencher("municipio", d.municipio_nome);
     preencher("codigoMunicipio", d.municipio);
-    campo("numero").focus();
-  } catch (e) {
-    mostrarErro(erro, `Não foi possível buscar o CEP (${e}). Preencha o endereço à mão.`);
-  }
+  },
 });

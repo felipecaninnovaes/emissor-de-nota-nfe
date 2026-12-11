@@ -44,7 +44,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA13, CA14); `node --check`
   - Verificar: `just check`
 
-- [ ] **T7** — consulta automática de CNPJ e CEP
+- [x] **T7** — consulta automática de CNPJ e CEP
   - Requisitos: R9, R10, R11, R12
   - Arquivos: `crates/app/ui/js/{consultas,empresas,cadastros}.js`, `crates/app/ui/index.html`
   - Teste: manual (CA8, CA9); `node --check`
