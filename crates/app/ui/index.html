@@ -89,7 +89,17 @@
         <div id="emitir-reenvio" class="aviso atencao" hidden></div>
         <form class="cartao" id="form-emitir" novalidate>
           <div class="grade">
-            <div class="c6"><label for="emitir-destinatario">Destinatário</label><select id="emitir-destinatario" name="destinatarioId" required></select></div>
+            <div class="c6"><label for="emitir-destinatario">Destinatário</label>
+              <div id="emitir-destinatario-escolhido" class="escolhido" hidden>
+                <span id="emitir-destinatario-texto"></span>
+                <button type="button" class="botao pequeno" id="emitir-destinatario-trocar">Trocar</button>
+              </div>
+              <div class="busca" id="emitir-destinatario-busca">
+                <input id="emitir-destinatario" placeholder="Buscar por nome ou CPF/CNPJ…" autocomplete="off">
+                <div class="resultados" id="emitir-destinatario-resultados" hidden></div>
+              </div>
+              <p class="erro-campo" id="emitir-destinatario-aviso" hidden></p>
+              <p class="ajuda"><a href="#" id="emitir-novo-destinatario">Cadastrar novo destinatário</a></p></div>
             <div class="c6"><label for="emitir-natureza">Natureza da operação</label><input id="emitir-natureza" name="naturezaOperacao" required maxlength="60"></div>
             <fieldset class="c12 itens-nota">
               <legend>Itens</legend>
@@ -582,5 +592,6 @@
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
+<div id="anuncio" class="sr" aria-live="polite"></div>
 </body>
 </html>

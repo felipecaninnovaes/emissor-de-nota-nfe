@@ -5,12 +5,16 @@
 import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { emitenteAtual, irPara } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
+import { anunciar, ligarCombobox } from "./componentes.js";
+import { limparErro, marcarErro } from "./formularios.js";
+import { abrirDestinatario } from "./cadastros.js";
 
 const form = $("#form-emitir");
 const campo = (nome) => form.elements.namedItem(nome);
 
 let opcoes = null;
-let destinatarios = [];
+/** Destinatário escolhido (spec 0010, R3); null enquanto nenhum foi escolhido. */
+let destinatario = null;
 let produtos = [];
 /** Número da revisão: a confirmação é recusada se a numeração mudou desde então. */
 let revisada = null;
@@ -31,13 +35,15 @@ quandoEntrar(async () => {
 
 document.addEventListener("emitente", () => {
   reenvio = null;
+  // Destinatário de outro emitente não vale para este: a escolha é descartada.
+  escolherDestinatario(null);
   carregar().catch((e) => toast(String(e), true));
 });
 document.addEventListener("tela", (ev) => {
   if (ev.detail === "emitir") carregar().catch((e) => toast(String(e), true));
 });
 
-/** Disponibilidade (R1, R10) e as listas de escolha, só com os ativos (CA6). */
+/** Disponibilidade (R1, R10) e os produtos ativos (CA6); o destinatário vem pela busca (spec 0010, R3). */
 async function carregar() {
   const empresaId = emitenteAtual();
   const aviso = $("#emitir-indisponivel");
@@ -48,10 +54,9 @@ async function carregar() {
   }
   const [disp, dests, prods] = await Promise.all([
     invoke("disponibilidade_emissao", { empresaId }),
-    invoke("listar_destinatarios", { empresaId, termo: "", incluirDesativados: false, pagina: 0, porPagina: 100 }),
+    invoke("buscar_destinatarios", { empresaId, termo: "" }),
     invoke("listar_produtos", { empresaId, termo: "", incluirDesativados: false, pagina: 0, porPagina: 100 }),
-  ]).then(([d, a, b]) => [d, a.itens, b.itens]);
-  destinatarios = dests;
+  ]).then(([d, a, b]) => [d, a, b.itens]);
   produtos = prods;
   const faltam = [];
   if (!dests.length) faltam.push("cadastre um destinatário em Destinatários");
@@ -68,11 +73,6 @@ async function carregar() {
 }
 
 function preencherEscolhas() {
-  const destAnterior = campo("destinatarioId").value;
-  campo("destinatarioId").innerHTML = destinatarios
-    .map((d) => `<option value="${d.id}">${esc(d.nome)} — ${esc(documento(d.documento))}</option>`)
-    .join("");
-  if (destinatarios.some((d) => String(d.id) === destAnterior)) campo("destinatarioId").value = destAnterior;
   // Cada linha guarda o produto escolhido; as opções são refeitas com os ativos de agora.
   for (const tr of linhas()) opcoesProduto(tr, tr.querySelector("select").value);
   if (!linhas().length && produtos.length) adicionarLinha();
@@ -217,10 +217,60 @@ corpoLinhas.addEventListener("input", (ev) => {
   if (ev.target.tagName === "INPUT") recalcular();
 });
 
+// ---------------------------------------------------------------- destinatário (spec 0010, R3, R4, R7)
+
+const termoDestinatario = $("#emitir-destinatario");
+const textoDestinatario = (d) => (d.documento ? `${d.nome} — ${documento(d.documento)}` : d.nome);
+
+/**
+ * Escolhe o destinatário (ou volta para a busca, com null). `aviso` aparece junto da escolha: o
+ * destinatário de uma rejeitada que não está mais ativo (R7).
+ */
+function escolherDestinatario(d, aviso = "") {
+  destinatario = d;
+  $("#emitir-destinatario-escolhido").hidden = !d;
+  $("#emitir-destinatario-busca").hidden = !!d;
+  $("#emitir-destinatario-resultados").hidden = true;
+  termoDestinatario.value = "";
+  limparErro(termoDestinatario);
+  if (d) $("#emitir-destinatario-texto").textContent = textoDestinatario(d);
+  const p = $("#emitir-destinatario-aviso");
+  p.textContent = aviso;
+  p.hidden = !aviso;
+  ajustarConsumidor();
+}
+
+ligarCombobox(termoDestinatario, $("#emitir-destinatario-resultados"), {
+  rotulo: "Destinatários",
+  vazio: "Nenhum destinatário ativo encontrado.",
+  contagem: (n) => (n === 1 ? "1 destinatário encontrado." : `${n} destinatários encontrados.`),
+  buscar: (termo) => {
+    const empresaId = emitenteAtual();
+    return empresaId ? invoke("buscar_destinatarios", { empresaId, termo }) : null;
+  },
+  opcao: (d) => `${esc(d.nome)}<small>${esc(documento(d.documento))}</small>`,
+  aoEscolher: (d) => {
+    escolherDestinatario(d);
+    anunciar(`Destinatário escolhido: ${textoDestinatario(d)}.`);
+    $("#emitir-destinatario-trocar").focus();
+  },
+});
+
+$("#emitir-destinatario-trocar").addEventListener("click", () => {
+  escolherDestinatario(null);
+  termoDestinatario.focus();
+});
+
+$("#emitir-novo-destinatario").addEventListener("click", (ev) => {
+  ev.preventDefault();
+  if (!emitenteAtual()) return toast("Escolha um emitente no topo.", true);
+  // Salvo, o novo fica escolhido; cancelar não muda a emissão (R4).
+  abrirDestinatario(null, (salvo) => escolherDestinatario(salvo));
+});
+
 /** Venda a não contribuinte (indIEDest 9) é sempre a consumidor final (regra 696). */
 function ajustarConsumidor() {
-  const d = destinatarios.find((x) => String(x.id) === campo("destinatarioId").value);
-  const forcado = d?.indIeDest === 9;
+  const forcado = destinatario?.indIeDest === 9;
   if (forcado) campo("consumidorFinal").checked = true;
   campo("consumidorFinal").disabled = forcado;
   $("#emitir-consumidor-ajuda").textContent = forcado
@@ -228,11 +278,10 @@ function ajustarConsumidor() {
     : "";
 }
 
-campo("destinatarioId").addEventListener("change", ajustarConsumidor);
-
 function limpar() {
   form.reset();
   reenvio = null;
+  escolherDestinatario(null);
   $("#erro-emitir").hidden = true;
   campo("naturezaOperacao").value = opcoes?.naturezaPadrao ?? "";
   campo("formaPagamento").value = "17";
@@ -259,7 +308,7 @@ export async function corrigirEReenviar(nota, formulario) {
   await carregar();
   reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero, ambiente: nota.ambiente };
   if (formulario) {
-    campo("destinatarioId").value = String(formulario.destinatarioId);
+    await escolherDestinatarioDaNota(nota, formulario.destinatarioId);
     // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5).
     corpoLinhas.replaceChildren();
     for (const l of formulario.itens) adicionarLinha(l);
@@ -271,9 +320,20 @@ export async function corrigirEReenviar(nota, formulario) {
   mostrarReenvio();
 }
 
+/**
+ * Destinatário da rejeitada (R7): fica escolhido mesmo desativado ou de outro emitente, com o aviso;
+ * a revisão no Rust recusa como hoje.
+ */
+async function escolherDestinatarioDaNota(nota, id) {
+  const d = await invoke("destinatario_por_id", { empresaId: emitenteAtual(), id });
+  if (d?.ativo) return escolherDestinatario(d);
+  escolherDestinatario(d ?? { id, nome: nota.destinatarioNome ?? `Destinatário ${id}`, documento: "" },
+    "Destinatário desativado ou de outro emitente: troque");
+}
+
 function lerFormulario() {
   return {
-    destinatarioId: Number(campo("destinatarioId").value),
+    destinatarioId: destinatario.id,
     itens: linhas().map((tr) => ({
       produtoId: Number(tr.querySelector("select").value),
       quantidade: tr.querySelector('[data-campo="quantidade"]').value.trim(),
@@ -291,6 +351,12 @@ form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const erro = $("#erro-emitir");
   erro.hidden = true;
+  if (!destinatario) {
+    // Sem destinatário, o erro aparece junto do campo (spec 0010, R3).
+    marcarErro(termoDestinatario, "Escolha o destinatário da nota.");
+    termoDestinatario.focus();
+    return;
+  }
   const formulario = lerFormulario();
   try {
     const r = await chamar("preparar_emissao", { empresaId: emitenteAtual(), formulario });

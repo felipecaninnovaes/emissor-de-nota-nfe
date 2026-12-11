@@ -1,0 +1,167 @@
+// Campo de busca no padrão combobox (ARIA 1.2) para o destinatário e o produto da emissão
+// (spec 0010, R3, R5, R6). Adaptado do componentes.js do Emissor de NFS-e.
+
+import { $, esc, toast } from "./util.js";
+
+/** Anuncia um texto curto no leitor de tela sem mostrar nada (região viva escondida). */
+export function anunciar(texto) {
+  const el = $("#anuncio");
+  el.textContent = "";
+  setTimeout(() => (el.textContent = texto), 50);
+}
+
+let proximoId = 0;
+
+/**
+ * Liga o combobox: o foco fica no campo e a opção ativa é indicada por aria-activedescendant;
+ * setas, Home/End, Enter, Esc e clique. Digitar busca depois de 200 ms; com o campo vazio, seta para
+ * baixo ou clique mostram os primeiros. Só a resposta do último termo aparece.
+ *
+ * - `buscar(termo)` devolve a lista (ou null para não abrir);
+ * - `opcao(item)` devolve o HTML de cada opção (com o texto já escapado);
+ * - `aoEscolher(item)` recebe o escolhido;
+ * - `acaoFinal`, opcional: `{ texto, aoEscolher(termo) }`, a última opção da lista ("Cadastrar
+ *   novo produto…").
+ */
+export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, opcao, aoEscolher, acaoFinal }) {
+  let pendente = 0;
+  let sequencia = 0;
+  let resultados = [];
+  let termoAtual = "";
+  let foco = -1;
+  caixa.id ||= input.id ? `${input.id}-lista` : `combobox-${++proximoId}`;
+  caixa.setAttribute("role", "listbox");
+  caixa.setAttribute("aria-label", `${rotulo} encontrados`);
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", caixa.id);
+  input.setAttribute("aria-expanded", "false");
+
+  // A lista também é escondida por quem escolhe o item: aria-expanded acompanha o atributo hidden.
+  new MutationObserver(() => {
+    input.setAttribute("aria-expanded", String(!caixa.hidden));
+    if (caixa.hidden) input.removeAttribute("aria-activedescendant");
+  }).observe(caixa, { attributes: true, attributeFilter: ["hidden"] });
+
+  /** Quantas opções dá para escolher: os resultados e, no fim, a ação. */
+  const total = () => resultados.length + (acaoFinal ? 1 : 0);
+
+  function desenhar() {
+    caixa.hidden = false;
+    const opcoes = resultados.map(
+      (item, i) =>
+        `<div role="option" id="${caixa.id}-${i}" data-i="${i}" aria-selected="${i === foco}" class="${
+          i === foco ? "foco" : ""
+        }">${opcao(item)}</div>`,
+    );
+    if (!resultados.length) {
+      opcoes.push(`<div class="vazio" role="option" aria-disabled="true" aria-selected="false">${esc(vazio)}</div>`);
+    }
+    if (acaoFinal) {
+      const i = resultados.length;
+      opcoes.push(
+        `<div role="option" id="${caixa.id}-${i}" data-i="${i}" aria-selected="${i === foco}" class="acao ${
+          i === foco ? "foco" : ""
+        }">${esc(acaoFinal.texto)}</div>`,
+      );
+    }
+    caixa.innerHTML = opcoes.join("");
+    if (foco >= 0) {
+      input.setAttribute("aria-activedescendant", `${caixa.id}-${foco}`);
+      document.getElementById(`${caixa.id}-${foco}`)?.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function escolher(i) {
+    if (i < resultados.length) aoEscolher(resultados[i]);
+    else if (acaoFinal && i === resultados.length) {
+      caixa.hidden = true;
+      acaoFinal.aoEscolher(termoAtual);
+    }
+  }
+
+  /** Busca `termo` (vazio traz os primeiros) e abre a lista; `espera` em ms. */
+  function pesquisar(termo, espera) {
+    clearTimeout(pendente);
+    const minha = ++sequencia;
+    pendente = setTimeout(async () => {
+      let achados;
+      try {
+        achados = await buscar(termo);
+      } catch (e) {
+        if (minha === sequencia) toast(String(e), true);
+        return;
+      }
+      // Resposta de uma busca antiga que chega depois da nova: descartada.
+      if (minha !== sequencia || document.activeElement !== input) return;
+      if (!achados) {
+        caixa.hidden = true;
+        return;
+      }
+      resultados = achados;
+      termoAtual = termo;
+      foco = total() ? 0 : -1;
+      desenhar();
+      anunciar(resultados.length ? contagem(resultados.length) : vazio);
+    }, espera);
+  }
+
+  input.addEventListener("input", () => {
+    const termo = input.value.trim();
+    if (!termo) {
+      clearTimeout(pendente);
+      sequencia++;
+      caixa.hidden = true;
+      return;
+    }
+    pesquisar(termo, 200);
+  });
+
+  // Clique no campo com a lista fechada: mostra os primeiros (ou os do termo digitado).
+  input.addEventListener("click", () => {
+    if (caixa.hidden) pesquisar(input.value.trim(), 0);
+  });
+
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      // Enter na busca nunca envia o formulário da emissão.
+      ev.preventDefault();
+      if (!caixa.hidden && foco >= 0) escolher(foco);
+      return;
+    }
+    if (caixa.hidden) {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        pesquisar(input.value.trim(), 0);
+      }
+      return;
+    }
+    const n = total();
+    const destino = { ArrowDown: foco + 1, ArrowUp: foco - 1, Home: 0, End: n - 1 }[ev.key];
+    if (destino !== undefined && n) {
+      ev.preventDefault();
+      foco = (destino + n) % n;
+      desenhar();
+    } else if (ev.key === "Escape") {
+      // Esc fecha só a lista, não o diálogo nem a tela.
+      ev.preventDefault();
+      ev.stopPropagation();
+      caixa.hidden = true;
+    }
+  });
+
+  // mousedown com preventDefault: o clique escolhe sem tirar o foco do campo antes da hora.
+  caixa.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    const item = ev.target.closest("[data-i]");
+    if (item) escolher(Number(item.dataset.i));
+  });
+
+  input.addEventListener("blur", () => {
+    clearTimeout(pendente);
+    sequencia++;
+    caixa.hidden = true;
+  });
+}

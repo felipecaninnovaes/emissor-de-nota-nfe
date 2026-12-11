@@ -56,7 +56,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA12); regras em T2
   - Verificar: `just check`
 
-- [ ] **T9** — destinatário por busca na emissão
+- [x] **T9** — destinatário por busca na emissão
   - Requisitos: R3, R4
   - Arquivos: `crates/app/ui/js/{componentes,emitir,cadastros}.js`, `crates/app/ui/index.html`
   - Teste: manual (CA10)
@@ -86,3 +86,4 @@ Os critérios CA8 a CA15 da spec, na ordem.
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T5: as telas e a emissão passaram a pedir `listar_*` com termo vazio e 100 por página, só para continuarem funcionando até a T8 (telas) e a T9 e a T10 (emissão), que trocam essas chamadas. O teste de `pode_emitir_outra` foi para `tests/emissao.rs`, que já emite uma nota autorizada.
+- T9: `marcarErro` e `limparErro` (`formularios.js`) passaram a achar o parágrafo de erro pelo id (`<campo>-erro`), e não pelo primeiro `.erro-campo` da célula: na emissão, o aviso do destinatário desativado fica na mesma célula e era apagado.

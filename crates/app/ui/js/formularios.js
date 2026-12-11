@@ -63,14 +63,17 @@ function celulaDe(el) {
   return el.closest(".grade > *") ?? el.parentElement;
 }
 
+/** O parágrafo do erro do campo, pelo id: outros avisos da mesma célula não são tocados. */
+const idDoErro = (el) => `${el.id || el.name}-erro`;
+const erroDe = (el) => $(`#${CSS.escape(idDoErro(el))}`, celulaDe(el));
+
 export function marcarErro(el, mensagem) {
-  const celula = celulaDe(el);
-  let p = $(":scope > .erro-campo", celula);
+  let p = erroDe(el);
   if (!p) {
     p = document.createElement("p");
     p.className = "erro-campo";
-    p.id = `${el.id || el.name}-erro`;
-    celula.append(p);
+    p.id = idDoErro(el);
+    celulaDe(el).append(p);
   }
   p.textContent = mensagem;
   el.setAttribute("aria-invalid", "true");
@@ -80,7 +83,7 @@ export function marcarErro(el, mensagem) {
 }
 
 export function limparErro(el) {
-  const p = $(":scope > .erro-campo", celulaDe(el));
+  const p = erroDe(el);
   if (p) {
     const resto = (el.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== p.id);
     if (resto.length) el.setAttribute("aria-describedby", resto.join(" "));

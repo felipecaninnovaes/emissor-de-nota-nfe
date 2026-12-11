@@ -93,6 +93,8 @@ function listaComBusca({ prefixo, comando, colunas, vazio, desenhar }) {
 // ================================================================ destinatários
 
 let destinatarioEditado = null;
+/** Quem abriu o diálogo e quer o destinatário salvo (a emissão, spec 0010, R4). */
+let aoSalvarDestinatario = null;
 const formDest = $("#form-destinatario");
 const campoDest = (nome) => formDest.elements.namedItem(nome);
 
@@ -144,8 +146,10 @@ $("#novo-destinatario").addEventListener("click", () => {
   abrirDestinatario(null);
 });
 
-function abrirDestinatario(d) {
+/** Abre o diálogo de destinatário; `aoSalvar(salvo)` roda depois de salvar (spec 0010, R4). */
+export function abrirDestinatario(d, aoSalvar = null) {
   destinatarioEditado = d;
+  aoSalvarDestinatario = aoSalvar;
   formDest.reset();
   $("#erro-destinatario").hidden = true;
   $("#titulo-destinatario").textContent = d ? "Editar destinatário" : "Novo destinatário";
@@ -234,13 +238,17 @@ async function salvarDestinatario() {
     uf: campoDest("uf").value,
     cep: texto("cep"),
   };
-  await chamar("salvar_destinatario", {
+  const salvo = await chamar("salvar_destinatario", {
     empresaId: emitenteAtual(),
     id: destinatarioEditado?.id ?? null,
     formulario,
   });
   toast(destinatarioEditado ? "Destinatário atualizado." : "Destinatário cadastrado.");
-  return carregarDestinatarios;
+  const aoSalvar = aoSalvarDestinatario;
+  return () => {
+    aoSalvar?.(salvo);
+    return carregarDestinatarios();
+  };
 }
 
 // Consultas de CNPJ e de CEP (spec 0010, R9, R10, R12).

@@ -423,6 +423,7 @@ section.soltando .soltar-aqui { display: block; padding: var(--espaco-3); margin
 .resultados div:hover, .resultados div.foco { background: var(--caneta-claro); }
 .resultados small { color: var(--tinta-suave); display: block; font-family: var(--font-mono); font-size: 0.75rem; }
 .escolhido { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); padding: var(--espaco-2) var(--espaco-3); border: 1px solid var(--caneta); background: var(--caneta-claro); border-radius: var(--raio-fino); }
+.resultados div.acao { color: var(--caneta); font-weight: 600; }
 .escolhido .dado { color: var(--tinta-suave); font-size: 0.7812rem; }
 
 /* ---------- quadro de campos (como no DANFSe) ---------- */
