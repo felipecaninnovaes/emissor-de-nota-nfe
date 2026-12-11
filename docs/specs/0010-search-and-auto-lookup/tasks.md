@@ -26,7 +26,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: documento repetido começa com `"CPF/CNPJ: "`, código repetido com `"código: "`, senha errada com `"senha: "`
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T4** — CRT sugerido na consulta de CNPJ
+- [x] **T4** — CRT sugerido na consulta de CNPJ
   - Requisitos: R11
   - Arquivos: `crates/app/src/cnpj.rs`
   - Teste: CA7 em `cnpj::testes`

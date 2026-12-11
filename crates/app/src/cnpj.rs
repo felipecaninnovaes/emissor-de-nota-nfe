@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use nfe_core::Crt;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -29,6 +30,18 @@ pub struct DadosCnpj {
     /// `None` quando a base não informa.
     pub optante_simples: Option<bool>,
     pub mei: Option<bool>,
+    /// CRT para o cadastro de um emitente novo (spec 0010, R11); `None` sem a informação.
+    pub crt_sugerido: Option<Crt>,
+}
+
+/// R11: MEI → 4; optante do Simples (não MEI) → 1; não optante → 3; sem a informação → nenhum.
+fn crt_sugerido(optante_simples: Option<bool>, mei: Option<bool>) -> Option<Crt> {
+    match (mei, optante_simples) {
+        (Some(true), _) => Some(Crt::Mei),
+        (_, Some(true)) => Some(Crt::SimplesNacional),
+        (_, Some(false)) => Some(Crt::RegimeNormal),
+        (_, None) => None,
+    }
 }
 
 pub async fn consultar(cnpj: &str) -> Result<DadosCnpj, String> {
@@ -138,6 +151,7 @@ pub fn interpretar(v: &Value) -> DadosCnpj {
         email: t("email").map(|m| m.to_lowercase()),
         optante_simples: booleano(v, "opcao_pelo_simples"),
         mei: booleano(v, "opcao_pelo_mei"),
+        crt_sugerido: crt_sugerido(booleano(v, "opcao_pelo_simples"), booleano(v, "opcao_pelo_mei")),
     }
 }
 
@@ -170,6 +184,29 @@ mod testes {
         assert_eq!(d.situacao.as_deref(), Some("ATIVA"));
         assert_eq!(d.optante_simples, Some(true));
         assert_eq!(d.mei, Some(false));
+    }
+
+    /// CA7 (spec 0010): CRT sugerido pelo retorno do Simples e do MEI.
+    #[test]
+    fn ca7_crt_sugerido() {
+        let crt = |json: &str| interpretar(&serde_json::from_str(json).unwrap()).crt_sugerido;
+        assert_eq!(
+            crt(r#"{"opcao_pelo_simples": true, "opcao_pelo_mei": true}"#),
+            Some(Crt::Mei)
+        );
+        assert_eq!(
+            crt(r#"{"opcao_pelo_simples": true, "opcao_pelo_mei": false}"#),
+            Some(Crt::SimplesNacional)
+        );
+        assert_eq!(
+            crt(r#"{"opcao_pelo_simples": false, "opcao_pelo_mei": false}"#),
+            Some(Crt::RegimeNormal)
+        );
+        assert_eq!(crt(r#"{"opcao_pelo_simples": null, "opcao_pelo_mei": null}"#), None);
+        assert_eq!(crt("{}"), None);
+        // Na interface, o CRT sai como número.
+        let d = interpretar(&serde_json::from_str(r#"{"opcao_pelo_mei": true}"#).unwrap());
+        assert_eq!(serde_json::to_value(&d).unwrap()["crt_sugerido"], 4);
     }
 
     /// Consulta de verdade (rede): `cargo test -p emissor-nfe -- --ignored`.
