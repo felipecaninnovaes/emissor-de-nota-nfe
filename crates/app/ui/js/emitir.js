@@ -380,6 +380,24 @@ export async function corrigirEReenviar(nota, formulario) {
 }
 
 /**
+ * "Emitir outra para este destinatário", do detalhe de uma nota autorizada (spec 0010, R17): a tela
+ * Emitir abre limpa com o destinatário escolhido.
+ */
+export async function emitirPara(destinatarioId) {
+  irPara("emitir");
+  await carregar();
+  limpar();
+  const d = await invoke("destinatario_por_id", { empresaId: emitenteAtual(), id: destinatarioId });
+  if (d?.ativo) {
+    escolherDestinatario(d);
+    // O próximo passo é o produto da primeira linha.
+    linhas()[0]?.querySelector("[data-produto]")?.focus();
+  } else {
+    toast("O destinatário desta nota não está mais ativo: escolha outro.", true);
+  }
+}
+
+/**
  * Destinatário da rejeitada (R7): fica escolhido mesmo desativado ou de outro emitente, com o aviso;
  * a revisão no Rust recusa como hoje.
  */

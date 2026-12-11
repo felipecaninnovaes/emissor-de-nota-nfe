@@ -68,7 +68,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA10, CA11)
   - Verificar: `just check`
 
-- [ ] **T11** — "Emitir outra para este destinatário"
+- [x] **T11** — "Emitir outra para este destinatário"
   - Requisitos: R17
   - Arquivos: `crates/app/ui/js/{notas,emitir}.js`, `crates/app/ui/index.html`
   - Teste: manual (CA15); regra em T5

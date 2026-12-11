@@ -7,7 +7,7 @@
 
 import { $, avisarPasta, chamar, dataHora, destinoSefaz, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { ambienteAtual, emitenteAtual } from "./navegacao.js";
-import { corrigirEReenviar } from "./emitir.js";
+import { corrigirEReenviar, emitirPara } from "./emitir.js";
 
 const ROTULOS = {
   enviando: "Enviando",
@@ -180,6 +180,8 @@ function renderizar() {
     )
     .join("");
   $("#nota-reenviar").hidden = !atual.podeReenviar;
+  // Spec 0010, R17: a regra (autorizada, destinatário ativo do mesmo emitente) fica no Rust.
+  $("#nota-emitir-outra").hidden = !atual.podeEmitirOutra;
   $("#nota-consultar").hidden = !atual.podeConsultar;
   $("#nota-consultar-cancelamento").hidden = !atual.podeConsultarCancelamento;
   $("#nota-cancelar").hidden = !atual.podeCancelar;
@@ -199,6 +201,11 @@ function renderizar() {
 $("#nota-reenviar").addEventListener("click", () => {
   $("#dlg-nota").close();
   corrigirEReenviar(atual.nota, atual.formulario).catch((e) => toast(String(e), true));
+});
+
+$("#nota-emitir-outra").addEventListener("click", () => {
+  $("#dlg-nota").close();
+  emitirPara(atual.formulario.destinatarioId).catch((e) => toast(String(e), true));
 });
 
 $("#nota-consultar").addEventListener("click", async () => {
