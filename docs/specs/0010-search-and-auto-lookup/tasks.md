@@ -1,0 +1,87 @@
+# 0010 — Tarefas
+
+Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste que a prova.
+
+- [x] **T0** — plano e tarefas
+  - Requisitos: —
+  - Arquivos: `docs/specs/0010-search-and-auto-lookup/{plan,tasks}.md`
+  - Teste: —
+  - Verificar: `just check`
+
+- [ ] **T1** — `nfe-core::texto::sem_acento_minusculo`
+  - Requisitos: R1, R2
+  - Arquivos: `crates/nfe-core/src/{texto,lib}.rs`
+  - Teste: `texto::tests` (acentos, ç, NFD, pontuação intacta)
+  - Verificar: `just test -p nfe-core texto`
+
+- [ ] **T2** — busca e paginação no `nfe-db`
+  - Requisitos: R1, R2, R3, R5, R8
+  - Arquivos: `crates/nfe-db/src/{busca,destinatarios,produtos,lib}.rs`, `crates/nfe-db/tests/busca.rs`
+  - Teste: CA1, CA2, CA3, CA4, CA5, CA6; termo "./-"; `produtos_por_id` sem outro emitente; 5.000 destinatários em menos de 200 ms
+  - Verificar: `just test -p nfe-db --test busca`
+
+- [ ] **T3** — erros de cadastro com campo
+  - Requisitos: R15
+  - Arquivos: `crates/nfe-db/src/{destinatarios,produtos,certificados}.rs`, testes do `nfe-db`
+  - Teste: documento repetido começa com `"CPF/CNPJ: "`, código repetido com `"código: "`, senha errada com `"senha: "`
+  - Verificar: `just test -p nfe-db`
+
+- [ ] **T4** — CRT sugerido na consulta de CNPJ
+  - Requisitos: R11
+  - Arquivos: `crates/app/src/cnpj.rs`
+  - Teste: CA7 em `cnpj::testes`
+  - Verificar: `just test -p emissor-nfe cnpj`
+
+- [ ] **T5** — serviços e comandos de busca, páginas, reenvio e "emitir outra"
+  - Requisitos: R3, R5, R7, R8, R17
+  - Arquivos: `crates/app/src/servicos/{cadastros,notas}.rs`, `crates/app/src/{comandos,main}.rs`, `crates/app/tests/cadastros.rs`
+  - Teste: CA4 e CA5 pelo serviço; comandos novos com cofre bloqueado; `pode_emitir_outra` com destinatário ativo, desativado e nota não autorizada
+  - Verificar: `just test -p emissor-nfe --test cadastros`
+
+- [ ] **T6** — diálogos: Enter, descartar alterações, erro junto do campo e máscaras
+  - Requisitos: R13, R14, R15, R16
+  - Arquivos: `crates/app/ui/js/{formularios,empresas,cadastros,detalhe}.js`, `crates/app/ui/index.html`
+  - Teste: manual (CA13, CA14); `node --check`
+  - Verificar: `just check`
+
+- [ ] **T7** — consulta automática de CNPJ e CEP
+  - Requisitos: R9, R10, R11, R12
+  - Arquivos: `crates/app/ui/js/{consultas,empresas,cadastros}.js`, `crates/app/ui/index.html`
+  - Teste: manual (CA8, CA9); `node --check`
+  - Verificar: `just check`
+
+- [ ] **T8** — busca e páginas nas telas Destinatários e Produtos
+  - Requisitos: R8
+  - Arquivos: `crates/app/ui/js/cadastros.js`, `crates/app/ui/index.html`
+  - Teste: manual (CA12); regras em T2
+  - Verificar: `just check`
+
+- [ ] **T9** — destinatário por busca na emissão
+  - Requisitos: R3, R4
+  - Arquivos: `crates/app/ui/js/{componentes,emitir,cadastros}.js`, `crates/app/ui/index.html`
+  - Teste: manual (CA10)
+  - Verificar: `just check`
+
+- [ ] **T10** — produto por busca na linha e reenvio da rejeitada
+  - Requisitos: R5, R6, R7
+  - Arquivos: `crates/app/ui/js/{emitir,cadastros}.js`, `crates/app/ui/estilo.css`
+  - Teste: manual (CA10, CA11)
+  - Verificar: `just check`
+
+- [ ] **T11** — "Emitir outra para este destinatário"
+  - Requisitos: R17
+  - Arquivos: `crates/app/ui/js/{notas,emitir}.js`, `crates/app/ui/index.html`
+  - Teste: manual (CA15); regra em T5
+  - Verificar: `just check`
+
+- [ ] **T12** — documentação
+  - Requisitos: R18
+  - Arquivos: `docs/architecture.md`, `CHANGELOG.md`, `docs/specs/README.md`, `docs/specs/0010-search-and-auto-lookup/spec.md`
+  - Teste: —
+  - Verificar: `just check`
+
+## Conferência manual (pessoa responsável, em homologação)
+Os critérios CA8 a CA15 da spec, na ordem.
+
+## Notas de desvio
+<!-- T#: o que mudou em relação ao plano e por quê -->
