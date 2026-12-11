@@ -3,7 +3,7 @@
 
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
-import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
+import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { ligarCampoMunicipio } from "./componentes.js";
 import { emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
@@ -310,6 +310,13 @@ ligarConsultaCep({
     preencherDest("bairro", d.bairro);
     preencherMunicipioDest(d.municipio);
   },
+});
+
+// "Não sei o CEP" (spec 0011, R7).
+ligarBuscaCep($("#dest-nao-sei-cep"), {
+  cep: campoDest("cep"),
+  municipio: campoDest("codigoMunicipio"),
+  uf: campoDest("uf"),
 });
 
 // ================================================================ produtos

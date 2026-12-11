@@ -2,7 +2,7 @@
 
 import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
-import { copiarSeVeio, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
+import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { ligarCampoMunicipio } from "./componentes.js";
 import { quandoEntrar } from "./trava.js";
 
@@ -262,3 +262,6 @@ ligarConsultaCep({
     preencherMunicipio(d.municipio);
   },
 });
+
+// "Não sei o CEP" (spec 0011, R7).
+ligarBuscaCep($("#empresa-nao-sei-cep"), { cep: campo("cep"), municipio: campo("codigoMunicipio"), uf: campo("uf") });

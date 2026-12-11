@@ -520,7 +520,8 @@ dialog {
 }
 dialog.largo { width: min(68rem, 94vw); }
 dialog.estreito { width: min(34rem, 94vw); }
-.lista-cep { display: flex; flex-direction: column; gap: var(--espaco-2); }
+.lista-cep { display: flex; flex-direction: column; gap: var(--espaco-2); margin-top: var(--espaco-3); }
+.nao-sei-cep { margin-top: var(--espaco-1); }
 .lista-cep:empty { display: none; }
 .lista-cep .item-cep { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; }
 .lista-cep .item-cep small { color: var(--tinta-suave); font-size: 0.75rem; }

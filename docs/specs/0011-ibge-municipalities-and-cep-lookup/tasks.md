@@ -32,7 +32,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA9); `node --check`
   - Verificar: `just check`
 
-- [ ] **T5** — "Não sei o CEP"
+- [x] **T5** — "Não sei o CEP"
   - Requisitos: R7, R8
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/{consultas,empresas,cadastros}.js`
   - Teste: manual (CA10); regras em T3

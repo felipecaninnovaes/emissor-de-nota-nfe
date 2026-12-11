@@ -283,7 +283,8 @@
         <div class="grade">
           <div class="c3"><label for="empresa-cep">CEP</label>
             <div class="com-botao"><input id="empresa-cep" name="cep" required inputmode="numeric" autocomplete="off" data-formato="cep" data-consulta>
-              <button type="button" class="botao pequeno" id="consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
+              <button type="button" class="botao pequeno" id="consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div>
+            <button type="button" class="botao pequeno nao-sei-cep" id="empresa-nao-sei-cep">Não sei o CEP</button></div>
           <div class="c7"><label for="empresa-logradouro">Logradouro</label><input id="empresa-logradouro" name="logradouro" required maxlength="60"></div>
           <div class="c2"><label for="empresa-numero">Número</label><input id="empresa-numero" name="numero" required maxlength="60"></div>
           <div class="c4"><label for="empresa-complemento">Complemento</label><input id="empresa-complemento" name="complemento" maxlength="60"></div>
@@ -447,7 +448,8 @@
         <div class="grade">
           <div class="c3"><label for="dest-cep">CEP</label>
             <div class="com-botao"><input id="dest-cep" name="cep" required inputmode="numeric" autocomplete="off" data-formato="cep" data-consulta>
-              <button type="button" class="botao pequeno" id="dest-consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div></div>
+              <button type="button" class="botao pequeno" id="dest-consultar-cep" title="Consulta pública no ViaCEP; só o CEP sai do computador">Buscar</button></div>
+            <button type="button" class="botao pequeno nao-sei-cep" id="dest-nao-sei-cep">Não sei o CEP</button></div>
           <div class="c7"><label for="dest-logradouro">Logradouro</label><input id="dest-logradouro" name="logradouro" required maxlength="60"></div>
           <div class="c2"><label for="dest-numero">Número</label><input id="dest-numero" name="numero" required maxlength="60"></div>
           <div class="c4"><label for="dest-complemento">Complemento</label><input id="dest-complemento" name="complemento" maxlength="60"></div>
@@ -587,6 +589,29 @@
       <div id="erro-carta" class="aviso erro" role="alert" hidden></div>
     </div>
     <div class="acoes"><button class="botao" value="voltar" formnovalidate>Voltar</button><button type="button" class="botao primario" id="carta-confirmar" disabled>Enviar carta de correção</button></div>
+  </form>
+</dialog>
+
+<!-- ======================= busca de CEP pelo nome da rua (spec 0011, R7, R8) ======================= -->
+<dialog id="dlg-buscar-cep" class="estreito" aria-labelledby="titulo-buscar-cep">
+  <form method="dialog" id="form-buscar-cep" novalidate>
+    <header class="dialogo-topo">
+      <h2 id="titulo-buscar-cep">Buscar CEP pelo nome da rua</h2>
+      <p class="ajuda">Escolha a cidade e digite parte do nome da rua. Só a UF, o nome da cidade e o texto da rua são enviados à consulta pública (ViaCEP), e só quando você clica em "Buscar".</p>
+    </header>
+    <div class="dialogo-corpo">
+      <div class="grade">
+        <div class="c3"><label for="buscar-cep-uf">UF</label><input id="buscar-cep-uf" name="uf" readonly value="SP"></div>
+        <div class="c9 campo-municipio"><label for="buscar-cep-cidade">Cidade</label>
+          <div class="busca"><input id="buscar-cep-cidade" name="municipio" autocomplete="off" placeholder="Nome ou código IBGE">
+            <div class="resultados" hidden></div></div>
+          <p class="ajuda" id="buscar-cep-cidade-nome" aria-live="polite"></p></div>
+        <div class="c12"><label for="buscar-cep-rua">Nome da rua</label><input id="buscar-cep-rua" name="rua" maxlength="100" autocomplete="off" placeholder="Ex.: Paulista"></div>
+      </div>
+      <div id="erro-buscar-cep" class="aviso erro" role="alert" hidden></div>
+      <div id="resultado-buscar-cep" class="lista-cep" aria-live="polite"></div>
+    </div>
+    <div class="acoes"><button type="button" class="botao" id="fechar-buscar-cep">Fechar</button><button class="botao primario" value="buscar" id="buscar-cep-buscar">Buscar</button></div>
   </form>
 </dialog>
 
