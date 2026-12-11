@@ -38,7 +38,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: manual (CA10); regras em T3
   - Verificar: `just check`
 
-- [ ] **T6** — documentação
+- [x] **T6** — documentação
   - Requisitos: R9
   - Arquivos: `docs/architecture.md`, `CHANGELOG.md`, `docs/specs/README.md`, `docs/specs/0011-ibge-municipalities-and-cep-lookup/spec.md`
   - Teste: —

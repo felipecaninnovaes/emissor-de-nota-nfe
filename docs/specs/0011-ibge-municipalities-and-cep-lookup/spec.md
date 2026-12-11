@@ -1,6 +1,6 @@
 # 0011 — Município pela tabela do IBGE e "Não sei o CEP"
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-11
 - **ADRs relacionados:** [0004](../../adr/0004-repositorio-separado-com-crates-copiados.md), [0007](../../adr/0007-copy-db-vault-and-app-from-nfse.md)
@@ -76,9 +76,10 @@ Os critérios de regra (tabela, busca, gravação) viram testes sem janela. Os d
 - **Interface:** HTML/CSS/JS sem bundler; o combobox da spec 0010 é reaproveitado.
 
 ## Questões em aberto
-- [ ] **Cópia da tabela e do gerador:** copiar `municipios.rs`, `dados/municipios.tsv` e o exemplo `gerar_municipios` do `nfse-core` para o `nfe-core`, e se isso entra na regra de cópias da [ADR 0004](../../adr/0004-repositorio-separado-com-crates-copiados.md) (o gerador lê o `.xls` da DTB e pode trazer dependência nova). Decidir no `/plan`.
-- [ ] **Nome gravado vs. formulário:** o formulário continua mandando o nome (vindo da tabela) ou só o código, com o Rust preenchendo o nome; decidir no `/plan` sem mudar o que é gravado.
+- [x] **Cópia da tabela e do gerador:** o TSV veio byte a byte e o módulo foi adaptado (a busca recebe a UF); o gerador não veio, para não trazer o `calamine`, e o `docs/architecture.md` diz como regenerar. Fora da regra de cópias da ADR 0004.
+- [x] **Nome gravado vs. formulário:** o formulário manda só o código, e o Rust grava o nome oficial da tabela.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-11 | Status → implementada; questões em aberto marcadas como resolvidas, com a decisão. | Fim do `/implement` |

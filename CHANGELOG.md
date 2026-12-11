@@ -40,10 +40,12 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Campo de busca e páginas de 25 nas telas Destinatários e Produtos.
 - "Emitir outra para este destinatário" no detalhe da nota autorizada.
 - Consulta automática do CNPJ ao sair do campo (com o nome ainda vazio) e do CEP, no cadastro do emitente e do destinatário; a consulta do CNPJ mostra a situação na Receita quando não é "Ativa" e sugere o CRT do emitente novo (MEI, Simples Nacional ou regime normal).
+- "Não sei o CEP" no cadastro do emitente e do destinatário: busca o CEP pela cidade e pelo nome da rua no ViaCEP e, ao escolher a rua, preenche o endereço.
 
 ### Changed
 - Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
 - Os produtos passam a aparecer em ordem de código (antes, de descrição).
+- No cadastro do emitente e do destinatário, o município é um campo só, que busca por nome ou código na tabela do IBGE (DTB 2025) e mostra "Nome/UF" abaixo dele. Ao salvar, o nome gravado é o oficial da tabela, e código fora dela é recusado; cadastros já gravados mantêm o nome até serem editados e salvos.
 - O diálogo "Ativar Produção" passa a pedir que a pasta das notas seja copiada para fora do computador, no lugar de exportar cada nota.
 - IBS e CBS calculados e arredondados em cada item; os totais da nota são a soma dos itens.
 - As notas já gravadas no app passam a guardar o formulário como lista de itens (migração automática na abertura do cofre).
