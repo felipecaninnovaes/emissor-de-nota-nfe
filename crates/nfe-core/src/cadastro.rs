@@ -17,7 +17,7 @@ pub struct ErroCadastro {
     pub motivo: String,
 }
 
-fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
+pub(crate) fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
     ErroCadastro {
         campo,
         motivo: motivo.into(),
@@ -100,9 +100,12 @@ impl From<InscricaoEstadual> for String {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CodigoMunicipio(String);
 
+/// Nome do campo do código do município nos erros (a interface põe a mensagem junto dele).
+pub(crate) const CAMPO_MUNICIPIO: &str = "código do município (IBGE)";
+
 impl CodigoMunicipio {
     pub fn parse(entrada: &str, uf: Uf) -> Result<Self, ErroCadastro> {
-        const CAMPO: &str = "código do município (IBGE)";
+        const CAMPO: &str = CAMPO_MUNICIPIO;
         let codigo = so_digitos(entrada)
             .filter(|c| c.len() == 7)
             .ok_or_else(|| erro(CAMPO, "são 7 dígitos"))?;

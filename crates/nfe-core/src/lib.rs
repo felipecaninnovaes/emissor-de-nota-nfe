@@ -4,6 +4,7 @@ mod ambiente;
 mod cadastro;
 mod chave;
 mod documento;
+pub mod municipios;
 mod texto;
 mod tipos;
 

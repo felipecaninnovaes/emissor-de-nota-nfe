@@ -8,7 +8,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T1** — tabela de municípios e busca no `nfe-core`
+- [x] **T1** — tabela de municípios e busca no `nfe-core`
   - Requisitos: R1, R2, R4 (regra)
   - Arquivos: `crates/nfe-core/dados/municipios.tsv`, `crates/nfe-core/src/{municipios,lib}.rs`
   - Teste: CA1, CA2, CA3; todo código de SP passa no `CodigoMunicipio::parse`; busca em menos de 50 ms; `municipio_oficial` com `3550307` (dígito) e `3500006` (fora da tabela)
