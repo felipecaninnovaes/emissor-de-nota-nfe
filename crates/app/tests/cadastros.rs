@@ -1,8 +1,9 @@
-//! Cadastros da emissão pelo serviço do app, sem janela (spec 0003, R1 a R4, R14; CA6).
+//! Cadastros da emissão pelo serviço do app, sem janela (spec 0003, R1 a R4, R14; CA6; spec 0010,
+//! R3, R5, R7, R8; CA4, CA5).
 
 mod comum;
 
-use comum::{CSRT, cenario, formulario_destinatario, formulario_produto, formulario_responsavel};
+use comum::{CSRT, cenario, formulario_destinatario, formulario_produto, formulario_responsavel, produtos_extras};
 use emissor_nfe::COFRE_BLOQUEADO;
 use emissor_nfe::servicos::{cadastros, cofre, empresas};
 use nfe_db::numeracao::Numeracao;
@@ -36,13 +37,13 @@ async fn ca6_inativos_fora_da_escolha() {
         .unwrap();
     cadastros::desativar_produto(&c.estado, c.produto).await.unwrap();
     assert!(
-        cadastros::listar_destinatarios(&c.estado, c.empresa, false)
+        cadastros::buscar_destinatarios(&c.estado, c.empresa, "")
             .await
             .unwrap()
             .is_empty()
     );
     assert!(
-        cadastros::listar_produtos(&c.estado, c.empresa, false)
+        cadastros::buscar_produtos(&c.estado, c.empresa, "")
             .await
             .unwrap()
             .is_empty()
@@ -52,14 +53,11 @@ async fn ca6_inativos_fora_da_escolha() {
         .unwrap();
     cadastros::reativar_produto(&c.estado, c.produto).await.unwrap();
     assert_eq!(
-        cadastros::listar_destinatarios(&c.estado, c.empresa, false)
-            .await
-            .unwrap()[0]
-            .id,
+        cadastros::buscar_destinatarios(&c.estado, c.empresa, "").await.unwrap()[0].id,
         c.destinatario
     );
     assert_eq!(
-        cadastros::listar_produtos(&c.estado, c.empresa, false).await.unwrap()[0].id,
+        cadastros::buscar_produtos(&c.estado, c.empresa, "").await.unwrap()[0].id,
         c.produto
     );
     cofre::bloquear(&c.estado).await.unwrap();
@@ -129,13 +127,19 @@ async fn bloqueado_responde_cofre_bloqueado() {
         )
         .await
         .err(),
-        cadastros::listar_destinatarios(e, c.empresa, true).await.err(),
+        cadastros::listar_destinatarios(e, c.empresa, "", true, 0, 25)
+            .await
+            .err(),
+        cadastros::buscar_destinatarios(e, c.empresa, "").await.err(),
+        cadastros::destinatario_por_id(e, c.empresa, c.destinatario).await.err(),
         cadastros::salvar_destinatario(e, c.empresa, None, formulario_destinatario())
             .await
             .err(),
         cadastros::desativar_destinatario(e, c.destinatario).await.err(),
         cadastros::reativar_destinatario(e, c.destinatario).await.err(),
-        cadastros::listar_produtos(e, c.empresa, true).await.err(),
+        cadastros::listar_produtos(e, c.empresa, "", true, 0, 25).await.err(),
+        cadastros::buscar_produtos(e, c.empresa, "").await.err(),
+        cadastros::produtos_por_id(e, c.empresa, &[c.produto]).await.err(),
         cadastros::salvar_produto(e, c.empresa, None, formulario_produto())
             .await
             .err(),
@@ -145,4 +149,98 @@ async fn bloqueado_responde_cofre_bloqueado() {
     for erro in erros {
         assert_eq!(erro.as_deref(), Some(COFRE_BLOQUEADO));
     }
+}
+
+/// Spec 0010, CA4 e CA5 pelo serviço: a busca da emissão traz só os ativos do emitente, até 20,
+/// e a página traz o total.
+#[tokio::test]
+async fn busca_e_pagina_pelo_servico() {
+    let c = cenario("cad-busca").await;
+    let extras = produtos_extras(&c, 25).await;
+    cadastros::desativar_produto(&c.estado, extras[0]).await.unwrap();
+    let achados = cadastros::buscar_produtos(&c.estado, c.empresa, "").await.unwrap();
+    assert_eq!(achados.len(), 20);
+    assert!(achados.iter().all(|p| p.ativo && p.empresa_id == c.empresa));
+
+    let pagina = cadastros::listar_produtos(&c.estado, c.empresa, "", true, 1, 25)
+        .await
+        .unwrap();
+    assert_eq!((pagina.itens.len(), pagina.total), (1, 26));
+    let sem_desativados = cadastros::listar_produtos(&c.estado, c.empresa, "", false, 0, 25)
+        .await
+        .unwrap();
+    assert_eq!(sem_desativados.total, 25);
+    // Um porPagina enorme vira o teto de 100 por página, sem estourar a conta.
+    let grande = cadastros::listar_produtos(&c.estado, c.empresa, "", true, 0, usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(grande.itens.len(), 26);
+
+    let nome = cadastros::destinatario_por_id(&c.estado, c.empresa, c.destinatario)
+        .await
+        .unwrap()
+        .unwrap()
+        .nome;
+    let termo: String = nome.chars().take(4).collect();
+    let destinatarios = cadastros::buscar_destinatarios(&c.estado, c.empresa, &termo.to_uppercase())
+        .await
+        .unwrap();
+    assert_eq!(destinatarios.len(), 1);
+    let pagina = cadastros::listar_destinatarios(&c.estado, c.empresa, &termo, false, 0, 25)
+        .await
+        .unwrap();
+    assert_eq!(pagina.total, 1);
+    cofre::bloquear(&c.estado).await.unwrap();
+}
+
+/// Spec 0010, R7: o reenvio acha o destinatário e os produtos da nota mesmo desativados, nunca os
+/// de outro emitente.
+#[tokio::test]
+async fn reenvio_acha_desativados_so_do_emitente() {
+    let c = cenario("cad-por-id").await;
+    cadastros::desativar_destinatario(&c.estado, c.destinatario)
+        .await
+        .unwrap();
+    cadastros::desativar_produto(&c.estado, c.produto).await.unwrap();
+    let d = cadastros::destinatario_por_id(&c.estado, c.empresa, c.destinatario)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!d.ativo);
+    let ps = cadastros::produtos_por_id(&c.estado, c.empresa, &[c.produto])
+        .await
+        .unwrap();
+    assert_eq!(ps.len(), 1);
+    assert!(!ps[0].ativo);
+
+    let outro = empresas::salvar(
+        &c.estado,
+        None,
+        nfe_db::empresas::FormularioEmpresa {
+            cnpj: "12ABC34501DE35".into(),
+            ..comum::formulario_empresa()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    assert_eq!(
+        cadastros::destinatario_por_id(&c.estado, outro, c.destinatario)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        cadastros::destinatario_por_id(&c.estado, c.empresa, 9999)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(
+        cadastros::produtos_por_id(&c.estado, outro, &[c.produto])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    cofre::bloquear(&c.estado).await.unwrap();
 }

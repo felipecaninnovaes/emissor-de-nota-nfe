@@ -32,7 +32,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA7 em `cnpj::testes`
   - Verificar: `just test -p emissor-nfe cnpj`
 
-- [ ] **T5** — serviços e comandos de busca, páginas, reenvio e "emitir outra"
+- [x] **T5** — serviços e comandos de busca, páginas, reenvio e "emitir outra"
   - Requisitos: R3, R5, R7, R8, R17
   - Arquivos: `crates/app/src/servicos/{cadastros,notas}.rs`, `crates/app/src/{comandos,main}.rs`, `crates/app/tests/cadastros.rs`
   - Teste: CA4 e CA5 pelo serviço; comandos novos com cofre bloqueado; `pode_emitir_outra` com destinatário ativo, desativado e nota não autorizada
@@ -85,3 +85,4 @@ Os critérios CA8 a CA15 da spec, na ordem.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T5: as telas e a emissão passaram a pedir `listar_*` com termo vazio e 100 por página, só para continuarem funcionando até a T8 (telas) e a T9 e a T10 (emissão), que trocam essas chamadas. O teste de `pode_emitir_outra` foi para `tests/emissao.rs`, que já emite uma nota autorizada.

@@ -48,9 +48,9 @@ async function carregar() {
   }
   const [disp, dests, prods] = await Promise.all([
     invoke("disponibilidade_emissao", { empresaId }),
-    invoke("listar_destinatarios", { empresaId, incluirDesativados: false }),
-    invoke("listar_produtos", { empresaId, incluirDesativados: false }),
-  ]);
+    invoke("listar_destinatarios", { empresaId, termo: "", incluirDesativados: false, pagina: 0, porPagina: 100 }),
+    invoke("listar_produtos", { empresaId, termo: "", incluirDesativados: false, pagina: 0, porPagina: 100 }),
+  ]).then(([d, a, b]) => [d, a.itens, b.itens]);
   destinatarios = dests;
   produtos = prods;
   const faltam = [];

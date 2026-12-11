@@ -662,6 +662,8 @@ pub struct DetalheNota {
     pub pode_consultar_carta_correcao: bool,
     /// Histórico dos pedidos de carta de correção, do primeiro para o último (spec 0006, R8).
     pub cartas_correcao: Vec<CartaCorrecao>,
+    /// Autorizada com o destinatário ativo no emitente da nota (spec 0010, R17).
+    pub pode_emitir_outra: bool,
 }
 
 pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
@@ -689,7 +691,18 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
         .count();
     // R7: um evento pendente por nota.
     let sem_pendente = pendente.is_none() && carta_pendente.is_none();
+    let pode_emitir_outra = match &formulario {
+        Some(f) if nota.situacao == Situacao::Autorizada => {
+            // Destinatário que não existe mais (ou erro ao lê-lo) só esconde o botão.
+            banco
+                .destinatario(f.destinatario_id)
+                .await
+                .is_ok_and(|d| d.ativo && d.empresa_id == nota.empresa_id)
+        }
+        _ => false,
+    };
     Ok(DetalheNota {
+        pode_emitir_outra,
         quantidade_itens: formulario.as_ref().map(|f| f.itens.len()),
         formulario,
         pode_reenviar: nota.situacao == Situacao::Rejeitada && nota.reenviavel,

@@ -32,10 +32,15 @@ async function carregarDestinatarios() {
     corpo.innerHTML = semEmitente(4);
     return;
   }
-  destinatarios = await invoke("listar_destinatarios", {
-    empresaId,
-    incluirDesativados: $("#mostrar-destinatarios-desativados").checked,
-  });
+  destinatarios = (
+    await invoke("listar_destinatarios", {
+      empresaId,
+      termo: "",
+      incluirDesativados: $("#mostrar-destinatarios-desativados").checked,
+      pagina: 0,
+      porPagina: 100,
+    })
+  ).itens;
   corpo.innerHTML = destinatarios.length
     ? destinatarios
         .map(
@@ -212,10 +217,15 @@ async function carregarProdutos() {
     corpo.innerHTML = semEmitente(6);
     return;
   }
-  produtos = await invoke("listar_produtos", {
-    empresaId,
-    incluirDesativados: $("#mostrar-produtos-desativados").checked,
-  });
+  produtos = (
+    await invoke("listar_produtos", {
+      empresaId,
+      termo: "",
+      incluirDesativados: $("#mostrar-produtos-desativados").checked,
+      pagina: 0,
+      porPagina: 100,
+    })
+  ).itens;
   corpo.innerHTML = produtos.length
     ? produtos
         .map(

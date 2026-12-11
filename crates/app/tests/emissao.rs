@@ -410,9 +410,26 @@ async fn rejeitada_reenviavel() {
     assert!(nota.reenviavel);
     assert_eq!(nota.c_stat, Some(225));
     assert_eq!(proximo(&c).await, 2);
-    assert!(notas::detalhe(&c.estado, nota.id).await.unwrap().pode_reenviar);
+    let detalhe = notas::detalhe(&c.estado, nota.id).await.unwrap();
+    assert!(detalhe.pode_reenviar);
+    // Spec 0010, R17: só a autorizada oferece "Emitir outra para este destinatário".
+    assert!(!detalhe.pode_emitir_outra);
     // Rejeitada não bloqueia a próxima emissão.
     assert!(notas::disponibilidade(&c.estado, c.empresa).await.unwrap().disponivel);
+}
+
+/// Spec 0010, R17: "Emitir outra para este destinatário" na autorizada, só com o destinatário ativo.
+#[tokio::test]
+async fn emitir_outra_so_com_destinatario_ativo() {
+    let c = cenario("emissao-emitir-outra").await;
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert!(notas::detalhe(&c.estado, nota.id).await.unwrap().pode_emitir_outra);
+    cadastros::desativar_destinatario(&c.estado, c.destinatario)
+        .await
+        .unwrap();
+    assert!(!notas::detalhe(&c.estado, nota.id).await.unwrap().pode_emitir_outra);
+    cofre::bloquear(&c.estado).await.unwrap();
 }
 
 /// Sem conexão: não chegou à SEFAZ, a nota fica rejeitada e reenviável com o mesmo número.

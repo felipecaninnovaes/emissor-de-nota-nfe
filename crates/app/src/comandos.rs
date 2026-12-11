@@ -19,6 +19,7 @@ use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_cert::CertificadoA1;
+use nfe_db::busca::Pagina;
 use nfe_db::cancelamentos::Cancelamento;
 use nfe_db::cartas_correcao::CartaCorrecao;
 use nfe_db::certificados::EmpresaNaLista;
@@ -177,9 +178,22 @@ pub async fn alterar_numeracao(
 pub async fn listar_destinatarios(
     estado: State<'_, Estado>,
     empresa_id: i64,
+    termo: String,
     incluir_desativados: bool,
-) -> R<Vec<Destinatario>> {
-    cadastros::listar_destinatarios(&estado, empresa_id, incluir_desativados).await
+    pagina: usize,
+    por_pagina: usize,
+) -> R<Pagina<Destinatario>> {
+    cadastros::listar_destinatarios(&estado, empresa_id, &termo, incluir_desativados, pagina, por_pagina).await
+}
+
+#[tauri::command]
+pub async fn buscar_destinatarios(estado: State<'_, Estado>, empresa_id: i64, termo: String) -> R<Vec<Destinatario>> {
+    cadastros::buscar_destinatarios(&estado, empresa_id, &termo).await
+}
+
+#[tauri::command]
+pub async fn destinatario_por_id(estado: State<'_, Estado>, empresa_id: i64, id: i64) -> R<Option<Destinatario>> {
+    cadastros::destinatario_por_id(&estado, empresa_id, id).await
 }
 
 #[tauri::command]
@@ -203,8 +217,25 @@ pub async fn reativar_destinatario(estado: State<'_, Estado>, id: i64) -> R<()> 
 }
 
 #[tauri::command]
-pub async fn listar_produtos(estado: State<'_, Estado>, empresa_id: i64, incluir_desativados: bool) -> R<Vec<Produto>> {
-    cadastros::listar_produtos(&estado, empresa_id, incluir_desativados).await
+pub async fn listar_produtos(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    termo: String,
+    incluir_desativados: bool,
+    pagina: usize,
+    por_pagina: usize,
+) -> R<Pagina<Produto>> {
+    cadastros::listar_produtos(&estado, empresa_id, &termo, incluir_desativados, pagina, por_pagina).await
+}
+
+#[tauri::command]
+pub async fn buscar_produtos(estado: State<'_, Estado>, empresa_id: i64, termo: String) -> R<Vec<Produto>> {
+    cadastros::buscar_produtos(&estado, empresa_id, &termo).await
+}
+
+#[tauri::command]
+pub async fn produtos_por_id(estado: State<'_, Estado>, empresa_id: i64, ids: Vec<i64>) -> R<Vec<Produto>> {
+    cadastros::produtos_por_id(&estado, empresa_id, &ids).await
 }
 
 #[tauri::command]
