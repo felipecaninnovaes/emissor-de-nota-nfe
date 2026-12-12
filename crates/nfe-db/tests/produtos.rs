@@ -34,6 +34,43 @@ async fn cadastra_e_edita() {
     assert_eq!(acoes, ["produto_editado", "produto_cadastrado"]);
 }
 
+/// Spec 0012, CA9: sem escolha, o produto é 01; o código escolhido é gravado e editado; fora da
+/// lista (inclusive vazio) é recusado no campo.
+#[tokio::test]
+async fn atividade_simples_do_produto() {
+    use nfe_core::AtividadeSimples;
+    let (banco, emitente, _) = banco_com_empresas().await;
+    let p = banco
+        .cadastrar_produto(emitente, &novo(formulario_produto()))
+        .await
+        .unwrap();
+    assert_eq!(p.atividade_simples, AtividadeSimples::Revenda);
+    let editado = banco
+        .atualizar_produto(
+            p.id,
+            &novo(FormularioProduto {
+                atividade_simples: Some("90".into()),
+                ..formulario_produto()
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(editado.atividade_simples, AtividadeSimples::NaoTributavel);
+    assert_eq!(banco.produto(p.id).await.unwrap(), editado);
+    assert_eq!(
+        serde_json::to_value(&editado).unwrap()["atividadeSimples"],
+        serde_json::json!("90")
+    );
+    for ruim in ["05", ""] {
+        let e = NovoProduto::de_formulario(FormularioProduto {
+            atividade_simples: Some(ruim.into()),
+            ..formulario_produto()
+        })
+        .unwrap_err();
+        assert_eq!(e.campo, "atividade no Simples", "{ruim:?}");
+    }
+}
+
 /// CA7: NCM com 7 dígitos ou código já usado no emitente é recusado.
 #[tokio::test]
 async fn ca7_ncm_curto_e_codigo_repetido() {

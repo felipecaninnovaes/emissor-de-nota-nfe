@@ -19,6 +19,8 @@ fn formulario() -> FormularioEmpresa {
         email: Some("contato@empresa.com.br".into()),
         ie: "110.042.490.114".into(),
         crt: 1,
+        aliquota_ibs_simples: None,
+        aliquota_cbs_simples: None,
     }
 }
 
@@ -239,4 +241,97 @@ fn codigo_fora_da_tabela_e_recusado() {
         fora.to_string(),
         "código do município (IBGE): município não está na tabela do IBGE (DTB 2025)"
     );
+}
+
+fn instante(texto: &str) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(texto).unwrap().to_utc()
+}
+
+/// Spec 0012, CA7: alíquota efetiva fora de 0 a 100, com letra ou com 5 casas é recusada no campo;
+/// vazia, 0 e 100 são aceitas.
+#[test]
+fn aliquotas_do_simples_validadas_no_campo() {
+    for (ibs, cbs, campo) in [
+        ("-1", "", "alíquota efetiva do IBS no Simples"),
+        ("100,0001", "", "alíquota efetiva do IBS no Simples"),
+        ("", "abc", "alíquota efetiva da CBS no Simples"),
+        ("", "1,23456", "alíquota efetiva da CBS no Simples"),
+    ] {
+        let f = FormularioEmpresa {
+            aliquota_ibs_simples: Some(ibs.into()),
+            aliquota_cbs_simples: Some(cbs.into()),
+            ..formulario()
+        };
+        assert_eq!(campo_recusado(f), campo, "{ibs:?} {cbs:?}");
+    }
+    let e = nova(FormularioEmpresa {
+        aliquota_ibs_simples: Some("0".into()),
+        aliquota_cbs_simples: Some("100".into()),
+        ..formulario()
+    });
+    assert_eq!((e.p_ibs_sn_e4, e.p_cbs_sn_e4), (Some(0), Some(1_000_000)));
+    let vazia = nova(FormularioEmpresa {
+        aliquota_ibs_simples: Some(" ".into()),
+        ..formulario()
+    });
+    assert_eq!((vazia.p_ibs_sn_e4, vazia.p_cbs_sn_e4), (None, None));
+}
+
+/// Spec 0012, CA8: salvar sem mudar as alíquotas mantém a data da última mudança; mudar uma delas
+/// a atualiza.
+#[tokio::test]
+async fn data_da_mudanca_so_quando_muda() {
+    let banco = Banco::em_memoria().await.unwrap();
+    let sem = banco.cadastrar_empresa(&nova(formulario())).await.unwrap();
+    assert_eq!((sem.p_ibs_sn_e4, sem.aliquotas_sn_alteradas_em), (None, None));
+
+    let com = FormularioEmpresa {
+        aliquota_ibs_simples: Some("0,5".into()),
+        aliquota_cbs_simples: Some("3,25".into()),
+        ..formulario()
+    };
+    let e = banco
+        .atualizar_empresa_em(sem.id, &nova(com.clone()), instante("2026-12-05T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!((e.p_ibs_sn_e4, e.p_cbs_sn_e4), (Some(5_000), Some(32_500)));
+    assert_eq!(e.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-05T12:00:00Z"));
+
+    // Mesmas alíquotas, escritas de outro jeito, e outro campo mudado: a data fica.
+    let mesmo = FormularioEmpresa {
+        aliquota_cbs_simples: Some("3.2500".into()),
+        nome_fantasia: Some("Outra".into()),
+        ..com.clone()
+    };
+    let e = banco
+        .atualizar_empresa_em(sem.id, &nova(mesmo), instante("2026-12-10T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(e.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-05T12:00:00Z"));
+
+    let mudou = FormularioEmpresa {
+        aliquota_ibs_simples: Some("0,6".into()),
+        ..com
+    };
+    let e = banco
+        .atualizar_empresa_em(sem.id, &nova(mudou), instante("2026-12-10T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(e.p_ibs_sn_e4, Some(6_000));
+    assert_eq!(e.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-10T12:00:00Z"));
+    assert_eq!(banco.empresa(sem.id).await.unwrap(), e);
+
+    // Já cadastrada com as alíquotas: a data é a do cadastro.
+    let outra = banco
+        .cadastrar_empresa_em(
+            &nova(FormularioEmpresa {
+                cnpj: "12.abc.345/01de-35".into(),
+                aliquota_cbs_simples: Some("1".into()),
+                ..formulario()
+            }),
+            instante("2026-12-01T09:30:00Z"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outra.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-01T09:30:00Z"));
 }

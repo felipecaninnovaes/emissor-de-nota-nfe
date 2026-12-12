@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
-use nfe_core::{ErroCadastro, Ncm, decimal_e4};
+use nfe_core::{AtividadeSimples, ErroCadastro, Ncm, decimal_e4};
 
 use crate::busca::{Pagina, Termo, ordenar_produtos, paginar};
 use crate::empresas::{erro, invalido, texto_ate};
@@ -20,6 +20,9 @@ pub struct FormularioProduto {
     pub unidade: String,
     /// Com vírgula ou ponto, até 4 casas (`"12,50"`).
     pub preco: String,
+    /// `cAtivSN` (01, 02, 03, 04 ou 90); sem escolha, 01 (spec 0012, R3).
+    #[serde(default)]
+    pub atividade_simples: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +32,7 @@ pub struct NovoProduto {
     pub ncm: Ncm,
     pub unidade: String,
     pub preco_e4: u64,
+    pub atividade_simples: AtividadeSimples,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,6 +47,8 @@ pub struct Produto {
     /// Preço unitário em décimos de milésimo.
     pub preco_e4: u64,
     pub ativo: bool,
+    /// `cAtivSN` do item (spec 0012, R3).
+    pub atividade_simples: AtividadeSimples,
 }
 
 impl NovoProduto {
@@ -54,11 +60,15 @@ impl NovoProduto {
             ncm: Ncm::parse(&f.ncm)?,
             unidade: texto_ate("unidade", &f.unidade, 1, 6)?,
             preco_e4: decimal_e4("preço unitário", &f.preco, 4)?,
+            atividade_simples: match f.atividade_simples {
+                None => AtividadeSimples::default(),
+                Some(codigo) => codigo.parse()?,
+            },
         })
     }
 }
 
-const SELECT: &str = "SELECT id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, ativo FROM produto";
+const SELECT: &str = "SELECT id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, ativo, c_ativ_sn FROM produto";
 
 fn produto_de(r: &SqliteRow) -> Resultado<Produto> {
     Ok(Produto {
@@ -70,6 +80,7 @@ fn produto_de(r: &SqliteRow) -> Resultado<Produto> {
         unidade: r.get(5),
         preco_e4: u64::try_from(r.get::<i64, _>(6)).map_err(|e| invalido("preço", e))?,
         ativo: r.get(7),
+        atividade_simples: r.get::<String, _>(8).parse().map_err(|e| invalido("c_ativ_sn", e))?,
     })
 }
 
@@ -113,8 +124,9 @@ impl Banco {
         let mut tx = self.transacao().await?;
         codigo_repetido(&mut tx, empresa_id, &novo.codigo, None).await?;
         let id: i64 = sqlx::query(
-            "INSERT INTO produto (empresa_id, codigo, descricao, ncm, unidade, preco_e4, criado_em, atualizado_em)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO produto (empresa_id, codigo, descricao, ncm, unidade, preco_e4, c_ativ_sn, criado_em,
+                 atualizado_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(empresa_id)
         .bind(&novo.codigo)
@@ -122,6 +134,7 @@ impl Banco {
         .bind(novo.ncm.as_str())
         .bind(&novo.unidade)
         .bind(preco(novo.preco_e4)?)
+        .bind(novo.atividade_simples.codigo())
         .bind(agora())
         .bind(agora())
         .fetch_one(&mut *tx)
@@ -211,7 +224,8 @@ impl Banco {
         let mut tx = self.transacao().await?;
         codigo_repetido(&mut tx, atual.empresa_id, &dados.codigo, Some(id)).await?;
         sqlx::query(
-            "UPDATE produto SET codigo = ?, descricao = ?, ncm = ?, unidade = ?, preco_e4 = ?, atualizado_em = ?
+            "UPDATE produto SET codigo = ?, descricao = ?, ncm = ?, unidade = ?, preco_e4 = ?, c_ativ_sn = ?,
+                 atualizado_em = ?
              WHERE id = ?",
         )
         .bind(&dados.codigo)
@@ -219,6 +233,7 @@ impl Banco {
         .bind(dados.ncm.as_str())
         .bind(&dados.unidade)
         .bind(preco(dados.preco_e4)?)
+        .bind(dados.atividade_simples.codigo())
         .bind(agora())
         .bind(id)
         .execute(&mut *tx)

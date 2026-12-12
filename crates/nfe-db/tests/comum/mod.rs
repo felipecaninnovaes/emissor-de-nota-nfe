@@ -22,6 +22,8 @@ pub fn formulario_empresa(cnpj: &str) -> FormularioEmpresa {
         email: None,
         ie: "110.042.490.114".into(),
         crt: 1,
+        aliquota_ibs_simples: None,
+        aliquota_cbs_simples: None,
     }
 }
 
@@ -64,5 +66,6 @@ pub fn formulario_produto() -> FormularioProduto {
         ncm: "6109.10.00".into(),
         unidade: "UN".into(),
         preco: "49,90".into(),
+        atividade_simples: None,
     }
 }

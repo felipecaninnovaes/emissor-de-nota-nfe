@@ -6,12 +6,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
+use chrono::{DateTime, Utc};
 use nfe_core::municipios::municipio_oficial;
 use nfe_core::{
-    Cep, Cnpj, CodigoMunicipio, Crt, ErroCadastro, InscricaoEstadual, Uf, texto_tstring_valido, uf_do_emitente,
+    Cep, Cnpj, CodigoMunicipio, Crt, ErroCadastro, InscricaoEstadual, Uf, aliquota_e4_opcional, texto_tstring_valido,
+    uf_do_emitente,
 };
 
-use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
+use crate::{Banco, ErroBanco, Resultado, agora, auditar_em, data_gravada};
 
 /// Ambiente de emissão (spec 0008): o tipo é o do `nfe-core`, guardado como texto.
 pub use nfe_core::Ambiente;
@@ -66,6 +68,12 @@ pub struct FormularioEmpresa {
     pub email: Option<String>,
     pub ie: String,
     pub crt: u8,
+    /// Alíquota efetiva do IBS no Simples (%), opcional, até 4 casas (spec 0012, R2).
+    #[serde(default)]
+    pub aliquota_ibs_simples: Option<String>,
+    /// Alíquota efetiva da CBS no Simples (%), opcional, até 4 casas.
+    #[serde(default)]
+    pub aliquota_cbs_simples: Option<String>,
 }
 
 /// Dados de uma empresa já validados, prontos para gravar.
@@ -79,6 +87,9 @@ pub struct NovaEmpresa {
     pub email: Option<String>,
     pub ie: InscricaoEstadual,
     pub crt: Crt,
+    /// Alíquotas efetivas do Simples, em décimos de milésimo de ponto percentual (3,25% = 32500).
+    pub p_ibs_sn_e4: Option<u32>,
+    pub p_cbs_sn_e4: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -94,6 +105,12 @@ pub struct Empresa {
     pub crt: Crt,
     pub ambiente: Ambiente,
     pub ativa: bool,
+    /// Alíquotas efetivas do IBS e da CBS no Simples (spec 0012, R2), em décimos de milésimo de
+    /// ponto percentual; vazias até a pessoa informar.
+    pub p_ibs_sn_e4: Option<u32>,
+    pub p_cbs_sn_e4: Option<u32>,
+    /// Última mudança de qualquer uma das duas (RFC 3339 em UTC).
+    pub aliquotas_sn_alteradas_em: Option<String>,
 }
 
 pub(crate) fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
@@ -185,16 +202,32 @@ impl NovaEmpresa {
             email: email(f.email.as_deref())?,
             ie: InscricaoEstadual::parse_sp(&f.ie)?,
             crt: Crt::parse(f.crt)?,
+            p_ibs_sn_e4: aliquota_e4_opcional(
+                "alíquota efetiva do IBS no Simples",
+                f.aliquota_ibs_simples.as_deref().unwrap_or(""),
+            )?,
+            p_cbs_sn_e4: aliquota_e4_opcional(
+                "alíquota efetiva da CBS no Simples",
+                f.aliquota_cbs_simples.as_deref().unwrap_or(""),
+            )?,
         })
     }
 }
 
 const SELECT_EMPRESA: &str = "SELECT e.id, p.documento, p.nome, p.nome_fantasia, p.logradouro, p.numero,
     p.complemento, p.bairro, p.codigo_municipio, p.municipio, p.uf, p.cep, p.telefone, p.email, e.ie, e.crt,
-    e.ambiente, e.ativa FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id";
+    e.ambiente, e.ativa, e.p_ibs_sn_e4, e.p_cbs_sn_e4, e.aliquotas_sn_alteradas_em
+    FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id";
 
 pub(crate) fn invalido(campo: &str, e: impl std::fmt::Display) -> ErroBanco {
     ErroBanco::DadoInvalido(format!("{campo}: {e}"))
+}
+
+/// Alíquota gravada (`INTEGER` de 0 a 1.000.000, pelo CHECK).
+fn aliquota_de(r: &SqliteRow, coluna: usize, campo: &str) -> Resultado<Option<u32>> {
+    r.get::<Option<i64>, _>(coluna)
+        .map(|v| u32::try_from(v).map_err(|e| invalido(campo, e)))
+        .transpose()
 }
 
 fn empresa_de(r: &SqliteRow) -> Resultado<Empresa> {
@@ -222,6 +255,9 @@ fn empresa_de(r: &SqliteRow) -> Resultado<Empresa> {
         crt: Crt::parse(r.get(15)).map_err(|e| invalido("crt", e))?,
         ambiente: ambiente_de(&r.get::<String, _>(16))?,
         ativa: r.get(17),
+        p_ibs_sn_e4: aliquota_de(r, 18, "p_ibs_sn_e4")?,
+        p_cbs_sn_e4: aliquota_de(r, 19, "p_cbs_sn_e4")?,
+        aliquotas_sn_alteradas_em: r.get(20),
     })
 }
 
@@ -262,6 +298,11 @@ impl Banco {
     /// Cadastra uma empresa nova. CNPJ já cadastrado (ativo ou desativado) é recusado com o id do
     /// cadastro existente, para a interface oferecer editar ou reativar.
     pub async fn cadastrar_empresa(&self, nova: &NovaEmpresa) -> Resultado<Empresa> {
+        self.cadastrar_empresa_em(nova, Utc::now()).await
+    }
+
+    /// Como [`Self::cadastrar_empresa`], com o momento que vale como a mudança das alíquotas.
+    pub async fn cadastrar_empresa_em(&self, nova: &NovaEmpresa, momento: DateTime<Utc>) -> Resultado<Empresa> {
         let mut tx = self.transacao().await?;
         let existente = sqlx::query(
             "SELECT e.id, e.ativa FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id WHERE p.documento = ?",
@@ -278,13 +319,17 @@ impl Banco {
         }
         let pessoa_id = gravar_pessoa(&mut tx, nova).await?;
         let id: i64 = sqlx::query(
-            "INSERT INTO empresa (pessoa_id, ie, crt, ambiente, criado_em) VALUES (?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO empresa (pessoa_id, ie, crt, ambiente, criado_em, p_ibs_sn_e4, p_cbs_sn_e4,
+                 aliquotas_sn_alteradas_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(pessoa_id)
         .bind(nova.ie.as_str())
         .bind(nova.crt.codigo())
         .bind(Ambiente::Homologacao.texto())
         .bind(agora())
+        .bind(nova.p_ibs_sn_e4)
+        .bind(nova.p_cbs_sn_e4)
+        .bind((nova.p_ibs_sn_e4.is_some() || nova.p_cbs_sn_e4.is_some()).then(|| data_gravada(momento)))
         .fetch_one(&mut *tx)
         .await?
         .get(0);
@@ -315,6 +360,17 @@ impl Banco {
 
     /// Atualiza os dados cadastrais. O CNPJ não muda: o certificado e as notas são dele.
     pub async fn atualizar_empresa(&self, id: i64, dados: &NovaEmpresa) -> Resultado<Empresa> {
+        self.atualizar_empresa_em(id, dados, Utc::now()).await
+    }
+
+    /// Como [`Self::atualizar_empresa`]. A data da mudança das alíquotas passa a `momento` só se
+    /// uma delas mudou (spec 0012, CA8).
+    pub async fn atualizar_empresa_em(
+        &self,
+        id: i64,
+        dados: &NovaEmpresa,
+        momento: DateTime<Utc>,
+    ) -> Resultado<Empresa> {
         let atual = self.empresa(id).await?;
         if atual.cnpj != dados.cnpj {
             return Err(ErroBanco::Regra(
@@ -323,13 +379,30 @@ impl Banco {
         }
         let mut tx = self.transacao().await?;
         gravar_pessoa(&mut tx, dados).await?;
-        sqlx::query("UPDATE empresa SET ie = ?, crt = ? WHERE id = ?")
-            .bind(dados.ie.as_str())
-            .bind(dados.crt.codigo())
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        auditar_em(&mut tx, "empresa_atualizada", id, "dados cadastrais").await?;
+        let aliquotas_mudaram = (atual.p_ibs_sn_e4, atual.p_cbs_sn_e4) != (dados.p_ibs_sn_e4, dados.p_cbs_sn_e4);
+        let alteradas_em = if aliquotas_mudaram {
+            Some(data_gravada(momento))
+        } else {
+            atual.aliquotas_sn_alteradas_em
+        };
+        sqlx::query(
+            "UPDATE empresa SET ie = ?, crt = ?, p_ibs_sn_e4 = ?, p_cbs_sn_e4 = ?, aliquotas_sn_alteradas_em = ?
+             WHERE id = ?",
+        )
+        .bind(dados.ie.as_str())
+        .bind(dados.crt.codigo())
+        .bind(dados.p_ibs_sn_e4)
+        .bind(dados.p_cbs_sn_e4)
+        .bind(alteradas_em)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        let detalhe = if aliquotas_mudaram {
+            "dados cadastrais e alíquotas do Simples"
+        } else {
+            "dados cadastrais"
+        };
+        auditar_em(&mut tx, "empresa_atualizada", id, detalhe).await?;
         tx.commit().await?;
         self.empresa(id).await
     }

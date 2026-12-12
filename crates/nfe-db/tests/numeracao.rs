@@ -22,6 +22,8 @@ pub fn formulario_empresa() -> FormularioEmpresa {
         email: None,
         ie: "110.042.490.114".into(),
         crt: 1,
+        aliquota_ibs_simples: None,
+        aliquota_cbs_simples: None,
     }
 }
 

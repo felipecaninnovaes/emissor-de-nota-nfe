@@ -141,7 +141,8 @@ async fn ca1_migracao_sobre_a_0009_com_chaves_estrangeiras() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(versao, 10);
+    // As migrações seguintes (0011 em diante) só acrescentam colunas: o que vale aqui continua.
+    assert_eq!(Some(versao), COMPLETO.iter().map(|m| m.version).max());
 
     // As linhas de antes estão todas lá, iguais, nas colunas de antes.
     for (tabela, cols, esperado) in &antes {
