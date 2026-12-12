@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use chrono::{DateTime, FixedOffset};
-use nfe_core::{Cnpj, CodigoNumerico, Cpf, NumeroNf, Serie, Uf};
+use nfe_core::{AtividadeSimples, Cnpj, CodigoNumerico, Cpf, NumeroNf, Serie, Uf};
 use nfe_xml::nfe::{
     Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, ResponsavelTecnico,
+    TributacaoIbsCbs,
 };
 use serde::Deserialize;
 
@@ -261,6 +262,8 @@ impl Config {
                 .context("item.valor_unitario")?
                 .checked_mul(100)
                 .context("item.valor_unitario: valor grande demais")?,
+            // Sem efeito no XML da CLI, que sai sempre com as alíquotas do ano-teste.
+            atividade_simples: AtividadeSimples::Revenda,
         })
     }
 
@@ -295,7 +298,7 @@ impl Config {
             emitente: self.emitente(),
             destinatario: self.destinatario(),
             itens: vec![self.item()?],
-            ibs_cbs: self.ibs_cbs()?,
+            tributacao: TributacaoIbsCbs::AnoTeste2026(self.ibs_cbs()?),
             responsavel_tecnico: self.responsavel_tecnico(),
             natureza_operacao: self.natureza_operacao.clone(),
             serie,

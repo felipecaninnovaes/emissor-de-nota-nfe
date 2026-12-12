@@ -11,8 +11,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use nfe_core::{
-    Ambiente, CamposChave, ChaveAcesso, ChaveInvalida, Cnpj, CodigoNumerico, Cpf, MODELO_NFE, NumeroNf, Serie,
-    TP_EMIS_NORMAL, Uf, texto_tstring_valido,
+    Ambiente, AtividadeSimples, CamposChave, ChaveAcesso, ChaveInvalida, Cnpj, CodigoNumerico, Cpf, MODELO_NFE,
+    NumeroNf, Serie, TP_EMIS_NORMAL, Uf, texto_tstring_valido,
 };
 use sha1::{Digest, Sha1};
 
@@ -107,6 +107,8 @@ pub struct Item {
     pub quantidade_e4: u64,
     /// Valor unitário em décimos de milésimo (12,3456 = 123456). Sai no XML com 2 a 4 casas.
     pub valor_unitario_e4: u64,
+    /// `cAtivSN`: só vai no XML com a tributação do Simples ([`TributacaoIbsCbs::Simples`]).
+    pub atividade_simples: AtividadeSimples,
 }
 
 /// Alíquotas do IBS e da CBS em décimos de milésimo de ponto percentual (0,9% = 9000).
@@ -131,6 +133,55 @@ impl IbsCbs {
             p_ibs_uf_e4: 1_000,
             p_ibs_mun_e4: 0,
             p_cbs_e4: 9_000,
+        }
+    }
+}
+
+/// IBS e CBS do optante do Simples Nacional que recolhe pelo DAS (NT 2026.005, grupo `gTribSN`;
+/// spec 0012): alíquotas efetivas em décimos de milésimo de ponto percentual (3,25% = 32500).
+#[derive(Debug, Clone)]
+pub struct IbsCbsSimples {
+    /// CST do IBS/CBS (3 dígitos).
+    pub cst: String,
+    /// `cClassTrib` (6 dígitos).
+    pub c_class_trib: String,
+    pub p_ibs_sn_e4: u32,
+    pub p_cbs_sn_e4: u32,
+}
+
+impl IbsCbsSimples {
+    /// Tributação integral (CST 000, `cClassTrib` 000001) com as alíquotas efetivas do emitente.
+    pub fn tributacao_integral(p_ibs_sn_e4: u32, p_cbs_sn_e4: u32) -> Self {
+        Self {
+            cst: "000".into(),
+            c_class_trib: "000001".into(),
+            p_ibs_sn_e4,
+            p_cbs_sn_e4,
+        }
+    }
+}
+
+/// Como o IBS e a CBS vão na nota.
+#[derive(Debug, Clone)]
+pub enum TributacaoIbsCbs {
+    /// Grupo `gIBSCBS` com as alíquotas do ano-teste (o XML da spec 0001).
+    AnoTeste2026(IbsCbs),
+    /// Grupo `gTribSN` com as alíquotas efetivas do Simples, e `cAtivSN` em cada item (spec 0012).
+    Simples(IbsCbsSimples),
+}
+
+impl TributacaoIbsCbs {
+    fn cst(&self) -> &str {
+        match self {
+            Self::AnoTeste2026(ib) => &ib.cst,
+            Self::Simples(sn) => &sn.cst,
+        }
+    }
+
+    fn c_class_trib(&self) -> &str {
+        match self {
+            Self::AnoTeste2026(ib) => &ib.c_class_trib,
+            Self::Simples(sn) => &sn.c_class_trib,
         }
     }
 }
@@ -160,7 +211,7 @@ pub struct DadosNfe {
     pub destinatario: Destinatario,
     /// De 1 a [`MAX_ITENS`], na ordem do `nItem`.
     pub itens: Vec<Item>,
-    pub ibs_cbs: IbsCbs,
+    pub tributacao: TributacaoIbsCbs,
     pub responsavel_tecnico: ResponsavelTecnico,
     pub natureza_operacao: String,
     pub serie: Serie,
@@ -227,15 +278,17 @@ const MAX_ALIQUOTA_E4: u32 = 100 * 10_000;
 /// Máximo de `det` numa NF-e (`nItem` de 1 a 990).
 pub const MAX_ITENS: usize = 990;
 
-/// Valores de um `det`, todos em centavos e arredondados no próprio item.
+/// Valores de um `det`, todos em centavos e arredondados no próprio item. Na tributação do
+/// Simples, `v_ibs` é o `vIBSSN` e `v_cbs` o `vCBSSN`, e não há IBS estadual nem municipal (zero).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValoresItem {
     /// `vProd`, que também é o `vBC` do IBS/CBS.
     pub v_prod: u64,
     pub v_ibs_uf: u64,
     pub v_ibs_mun: u64,
-    /// `vIBSUF` + `vIBSMun`.
+    /// `vIBSUF` + `vIBSMun`, ou o `vIBSSN`.
     pub v_ibs: u64,
+    /// `vCBS`, ou o `vCBSSN`.
     pub v_cbs: u64,
 }
 
@@ -254,11 +307,15 @@ pub struct Valores {
 /// Calcula os valores de cada item e os totais da nota, como saem no XML. Recusa alíquota acima
 /// de 100%, item de valor zero e soma acima do teto do leiaute (`TDec_1302`).
 pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
-    for (campo, aliquota) in [
-        ("pIBSUF", d.ibs_cbs.p_ibs_uf_e4),
-        ("pIBSMun", d.ibs_cbs.p_ibs_mun_e4),
-        ("pCBS", d.ibs_cbs.p_cbs_e4),
-    ] {
+    let aliquotas: &[(&'static str, u32)] = match &d.tributacao {
+        TributacaoIbsCbs::AnoTeste2026(ib) => &[
+            ("pIBSUF", ib.p_ibs_uf_e4),
+            ("pIBSMun", ib.p_ibs_mun_e4),
+            ("pCBS", ib.p_cbs_e4),
+        ],
+        TributacaoIbsCbs::Simples(sn) => &[("pIBSSN", sn.p_ibs_sn_e4), ("pCBSSN", sn.p_cbs_sn_e4)],
+    };
+    for &(campo, aliquota) in aliquotas {
         if aliquota > MAX_ALIQUOTA_E4 {
             return Err(NfeInvalida::ValorGrandeDemais(campo));
         }
@@ -269,14 +326,25 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
         if v_prod == 0 {
             return Err(NfeInvalida::ValorZero);
         }
-        let v_ibs_uf = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_uf_e4);
-        let v_ibs_mun = aplicar_aliquota(v_prod, d.ibs_cbs.p_ibs_mun_e4);
-        itens.push(ValoresItem {
-            v_prod,
-            v_ibs_uf,
-            v_ibs_mun,
-            v_ibs: v_ibs_uf + v_ibs_mun,
-            v_cbs: aplicar_aliquota(v_prod, d.ibs_cbs.p_cbs_e4),
+        itens.push(match &d.tributacao {
+            TributacaoIbsCbs::AnoTeste2026(ib) => {
+                let v_ibs_uf = aplicar_aliquota(v_prod, ib.p_ibs_uf_e4);
+                let v_ibs_mun = aplicar_aliquota(v_prod, ib.p_ibs_mun_e4);
+                ValoresItem {
+                    v_prod,
+                    v_ibs_uf,
+                    v_ibs_mun,
+                    v_ibs: v_ibs_uf + v_ibs_mun,
+                    v_cbs: aplicar_aliquota(v_prod, ib.p_cbs_e4),
+                }
+            }
+            TributacaoIbsCbs::Simples(sn) => ValoresItem {
+                v_prod,
+                v_ibs_uf: 0,
+                v_ibs_mun: 0,
+                v_ibs: aplicar_aliquota(v_prod, sn.p_ibs_sn_e4),
+                v_cbs: aplicar_aliquota(v_prod, sn.p_cbs_sn_e4),
+            },
         });
     }
     // Cada parcela é no máximo `MAX_VALOR_CENTAVOS` (< 10^15) e são no máximo 990: a soma em `u64`
@@ -416,8 +484,8 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
         digitos("NCM", &item.ncm, &[8], "8 dígitos")?;
         texto("uCom", &item.unidade)?;
     }
-    digitos("CST do IBS/CBS", &d.ibs_cbs.cst, &[3], "3 dígitos")?;
-    digitos("cClassTrib", &d.ibs_cbs.c_class_trib, &[6], "6 dígitos")?;
+    digitos("CST do IBS/CBS", d.tributacao.cst(), &[3], "3 dígitos")?;
+    digitos("cClassTrib", d.tributacao.c_class_trib(), &[6], "6 dígitos")?;
     let rt = &d.responsavel_tecnico;
     texto("xContato", &rt.contato)?;
     texto("email do responsável técnico", &rt.email)?;
@@ -456,6 +524,67 @@ fn nome_do_destinatario(d: &DadosNfe) -> &str {
         Ambiente::Homologacao => XNOME_HOMOLOGACAO,
         Ambiente::Producao => &d.destinatario.nome,
     }
+}
+
+/// `gIBSCBS` do item, com as alíquotas do ano-teste.
+fn escrever_gibscbs(x: &mut Xml, ib: &IbsCbs, v: &ValoresItem) {
+    x.abrir("gIBSCBS");
+    x.campo("vBC", centavos(v.v_prod));
+    x.abrir("gIBSUF");
+    x.campo("pIBSUF", decimal_e4(ib.p_ibs_uf_e4.into()));
+    x.campo("vIBSUF", centavos(v.v_ibs_uf));
+    x.fechar("gIBSUF");
+    x.abrir("gIBSMun");
+    x.campo("pIBSMun", decimal_e4(ib.p_ibs_mun_e4.into()));
+    x.campo("vIBSMun", centavos(v.v_ibs_mun));
+    x.fechar("gIBSMun");
+    x.campo("vIBS", centavos(v.v_ibs));
+    x.abrir("gCBS");
+    x.campo("pCBS", decimal_e4(ib.p_cbs_e4.into()));
+    x.campo("vCBS", centavos(v.v_cbs));
+    x.fechar("gCBS");
+    x.fechar("gIBSCBS");
+}
+
+/// `gTribSN` do item, com as alíquotas efetivas do Simples (sem `gIBSCBS`).
+fn escrever_gtribsn(x: &mut Xml, sn: &IbsCbsSimples, v: &ValoresItem) {
+    x.abrir("gTribSN");
+    x.abrir("gIBSSN");
+    x.campo("pIBSSN", decimal_e4(sn.p_ibs_sn_e4.into()));
+    x.campo("vIBSSN", centavos(v.v_ibs));
+    x.fechar("gIBSSN");
+    x.abrir("gCBSSN");
+    x.campo("pCBSSN", decimal_e4(sn.p_cbs_sn_e4.into()));
+    x.campo("vCBSSN", centavos(v.v_cbs));
+    x.fechar("gCBSSN");
+    x.fechar("gTribSN");
+}
+
+/// `gIBS` e `gCBS` do `IBSCBSTot` (ano-teste).
+fn escrever_totais_ibs_cbs(x: &mut Xml, valores: &Valores) {
+    let zero = centavos(0);
+    x.abrir("gIBS");
+    x.abrir("gIBSUF");
+    x.campo("vDif", &zero);
+    x.campo("vDevTrib", &zero);
+    x.campo("vIBSUF", centavos(valores.v_ibs_uf));
+    x.fechar("gIBSUF");
+    x.abrir("gIBSMun");
+    x.campo("vDif", &zero);
+    x.campo("vDevTrib", &zero);
+    x.campo("vIBSMun", centavos(valores.v_ibs_mun));
+    x.fechar("gIBSMun");
+    x.campo("vIBS", centavos(valores.v_ibs));
+    x.campo("vCredPres", &zero);
+    x.campo("vCredPresCondSus", &zero);
+    x.fechar("gIBS");
+    x.abrir("gCBS");
+    x.campo("vDif", &zero);
+    x.campo("vDevTrib", &zero);
+    x.campo("vCBS", centavos(valores.v_cbs));
+    x.campo("vCredPres", &zero);
+    x.campo("vCredPresCondSus", &zero);
+    x.fechar("gCBS");
 }
 
 /// Monta a NF-e (sem assinatura) e calcula a chave de acesso.
@@ -542,6 +671,10 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("qTrib", decimal_e4(it.quantidade_e4));
         x.campo("vUnTrib", decimal_2_a_4_casas(it.valor_unitario_e4));
         x.campo("indTot", "1");
+        // Só com o grupo do Simples: as notas de 2026 continuam sem a tag (spec 0012, invariantes).
+        if matches!(d.tributacao, TributacaoIbsCbs::Simples(_)) {
+            x.campo("cAtivSN", it.atividade_simples.codigo());
+        }
         x.fechar("prod");
 
         x.abrir("imposto");
@@ -568,26 +701,13 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("vCOFINS", &zero);
         x.fechar("COFINSOutr");
         x.fechar("COFINS");
-        let ib = &d.ibs_cbs;
         x.abrir("IBSCBS");
-        x.campo("CST", &ib.cst);
-        x.campo("cClassTrib", &ib.c_class_trib);
-        x.abrir("gIBSCBS");
-        x.campo("vBC", centavos(v.v_prod));
-        x.abrir("gIBSUF");
-        x.campo("pIBSUF", decimal_e4(ib.p_ibs_uf_e4.into()));
-        x.campo("vIBSUF", centavos(v.v_ibs_uf));
-        x.fechar("gIBSUF");
-        x.abrir("gIBSMun");
-        x.campo("pIBSMun", decimal_e4(ib.p_ibs_mun_e4.into()));
-        x.campo("vIBSMun", centavos(v.v_ibs_mun));
-        x.fechar("gIBSMun");
-        x.campo("vIBS", centavos(v.v_ibs));
-        x.abrir("gCBS");
-        x.campo("pCBS", decimal_e4(ib.p_cbs_e4.into()));
-        x.campo("vCBS", centavos(v.v_cbs));
-        x.fechar("gCBS");
-        x.fechar("gIBSCBS");
+        x.campo("CST", d.tributacao.cst());
+        x.campo("cClassTrib", d.tributacao.c_class_trib());
+        match &d.tributacao {
+            TributacaoIbsCbs::AnoTeste2026(ib) => escrever_gibscbs(&mut x, ib, v),
+            TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
+        }
         x.fechar("IBSCBS");
         x.fechar("imposto");
         x.fechar("det");
@@ -626,28 +746,16 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.fechar("ICMSTot");
     x.abrir("IBSCBSTot");
     x.campo("vBCIBSCBS", centavos(valores.v_prod));
-    x.abrir("gIBS");
-    x.abrir("gIBSUF");
-    x.campo("vDif", &zero);
-    x.campo("vDevTrib", &zero);
-    x.campo("vIBSUF", centavos(valores.v_ibs_uf));
-    x.fechar("gIBSUF");
-    x.abrir("gIBSMun");
-    x.campo("vDif", &zero);
-    x.campo("vDevTrib", &zero);
-    x.campo("vIBSMun", centavos(valores.v_ibs_mun));
-    x.fechar("gIBSMun");
-    x.campo("vIBS", centavos(valores.v_ibs));
-    x.campo("vCredPres", &zero);
-    x.campo("vCredPresCondSus", &zero);
-    x.fechar("gIBS");
-    x.abrir("gCBS");
-    x.campo("vDif", &zero);
-    x.campo("vDevTrib", &zero);
-    x.campo("vCBS", centavos(valores.v_cbs));
-    x.campo("vCredPres", &zero);
-    x.campo("vCredPresCondSus", &zero);
-    x.fechar("gCBS");
+    match &d.tributacao {
+        TributacaoIbsCbs::AnoTeste2026(_) => escrever_totais_ibs_cbs(&mut x, &valores),
+        // Só o total do Simples, soma dos itens (rejeições 1275, 1276, 1277 e 1284).
+        TributacaoIbsCbs::Simples(_) => {
+            x.abrir("gTribSN");
+            x.campo("vIBSSN", centavos(valores.v_ibs));
+            x.campo("vCBSSN", centavos(valores.v_cbs));
+            x.fechar("gTribSN");
+        }
+    }
     x.fechar("IBSCBSTot");
     x.fechar("total");
 
@@ -734,8 +842,9 @@ pub fn dados_de_exemplo() -> DadosNfe {
             unidade: "UN".into(),
             quantidade_e4: 20_000,
             valor_unitario_e4: 500_000,
+            atividade_simples: AtividadeSimples::Revenda,
         }],
-        ibs_cbs: IbsCbs::ano_teste_2026(),
+        tributacao: TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026()),
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: Cnpj::parse("11222333000181").expect("CNPJ de exemplo"),
             contato: "Responsavel de Teste".into(),
@@ -794,8 +903,12 @@ mod tests {
         d.itens[0].valor_unitario_e4 = MAX_VALOR_UNITARIO_E4;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("vProd"))));
         let mut d = dados_de_exemplo();
-        d.ibs_cbs.p_cbs_e4 = u32::MAX;
+        ano_teste(&mut d).p_cbs_e4 = u32::MAX;
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBS"))));
+        let mut d = simples(MAX_ALIQUOTA_E4 + 1, 0);
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pIBSSN"))));
+        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(0, MAX_ALIQUOTA_E4 + 1));
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBSSN"))));
         // Maior valor aceito: 9.999.999.999.999,99 com alíquota de 100%.
         assert_eq!(
             valor_do_item(10_000, MAX_VALOR_CENTAVOS / 100 * 100).unwrap(),
@@ -911,7 +1024,24 @@ mod tests {
             unidade: "UN".into(),
             quantidade_e4,
             valor_unitario_e4,
+            atividade_simples: AtividadeSimples::Revenda,
         }
+    }
+
+    /// As alíquotas do ano-teste de `d` (que tem de estar nele).
+    fn ano_teste(d: &mut DadosNfe) -> &mut IbsCbs {
+        match &mut d.tributacao {
+            TributacaoIbsCbs::AnoTeste2026(ib) => ib,
+            TributacaoIbsCbs::Simples(_) => panic!("nota com o Simples"),
+        }
+    }
+
+    /// Nota de exemplo com o grupo do Simples, em 2027.
+    fn simples(p_ibs_sn_e4: u32, p_cbs_sn_e4: u32) -> DadosNfe {
+        let mut d = dados_de_exemplo();
+        d.emissao = DateTime::parse_from_rfc3339("2027-01-05T10:00:00-03:00").expect("data");
+        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(p_ibs_sn_e4, p_cbs_sn_e4));
+        d
     }
 
     /// Nota com `n` itens de 1 × R$ 1,00 (códigos 1 a n).
@@ -962,7 +1092,7 @@ mod tests {
     #[test]
     fn totais_sao_soma_dos_itens() {
         let mut d = dados_de_exemplo();
-        d.ibs_cbs.p_ibs_mun_e4 = 5_000;
+        ano_teste(&mut d).p_ibs_mun_e4 = 5_000;
         d.itens = vec![
             item("1", 10_000, 3_300),
             item("2", 10_000, 3_300),
@@ -971,7 +1101,7 @@ mod tests {
         let v = calcular_valores(&d).unwrap();
         assert_eq!(v.itens.len(), 3);
         assert!(v.itens.iter().all(|i| i.v_prod == 33 && i.v_cbs == 0));
-        assert_eq!(aplicar_aliquota(99, d.ibs_cbs.p_cbs_e4), 1);
+        assert_eq!(aplicar_aliquota(99, ano_teste(&mut d).p_cbs_e4), 1);
         assert_eq!(v.v_prod, 99);
         assert_eq!(v.v_cbs, 0);
         assert_eq!(v.v_ibs_uf, v.itens.iter().map(|i| i.v_ibs_uf).sum::<u64>());
@@ -1086,6 +1216,90 @@ mod tests {
         assert!(nfe.xml.contains("<vNF>100.00</vNF>"));
     }
 
+    /// Spec 0012, CA4: item de R$ 100,00 com IBS 0,5% e CBS 3,25% no Simples.
+    #[test]
+    fn simples_2027_item() {
+        let xml = gerar_nfe(&simples(5_000, 32_500)).unwrap().xml;
+        assert!(
+            xml.contains("<vUnTrib>50.00</vUnTrib><indTot>1</indTot><cAtivSN>01</cAtivSN></prod>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(concat!(
+                "<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gTribSN>",
+                "<gIBSSN><pIBSSN>0.5000</pIBSSN><vIBSSN>0.50</vIBSSN></gIBSSN>",
+                "<gCBSSN><pCBSSN>3.2500</pCBSSN><vCBSSN>3.25</vCBSSN></gCBSSN></gTribSN></IBSCBS>"
+            )),
+            "{xml}"
+        );
+        assert!(!xml.contains("<gIBSCBS>"));
+        assert!(xml.contains("<IE>111111111119</IE><CRT>1</CRT></emit>"));
+        assert!(!xml.contains("tpRegimeIBSCBS"));
+        // ICMS, PIS e COFINS como em 2026.
+        assert!(xml.contains("<CSOSN>102</CSOSN>"));
+        assert!(xml.contains("<PISOutr><CST>49</CST>"));
+        assert!(xml.contains("<COFINSOutr><CST>49</CST>"));
+        // O código do produto vai como está.
+        let mut d = simples(5_000, 32_500);
+        d.itens[0].atividade_simples = AtividadeSimples::NaoTributavel;
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<cAtivSN>90</cAtivSN>"));
+        // Sem o Simples, não há `cAtivSN`.
+        assert!(!gerar_nfe(&dados_de_exemplo()).unwrap().xml.contains("cAtivSN"));
+    }
+
+    /// Spec 0012, CA5: o valor é arredondado no item e o total é a soma dos itens.
+    #[test]
+    fn simples_2027_arredonda_por_item() {
+        let mut d = simples(0, 10_000);
+        d.itens = vec![
+            item("1", 10_000, 3_300),
+            item("2", 10_000, 3_300),
+            item("3", 10_000, 3_300),
+        ];
+        let v = calcular_valores(&d).unwrap();
+        assert!(
+            v.itens
+                .iter()
+                .all(|i| i.v_cbs == 0 && i.v_ibs_uf == 0 && i.v_ibs_mun == 0)
+        );
+        assert_eq!(v.v_cbs, 0);
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert_eq!(xml.matches("<vCBSSN>0.00</vCBSSN>").count(), 4, "{xml}");
+
+        let mut d = simples(5_000, 32_500);
+        d.itens = vec![
+            item("1", 10_000, 100_000),
+            item("2", 10_000, 200_000),
+            item("3", 10_000, 305_500),
+        ];
+        let v = calcular_valores(&d).unwrap();
+        // 0,05 + 0,10 + 0,15 (0,15275) e 0,33 (0,325) + 0,65 + 0,99 (0,992875).
+        assert_eq!(v.itens.iter().map(|i| i.v_ibs).collect::<Vec<_>>(), [5, 10, 15]);
+        assert_eq!(v.itens.iter().map(|i| i.v_cbs).collect::<Vec<_>>(), [33, 65, 99]);
+        let xml = gerar_nfe(&d).unwrap().xml;
+        let total = &xml[xml.find("<total>").unwrap()..];
+        assert!(total.contains("<vNF>60.55</vNF>"));
+        assert!(
+            total.contains("<gTribSN><vIBSSN>0.30</vIBSSN><vCBSSN>1.97</vCBSSN></gTribSN>"),
+            "{total}"
+        );
+    }
+
+    /// Spec 0012, CA6: `IBSCBSTot` só com a base e o total do Simples.
+    #[test]
+    fn simples_2027_totais() {
+        let xml = gerar_nfe(&simples(5_000, 32_500)).unwrap().xml;
+        assert!(
+            xml.contains(concat!(
+                "<IBSCBSTot><vBCIBSCBS>100.00</vBCIBSCBS>",
+                "<gTribSN><vIBSSN>0.50</vIBSSN><vCBSSN>3.25</vCBSSN></gTribSN></IBSCBSTot>"
+            )),
+            "{xml}"
+        );
+        assert!(!xml.contains("<gIBS>") && !xml.contains("<gCBS>"));
+        assert!(xml.contains("<vNF>100.00</vNF>"));
+    }
+
     #[test]
     fn chave_e_ids_conferem() {
         let nfe = gerar_nfe(&dados_de_exemplo()).unwrap();
@@ -1161,6 +1375,35 @@ mod tests {
             tres,
             com_itens(MAX_ITENS),
         ] {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
+        }
+    }
+
+    /// Spec 0012, CA4 e CA6: o grupo do Simples valida no XSD do PL_010h.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_simples_2027() {
+        let mut producao = simples(5_000, 32_500);
+        producao.ambiente = Ambiente::Producao;
+        let mut atividades = simples(0, 0);
+        atividades.itens = AtividadeSimples::TODAS
+            .iter()
+            .enumerate()
+            .map(|(i, a)| Item {
+                atividade_simples: *a,
+                ..item(&i.to_string(), 10_000, 10_000)
+            })
+            .collect();
+        let mut tres = simples(5_000, 32_500);
+        tres.itens = vec![
+            item("1", 10_000, 100_000),
+            item("2", 10_000, 200_000),
+            item("3", 10_000, 305_500),
+        ];
+        let mut muitos = com_itens(MAX_ITENS);
+        muitos.tributacao = simples(1_000_000, 1_000_000).tributacao;
+        for dados in [simples(5_000, 32_500), producao, atividades, tres, muitos] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }

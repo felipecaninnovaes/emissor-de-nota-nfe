@@ -13,7 +13,7 @@ use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
     Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item,
-    MAX_ITENS, ResponsavelTecnico, calcular_valores,
+    MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, calcular_valores,
 };
 
 /// Formas de pagamento oferecidas (`tPag`) e o texto da tela.
@@ -187,6 +187,7 @@ fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Re
             unidade: produto.unidade.clone(),
             quantidade_e4,
             valor_unitario_e4: preco_e4,
+            atividade_simples: nfe_core::AtividadeSimples::Revenda,
         });
     }
     Ok(itens)
@@ -243,7 +244,7 @@ pub fn montar(
             email: destinatario.email.clone(),
         },
         itens,
-        ibs_cbs,
+        tributacao: TributacaoIbsCbs::AnoTeste2026(ibs_cbs.clone()),
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: responsavel.cnpj.clone(),
             contato: responsavel.contato.clone(),
@@ -267,7 +268,7 @@ pub fn montar(
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
     // Os mesmos valores do XML: a revisão nunca diverge do que vai para a SEFAZ (spec 0004, CA8).
     let valores = calcular_valores(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
-    let ib = &dados.ibs_cbs;
+    let ib = &ibs_cbs;
     let tributos = vec![
         "ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned(),
         format!(
