@@ -48,6 +48,7 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Em Produção, a emissão a partir de 01/01/2029 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2029.
 
 ### Changed
+- O aplicativo passa a se chamar FCN Emissor NF-e (janela, tela da senha, menu e aviso de "já aberto"), e o repositório passa a ser `felipecaninnovaes/fcn-emissor-nfe`. A pasta e os arquivos de dados continuam os mesmos: a senha mestra, o banco e o cofre abrem como antes.
 - Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
 - Os produtos passam a aparecer em ordem de código (antes, de descrição).
 - No cadastro do emitente e do destinatário, o município é um campo só, que busca por nome ou código na tabela do IBGE (DTB 2025) e mostra "Nome/UF" abaixo dele. Ao salvar, o nome gravado é o oficial da tabela, e código fora dela é recusado; cadastros já gravados mantêm o nome até serem editados e salvos.

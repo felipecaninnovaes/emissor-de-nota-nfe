@@ -66,8 +66,8 @@ fn main() {
                     let _ = janela.hide();
                 }
                 app.dialog()
-                    .message("O Emissor NF-e já está aberto neste computador.")
-                    .title("Emissor NF-e")
+                    .message("O FCN Emissor NF-e já está aberto neste computador.")
+                    .title("FCN Emissor NF-e")
                     .kind(MessageDialogKind::Info)
                     .show(|_| std::process::exit(0));
                 return Ok(());

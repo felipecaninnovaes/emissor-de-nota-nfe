@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Emissor NF-e",
+  "productName": "FCN Emissor NF-e",
   "identifier": "br.emissor-nfe.app",
   "build": {
     "frontendDist": "ui"
@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Emissor de NF-e",
+        "title": "FCN Emissor NF-e",
         "width": 1280,
         "height": 820,
         "minWidth": 960,
@@ -31,7 +31,7 @@
       "icons/icon.ico"
     ],
     "publisher": "Felipe Canin Novaes",
-    "shortDescription": "Emissor de NF-e para uma ou várias empresas",
+    "shortDescription": "FCN Emissor NF-e: NF-e modelo 55 para uma ou várias empresas",
     "copyright": "Copyright (c) 2026 Felipe Canin Novaes — Licença AGPL-3.0",
     "category": "Business"
   }
