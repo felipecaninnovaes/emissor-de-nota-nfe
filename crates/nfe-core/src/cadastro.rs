@@ -203,6 +203,78 @@ impl fmt::Display for Crt {
     }
 }
 
+/// Código de atividade do Simples Nacional do item (`cAtivSN`, NT 2026.005; spec 0012, R3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum AtividadeSimples {
+    /// 01: revenda ou venda de mercadoria industrializada pelo contribuinte (Anexo I).
+    #[default]
+    Revenda,
+    /// 02: demais bens materiais, sem incidência de ICMS (Anexo I).
+    DemaisBens,
+    /// 03: mercadoria industrializada com incentivo na Zona Franca de Manaus (Anexo II).
+    IndustrializadaZfm,
+    /// 04: demais bens com industrialização incentivada na Zona Franca de Manaus, sem ICMS (Anexo II).
+    DemaisBensZfm,
+    /// 90: operação não tributável.
+    NaoTributavel,
+}
+
+impl AtividadeSimples {
+    pub const TODAS: [Self; 5] = [
+        Self::Revenda,
+        Self::DemaisBens,
+        Self::IndustrializadaZfm,
+        Self::DemaisBensZfm,
+        Self::NaoTributavel,
+    ];
+
+    pub fn codigo(self) -> &'static str {
+        match self {
+            Self::Revenda => "01",
+            Self::DemaisBens => "02",
+            Self::IndustrializadaZfm => "03",
+            Self::DemaisBensZfm => "04",
+            Self::NaoTributavel => "90",
+        }
+    }
+
+    pub fn descricao(self) -> &'static str {
+        match self {
+            Self::Revenda => "Revenda ou venda de mercadoria industrializada pelo contribuinte (Anexo I)",
+            Self::DemaisBens => "Demais bens materiais, sem incidência de ICMS (Anexo I)",
+            Self::IndustrializadaZfm => "Mercadoria industrializada com incentivo na Zona Franca de Manaus (Anexo II)",
+            Self::DemaisBensZfm => {
+                "Demais bens com industrialização incentivada na Zona Franca de Manaus, sem ICMS (Anexo II)"
+            }
+            Self::NaoTributavel => "Operação não tributável",
+        }
+    }
+}
+
+impl std::str::FromStr for AtividadeSimples {
+    type Err = ErroCadastro;
+    fn from_str(codigo: &str) -> Result<Self, Self::Err> {
+        Self::TODAS
+            .into_iter()
+            .find(|a| a.codigo() == codigo.trim())
+            .ok_or_else(|| erro("atividade no Simples", "escolha 01, 02, 03, 04 ou 90"))
+    }
+}
+
+impl TryFrom<String> for AtividadeSimples {
+    type Error = ErroCadastro;
+    fn try_from(codigo: String) -> Result<Self, Self::Error> {
+        codigo.parse()
+    }
+}
+
+impl From<AtividadeSimples> for String {
+    fn from(a: AtividadeSimples) -> String {
+        a.codigo().to_owned()
+    }
+}
+
 /// NCM com 8 dígitos (aceita `6109.10.00`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Ncm(String);
@@ -283,6 +355,28 @@ pub fn ie_do_destinatario(ind_ie_dest: u8, ie: Option<&str>) -> Result<Option<In
 /// Decimal positivo com vírgula ou ponto e até `casas` casas (no máximo 4), em décimos de
 /// milésimo (`"12,5"` → `125000`). Recusa zero, sinal, separador de milhar e casas a mais.
 pub fn decimal_e4(campo: &'static str, entrada: &str, casas: usize) -> Result<u64, ErroCadastro> {
+    let valor = decimal_e4_com_zero(campo, entrada, casas)?;
+    if valor == 0 {
+        return Err(erro(campo, "deve ser maior que zero"));
+    }
+    Ok(valor)
+}
+
+/// Alíquota em % com até 4 casas, de 0 a 100, em décimos de milésimo de ponto percentual
+/// (`"3,25"` → `32500`). Vazio é `None` (spec 0012, R2).
+pub fn aliquota_e4_opcional(campo: &'static str, entrada: &str) -> Result<Option<u32>, ErroCadastro> {
+    if entrada.trim().is_empty() {
+        return Ok(None);
+    }
+    let valor = decimal_e4_com_zero(campo, entrada, 4)?;
+    if valor > 100 * 10_000 {
+        return Err(erro(campo, "de 0 a 100"));
+    }
+    // Até 1.000.000: cabe em `u32`.
+    Ok(Some(u32::try_from(valor).map_err(|_| erro(campo, "de 0 a 100"))?))
+}
+
+fn decimal_e4_com_zero(campo: &'static str, entrada: &str, casas: usize) -> Result<u64, ErroCadastro> {
     debug_assert!(casas <= 4);
     let t = entrada.trim().replace(',', ".");
     let (inteira, fracao) = t.split_once('.').unwrap_or((&t, ""));
@@ -298,16 +392,45 @@ pub fn decimal_e4(campo: &'static str, entrada: &str, casas: usize) -> Result<u6
     }
     let inteira: u64 = inteira.parse().map_err(|_| erro(campo, "valor grande demais"))?;
     let fracao: u64 = format!("{fracao:0<4}").parse().unwrap_or(0);
-    let valor = inteira * 10_000 + fracao;
-    if valor == 0 {
-        return Err(erro(campo, "deve ser maior que zero"));
-    }
-    Ok(valor)
+    Ok(inteira * 10_000 + fracao)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 0012, CA7.
+    #[test]
+    fn aliquota_efetiva_de_0_a_100() {
+        let a = |t| aliquota_e4_opcional("alíquota", t);
+        assert_eq!(a("").unwrap(), None);
+        assert_eq!(a("  ").unwrap(), None);
+        assert_eq!(a("0").unwrap(), Some(0));
+        assert_eq!(a("100").unwrap(), Some(1_000_000));
+        assert_eq!(a("3,25").unwrap(), Some(32_500));
+        assert_eq!(a("0.5").unwrap(), Some(5_000));
+        assert_eq!(a("12,3456").unwrap(), Some(123_456));
+        for ruim in ["-1", "100,0001", "abc", "1,23456", "1.000,5"] {
+            assert_eq!(a(ruim).unwrap_err().campo, "alíquota", "{ruim}");
+        }
+    }
+
+    /// Spec 0012, CA9 (código fora da lista).
+    #[test]
+    fn atividade_simples_so_da_lista() {
+        assert_eq!(AtividadeSimples::default().codigo(), "01");
+        for a in AtividadeSimples::TODAS {
+            assert_eq!(a.codigo().parse::<AtividadeSimples>().unwrap(), a);
+        }
+        for ruim in ["05", "", "1", "001"] {
+            assert!(ruim.parse::<AtividadeSimples>().is_err(), "{ruim:?}");
+        }
+        assert_eq!(
+            serde_json::to_string(&AtividadeSimples::NaoTributavel).unwrap(),
+            "\"90\""
+        );
+        assert!(serde_json::from_str::<AtividadeSimples>("\"05\"").is_err());
+    }
 
     #[test]
     fn ncm_com_8_digitos() {
