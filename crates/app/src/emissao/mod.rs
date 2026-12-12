@@ -8,3 +8,4 @@ pub mod cancelamento;
 pub mod carta_correcao;
 pub mod desfecho;
 pub mod montagem;
+pub mod regras;

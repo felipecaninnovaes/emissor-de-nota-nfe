@@ -143,7 +143,7 @@ pub async fn preparar(estado: &Estado, empresa_id: i64, formulario: FormularioEm
     preparar_em(estado, empresa_id, formulario, Utc::now()).await
 }
 
-/// Como [`preparar`], com o relógio injetado (validade do certificado e barreira de 2027).
+/// Como [`preparar`], com o relógio injetado (validade do certificado, regras do IBS/CBS e barreira de 2029).
 pub async fn preparar_em(
     estado: &Estado,
     empresa_id: i64,
@@ -412,7 +412,7 @@ where
     reenviar_em(estado, empresa_id, nota_id, formulario, Utc::now(), validador, cliente).await
 }
 
-/// Como [`reenviar`], com o relógio injetado (validade do certificado e barreira de 2027).
+/// Como [`reenviar`], com o relógio injetado (validade do certificado, regras do IBS/CBS e barreira de 2029).
 pub async fn reenviar_em<S, F, V>(
     estado: &Estado,
     empresa_id: i64,
@@ -468,7 +468,7 @@ where
     if !motivos.is_empty() {
         return Err(motivos.join("; "));
     }
-    // Em Produção, a barreira de 2027 vale também para o reenvio.
+    // Em Produção, a barreira de 2029 vale também para o reenvio.
     let emissao = dh_emi(agora);
     barreira::exigir_regras_vigentes(nota.ambiente, emissao)?;
     let numero = NumeroNf::new(u64::from(nota.numero)).map_err(texto)?;

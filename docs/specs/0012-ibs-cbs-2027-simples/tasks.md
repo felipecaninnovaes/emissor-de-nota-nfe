@@ -58,3 +58,8 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T4, T5 e T6: entraram num commit só. A regra de 2027 em homologação, a exigência das alíquotas, o
+  aviso e a barreira de 2029 mexem nas mesmas funções de `montagem.rs` e nos mesmos testes de
+  `producao.rs` (os da barreira de 2027 viraram os de CA1, CA3 e CA14).
+- T4: CA12 também é coberto pelo serviço (`emissao::revisao_nao_grava`), e CA11 tem, além do
+  unitário, `emissao::ca11_aviso_de_aliquota_antiga_na_revisao`.

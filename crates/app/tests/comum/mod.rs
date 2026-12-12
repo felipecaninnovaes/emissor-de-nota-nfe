@@ -150,6 +150,9 @@ pub fn formulario_empresa() -> FormularioEmpresa {
         cep: "01310100".into(),
         ie: "110042490114".into(),
         crt: 1,
+        // Spec 0012: em homologação a nota sai com as regras de 2027, que exigem as duas.
+        aliquota_ibs_simples: Some("0,5".into()),
+        aliquota_cbs_simples: Some("3,25".into()),
         ..Default::default()
     }
 }

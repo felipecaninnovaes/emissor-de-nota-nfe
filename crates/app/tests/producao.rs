@@ -1,13 +1,15 @@
 //! Roteamento pelo ambiente no app (spec 0008, R2, R6, R7, R9, R11; CA2, CA9, CA10, CA13, CA15): emissão e
 //! status no ambiente do emitente, consulta e eventos no ambiente da nota, com a SEFAZ simulada
-//! gravando o ambiente pedido, e a barreira de 2027 com o relógio injetado. Nenhum teste fala com
+//! gravando o ambiente pedido, e, com o relógio injetado, a virada para as regras de 2027 e a
+//! barreira de 2029 (spec 0012). Nenhum teste fala com
 //! a SEFAZ de verdade.
 
 mod comum;
 
 use chrono::{DateTime, Utc};
 use comum::*;
-use emissor_nfe::emissao::barreira::MENSAGEM_2027;
+use emissor_nfe::emissao::barreira::MENSAGEM_2029;
+use emissor_nfe::emissao::montagem::SEM_ALIQUOTAS_DO_SIMPLES;
 use emissor_nfe::emissao::montagem::{Esperado, FormularioEmissao};
 use emissor_nfe::servicos::{cadastros, cancelamento, carta_correcao, empresas, notas, status};
 use nfe_db::Banco;
@@ -279,9 +281,12 @@ fn instante(texto: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(texto).unwrap().with_timezone(&Utc)
 }
 
-/// 01/01/2027 00:00 em Brasília e o minuto antes.
+/// 01/01/2027 00:00 em Brasília e o segundo antes (spec 0012, CA1).
 const MEIA_NOITE_2027: &str = "2027-01-01T00:00:00-03:00";
-const ULTIMO_MINUTO_2026: &str = "2026-12-31T23:59:00-03:00";
+const ULTIMO_SEGUNDO_2026: &str = "2026-12-31T23:59:59-03:00";
+/// 01/01/2029 00:00 em Brasília e o segundo antes (spec 0012, CA14).
+const MEIA_NOITE_2029: &str = "2029-01-01T00:00:00-03:00";
+const ULTIMO_SEGUNDO_2028: &str = "2028-12-31T23:59:59-03:00";
 
 fn producao(numero: u32) -> Esperado {
     Esperado {
@@ -298,99 +303,108 @@ fn dh_emi(lote: &str) -> DateTime<Utc> {
     instante(&lote[inicio..fim])
 }
 
-async fn certificado_valido_em_2027(c: &Cenario) {
+async fn certificado_valido_ate(c: &Cenario, momento: &str) {
     let vence = empresas::detalhe(&c.estado, c.empresa).await.unwrap().certificados[0].valido_ate;
-    assert!(
-        vence > instante("2027-01-02T00:00:00-03:00"),
-        "certificado de teste vence em {vence}"
-    );
+    assert!(vence > instante(momento), "certificado de teste vence em {vence}");
 }
 
-/// CA13: em Produção, à 00:00 de 01/01/2027 (Brasília), revisar e confirmar são recusados com a
-/// mensagem das regras de 2027, sem gravar nem enviar; às 23:59 de 31/12/2026 a emissão segue.
-#[tokio::test]
-async fn ca13_barreira_de_2027_na_emissao() {
-    let c = cenario("producao-ca13").await;
-    certificado_valido_em_2027(&c).await;
-    ativar(&c, Numeracao::INICIAL).await;
-    let meia_noite = instante(MEIA_NOITE_2027);
+/// Tira as alíquotas do Simples do emitente.
+async fn sem_aliquotas(c: &Cenario) {
+    let f = nfe_db::empresas::FormularioEmpresa {
+        aliquota_ibs_simples: None,
+        aliquota_cbs_simples: None,
+        ..formulario_empresa()
+    };
+    empresas::salvar(&c.estado, Some(c.empresa), f).await.unwrap();
+}
 
-    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), meia_noite)
-        .await
-        .unwrap_err();
-    assert_eq!(erro, MENSAGEM_2027);
-    let d = notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
+/// Revisa e confirma em Produção no instante dado; devolve a revisão, a nota e o lote enviado.
+async fn emitir_em(c: &Cenario, numero: u32, momento: &str) -> (Vec<String>, Nota, String) {
+    let agora = instante(momento);
+    let r = notas::preparar_em(&c.estado, c.empresa, formulario(c), agora)
         .await
         .unwrap();
-    assert!(!d.disponivel);
-    assert_eq!(d.motivos, [MENSAGEM_2027]);
-
     let sefaz = SefazSimulada::com(vec![autorizacao()]);
-    let erro = notas::confirmar_em(
-        &c.estado,
-        c.empresa,
-        formulario(&c),
-        producao(1),
-        meia_noite,
-        &ValidadorAceita,
-        sefaz.cliente(),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(erro, MENSAGEM_2027);
-    assert!(sefaz.pedidos.borrow().is_empty());
-    assert!(sefaz.ambientes.borrow().is_empty());
-    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
-    assert_eq!(
-        banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap(),
-        Numeracao::INICIAL
-    );
-
-    let antes = instante(ULTIMO_MINUTO_2026);
-    let r = notas::preparar_em(&c.estado, c.empresa, formulario(&c), antes)
-        .await
-        .unwrap();
-    assert_eq!((r.ambiente, r.numero), (Ambiente::Producao, 1));
-    assert!(
-        notas::disponibilidade_em(&c.estado, c.empresa, antes)
-            .await
-            .unwrap()
-            .disponivel
-    );
     let nota = notas::confirmar_em(
         &c.estado,
         c.empresa,
-        formulario(&c),
-        producao(1),
-        antes,
+        formulario(c),
+        producao(numero),
+        agora,
         &ValidadorAceita,
         sefaz.cliente(),
     )
     .await
-    .unwrap();
+    .unwrap()
+    .valor;
     assert_eq!(nota.situacao, Situacao::Autorizada);
-    assert_eq!(dh_emi(&sefaz.pedido(0)), antes, "o dhEmi sai do relógio injetado");
+    let lote = sefaz.pedido(0);
+    assert_eq!(dh_emi(&lote), agora, "o dhEmi sai do relógio injetado");
+    (r.tributos, nota, lote)
 }
 
-/// CA13: o reenvio de uma rejeitada de Produção em 2027 também é recusado, sem nova tentativa.
+/// Spec 0012, CA1 e CA10: em Produção, a nota de 31/12/2026 23:59:59 sai com as regras de 2026,
+/// mesmo sem as alíquotas do Simples; a de 01/01/2027 00:00 (Brasília) exige as alíquotas e sai com
+/// o `gTribSN`.
 #[tokio::test]
-async fn ca13_barreira_de_2027_no_reenvio() {
-    let c = cenario("producao-ca13-reenvio").await;
-    certificado_valido_em_2027(&c).await;
+async fn ca1_virada_de_2027_em_producao() {
+    let c = cenario("producao-0012-ca1").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
     ativar(&c, Numeracao::INICIAL).await;
+    sem_aliquotas(&c).await;
+
+    let (tributos, _, lote) = emitir_em(&c, 1, ULTIMO_SEGUNDO_2026).await;
+    assert!(tributos.contains(&"CBS 0,9%: R$ 0,90".to_owned()), "{tributos:?}");
+    assert!(lote.contains("<gIBSCBS>") && !lote.contains("gTribSN") && !lote.contains("cAtivSN"));
+
+    let meia_noite = instante(MEIA_NOITE_2027);
+    assert!(
+        notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
+            .await
+            .unwrap()
+            .disponivel,
+        "2027 não tem mais barreira"
+    );
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), meia_noite)
+        .await
+        .unwrap_err();
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
+
+    empresas::salvar(&c.estado, Some(c.empresa), formulario_empresa())
+        .await
+        .unwrap();
+    let (tributos, _, lote) = emitir_em(&c, 2, MEIA_NOITE_2027).await;
+    assert!(
+        tributos.contains(&"CBS no Simples (3,25%): R$ 3,25".to_owned()),
+        "{tributos:?}"
+    );
+    assert!(lote.contains("<gTribSN><gIBSSN><pIBSSN>0.5000</pIBSSN><vIBSSN>0.50</vIBSSN></gIBSSN>"));
+    assert!(lote.contains("<cAtivSN>01</cAtivSN>") && !lote.contains("<gIBSCBS>"));
+    assert!(lote.contains("<tpAmb>1</tpAmb>"));
+}
+
+/// Spec 0012, CA3: a rejeitada de Produção de 2026, reenviada em 2027, sai com as regras de 2027 e
+/// exige as alíquotas do emitente.
+#[tokio::test]
+async fn ca3_reenvio_de_2026_em_2027() {
+    let c = cenario("producao-0012-ca3").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    sem_aliquotas(&c).await;
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
     let rejeitada = notas::confirmar_em(
         &c.estado,
         c.empresa,
         formulario(&c),
         producao(1),
-        instante(ULTIMO_MINUTO_2026),
+        instante(ULTIMO_SEGUNDO_2026),
         &ValidadorAceita,
         sefaz.cliente(),
     )
     .await
     .unwrap();
     assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+    assert!(sefaz.pedido(0).contains("<gIBSCBS>"));
 
     let sefaz = SefazSimulada::default();
     let erro = notas::reenviar_em(
@@ -404,20 +418,122 @@ async fn ca13_barreira_de_2027_no_reenvio() {
     )
     .await
     .unwrap_err();
-    assert_eq!(erro, MENSAGEM_2027);
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
     assert!(sefaz.pedidos.borrow().is_empty());
     assert_eq!(
         notas::detalhe(&c.estado, rejeitada.id).await.unwrap().tentativas.len(),
         1
     );
+
+    empresas::salvar(&c.estado, Some(c.empresa), formulario_empresa())
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let nota = notas::reenviar_em(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        instante(MEIA_NOITE_2027),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!((nota.situacao, nota.numero), (Situacao::Autorizada, 1));
+    let lote = sefaz.pedido(0);
+    assert!(lote.contains("<gTribSN>") && lote.contains("<cAtivSN>01</cAtivSN>"));
 }
 
-/// CA13: em homologação, 2027 não é barrado.
+/// Spec 0012, CA14: em Produção, 31/12/2028 23:59:59 ainda emite; à 00:00 de 01/01/2029
+/// (Brasília), revisar e confirmar são recusados com a mensagem das regras de 2029, sem gravar nem
+/// enviar.
 #[tokio::test]
-async fn ca13_homologacao_em_2027_segue() {
-    let c = cenario("producao-ca13-homologacao").await;
-    certificado_valido_em_2027(&c).await;
-    let meia_noite = instante(MEIA_NOITE_2027);
+async fn ca14_barreira_de_2029_na_emissao() {
+    let c = cenario("producao-0012-ca14").await;
+    certificado_valido_ate(&c, "2029-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let meia_noite = instante(MEIA_NOITE_2029);
+
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), meia_noite)
+        .await
+        .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2029);
+    let d = notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
+        .await
+        .unwrap();
+    assert!(!d.disponivel);
+    assert_eq!(d.motivos, [MENSAGEM_2029]);
+
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let erro = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        meia_noite,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2029);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(sefaz.ambientes.borrow().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
+    assert_eq!(
+        banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap(),
+        Numeracao::INICIAL
+    );
+
+    let (_, nota, lote) = emitir_em(&c, 1, ULTIMO_SEGUNDO_2028).await;
+    assert_eq!(nota.ambiente, Ambiente::Producao);
+    assert!(lote.contains("<gTribSN>"));
+}
+
+/// Spec 0012, CA14: o reenvio de uma rejeitada de Produção em 2029 também é recusado.
+#[tokio::test]
+async fn ca14_barreira_de_2029_no_reenvio() {
+    let c = cenario("producao-0012-ca14-reenvio").await;
+    certificado_valido_ate(&c, "2029-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
+    let rejeitada = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        instante(ULTIMO_SEGUNDO_2028),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+
+    let sefaz = SefazSimulada::default();
+    let erro = notas::reenviar_em(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        instante(MEIA_NOITE_2029),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, MENSAGEM_2029);
+    assert!(sefaz.pedidos.borrow().is_empty());
+}
+
+/// Spec 0012, CA14: em homologação, 2029 não é barrado.
+#[tokio::test]
+async fn ca14_homologacao_em_2029_segue() {
+    let c = cenario("producao-0012-ca14-homologacao").await;
+    certificado_valido_ate(&c, "2029-01-02T00:00:00-03:00").await;
+    let meia_noite = instante(MEIA_NOITE_2029);
     assert!(
         notas::disponibilidade_em(&c.estado, c.empresa, meia_noite)
             .await

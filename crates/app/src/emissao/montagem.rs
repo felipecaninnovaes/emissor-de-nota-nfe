@@ -2,7 +2,7 @@
 //! confere antes do envio (spec 0003, R5 e R6; spec 0004, R3 e R4). Nada aqui grava: o número é só
 //! lido.
 
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
 use nfe_core::{Ambiente, CodigoNumerico, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
@@ -12,9 +12,11 @@ use nfe_db::produtos::Produto;
 use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
-    Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item,
-    MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, calcular_valores,
+    Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IbsCbsSimples,
+    Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores, calcular_valores,
 };
+
+use crate::emissao::regras::{self, Regras};
 
 /// Formas de pagamento oferecidas (`tPag`) e o texto da tela.
 pub const FORMAS_DE_PAGAMENTO: &[(&str, &str)] = &[
@@ -27,6 +29,10 @@ pub const FORMAS_DE_PAGAMENTO: &[(&str, &str)] = &[
 ];
 
 pub const NATUREZA_PADRAO: &str = "Venda de mercadoria";
+
+/// Recusa da nota com as regras de 2027 quando o emitente não tem as alíquotas (spec 0012, R6).
+pub const SEM_ALIQUOTAS_DO_SIMPLES: &str =
+    "informe as alíquotas efetivas do IBS e da CBS no Simples no cadastro do emitente";
 
 /// Uma linha de item da emissão (spec 0004, R3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +95,8 @@ pub struct Revisao {
     pub consumidor_final: bool,
     /// Tributos fixos desta fatia, já em texto.
     pub tributos: Vec<String>,
+    /// Avisos que não impedem a emissão (spec 0012, R7).
+    pub avisos: Vec<String>,
 }
 
 /// O que a revisão mostrou e a confirmação confere: revisada num ambiente, numa série ou com um
@@ -187,10 +195,80 @@ fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Re
             unidade: produto.unidade.clone(),
             quantidade_e4,
             valor_unitario_e4: preco_e4,
-            atividade_simples: nfe_core::AtividadeSimples::Revenda,
+            atividade_simples: produto.atividade_simples,
         });
     }
     Ok(itens)
+}
+
+/// IBS e CBS da nota pelas regras do ambiente e do `dhEmi` (spec 0012, R1). Com as de 2027, o
+/// emitente precisa das duas alíquotas efetivas (R6).
+fn tributacao(
+    empresa: &Empresa,
+    ambiente: Ambiente,
+    emissao: DateTime<FixedOffset>,
+) -> Result<TributacaoIbsCbs, String> {
+    match regras::regras_ibs_cbs(ambiente, emissao) {
+        Regras::AnoTeste2026 => Ok(TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026())),
+        Regras::Simples2027 => match (empresa.p_ibs_sn_e4, empresa.p_cbs_sn_e4) {
+            (Some(ibs), Some(cbs)) => Ok(TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(ibs, cbs))),
+            _ => Err(SEM_ALIQUOTAS_DO_SIMPLES.into()),
+        },
+    }
+}
+
+/// As linhas de tributos da revisão, com os mesmos valores do XML (R8 da spec 0012).
+fn tributos(tributacao: &TributacaoIbsCbs, valores: &Valores) -> Vec<String> {
+    let mut linhas = vec!["ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned()];
+    match tributacao {
+        TributacaoIbsCbs::AnoTeste2026(ib) => linhas.extend([
+            format!(
+                "IBS estadual {}: R$ {}",
+                percentual(ib.p_ibs_uf_e4),
+                reais(valores.v_ibs_uf)
+            ),
+            format!(
+                "IBS municipal {}: R$ {}",
+                percentual(ib.p_ibs_mun_e4),
+                reais(valores.v_ibs_mun)
+            ),
+            format!("CBS {}: R$ {}", percentual(ib.p_cbs_e4), reais(valores.v_cbs)),
+        ]),
+        TributacaoIbsCbs::Simples(sn) => linhas.extend([
+            format!(
+                "IBS no Simples ({}): R$ {}",
+                percentual(sn.p_ibs_sn_e4),
+                reais(valores.v_ibs)
+            ),
+            format!(
+                "CBS no Simples ({}): R$ {}",
+                percentual(sn.p_cbs_sn_e4),
+                reais(valores.v_cbs)
+            ),
+        ]),
+    }
+    linhas.push("PIS e COFINS: CST 49; CFOP 5102".to_owned());
+    linhas
+}
+
+/// Aviso de R7 (spec 0012): as alíquotas mudaram pela última vez num mês anterior ao do `dhEmi`,
+/// os dois no horário de Brasília. Sem data gravada não há aviso (sem alíquotas, R6 já recusa).
+fn aviso_de_aliquota_antiga(alteradas_em: Option<&str>, emissao: DateTime<FixedOffset>) -> Option<String> {
+    // A data é gravada pelo próprio app (`data_gravada`); se não ler, não há o que comparar.
+    let alteradas = DateTime::parse_from_rfc3339(alteradas_em?)
+        .ok()?
+        .with_timezone(&regras::brasilia());
+    let emissao = emissao.with_timezone(&regras::brasilia());
+    let mes = |d: DateTime<FixedOffset>| (d.year(), d.month());
+    (mes(alteradas) < mes(emissao)).then(|| {
+        format!(
+            "as alíquotas efetivas do IBS e da CBS no Simples foram alteradas pela última vez em {}; confira com a \
+             contabilidade se ainda valem para {:02}/{}",
+            alteradas.format("%d/%m/%Y"),
+            emissao.month(),
+            emissao.year()
+        )
+    })
 }
 
 /// Monta a NF-e de `ambiente` com `serie`, `numero` e `cnf`. `produtos` vem na ordem das linhas do formulário.
@@ -225,7 +303,7 @@ pub fn montar(
         DocumentoPessoa::Cnpj(c) => DocumentoDestinatario::Cnpj(c.clone()),
         DocumentoPessoa::Cpf(c) => DocumentoDestinatario::Cpf(c.clone()),
     };
-    let ibs_cbs = IbsCbs::ano_teste_2026();
+    let tributacao = tributacao(empresa, ambiente, emissao)?;
     let dados = DadosNfe {
         ambiente,
         emitente: Emitente {
@@ -244,7 +322,7 @@ pub fn montar(
             email: destinatario.email.clone(),
         },
         itens,
-        tributacao: TributacaoIbsCbs::AnoTeste2026(ibs_cbs.clone()),
+        tributacao,
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: responsavel.cnpj.clone(),
             contato: responsavel.contato.clone(),
@@ -268,22 +346,13 @@ pub fn montar(
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
     // Os mesmos valores do XML: a revisão nunca diverge do que vai para a SEFAZ (spec 0004, CA8).
     let valores = calcular_valores(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
-    let ib = &ibs_cbs;
-    let tributos = vec![
-        "ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned(),
-        format!(
-            "IBS estadual {}: R$ {}",
-            percentual(ib.p_ibs_uf_e4),
-            reais(valores.v_ibs_uf)
-        ),
-        format!(
-            "IBS municipal {}: R$ {}",
-            percentual(ib.p_ibs_mun_e4),
-            reais(valores.v_ibs_mun)
-        ),
-        format!("CBS {}: R$ {}", percentual(ib.p_cbs_e4), reais(valores.v_cbs)),
-        "PIS e COFINS: CST 49; CFOP 5102".to_owned(),
-    ];
+    let tributos = tributos(&dados.tributacao, &valores);
+    let avisos = match dados.tributacao {
+        TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
+            .into_iter()
+            .collect(),
+        TributacaoIbsCbs::AnoTeste2026(_) => Vec::new(),
+    };
     let itens_revisao = dados
         .itens
         .iter()
@@ -315,6 +384,7 @@ pub fn montar(
             forma_pagamento: format!("{} — {forma}", formulario.forma_pagamento),
             consumidor_final: formulario.consumidor_final,
             tributos,
+            avisos,
         },
         dados,
     })
@@ -378,6 +448,64 @@ mod tests {
         // O formato antigo, sem `itens`, não é mais aceito: só a migração o converte.
         let antigo = include_str!("../../../nfe-db/tests/fixtures/formulario-1-item.json");
         assert!(serde_json::from_str::<FormularioEmissao>(antigo).is_err());
+    }
+
+    fn em(texto: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(texto).unwrap()
+    }
+
+    /// Spec 0012, CA11: alíquotas mudadas em 20/12/2026 avisam numa nota de 05/01/2027, e não numa
+    /// de 25/12/2026; o mês é o de Brasília.
+    #[test]
+    fn aviso_de_aliquota_antiga_pelo_mes() {
+        let dezembro = Some("2026-12-20T15:00:00Z");
+        let aviso = aviso_de_aliquota_antiga(dezembro, em("2027-01-05T10:00:00-03:00")).unwrap();
+        assert!(
+            aviso.contains("20/12/2026") && aviso.contains("contabilidade") && aviso.contains("01/2027"),
+            "{aviso}"
+        );
+        assert_eq!(
+            aviso_de_aliquota_antiga(dezembro, em("2026-12-25T10:00:00-03:00")),
+            None
+        );
+        assert_eq!(
+            aviso_de_aliquota_antiga(dezembro, em("2026-12-31T23:59:59-03:00")),
+            None
+        );
+        // 01/01 às 02:00 UTC ainda é 31/12 em Brasília: avisa em janeiro. Às 03:30 UTC já é janeiro.
+        assert!(aviso_de_aliquota_antiga(Some("2027-01-01T02:00:00Z"), em("2027-01-01T00:00:00-03:00")).is_some());
+        assert_eq!(
+            aviso_de_aliquota_antiga(Some("2027-01-01T03:30:00Z"), em("2027-01-31T10:00:00-03:00")),
+            None
+        );
+        assert_eq!(aviso_de_aliquota_antiga(None, em("2027-01-05T10:00:00-03:00")), None);
+    }
+
+    /// Spec 0012, R8: as linhas da revisão no Simples e no ano-teste.
+    #[test]
+    fn linhas_de_tributos_por_regra() {
+        let valores = Valores {
+            itens: Vec::new(),
+            v_prod: 10_000,
+            v_ibs_uf: 0,
+            v_ibs_mun: 0,
+            v_ibs: 50,
+            v_cbs: 325,
+        };
+        let simples = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(5_000, 32_500));
+        assert_eq!(
+            tributos(&simples, &valores),
+            [
+                "ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)",
+                "IBS no Simples (0,5%): R$ 0,50",
+                "CBS no Simples (3,25%): R$ 3,25",
+                "PIS e COFINS: CST 49; CFOP 5102",
+            ]
+        );
+        let ano_teste = TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026());
+        let linhas = tributos(&ano_teste, &valores);
+        assert_eq!(linhas.len(), 5);
+        assert!(linhas[1].starts_with("IBS estadual 0,1%") && linhas[3].starts_with("CBS 0,9%"));
     }
 
     #[test]

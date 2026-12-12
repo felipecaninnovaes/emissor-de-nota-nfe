@@ -115,11 +115,21 @@ async fn revisao_nao_grava() {
     assert_eq!(r.valor_total_centavos, 10_000);
     assert_eq!(r.destinatario, "Maria & Filhos <Teste>");
     assert_eq!(r.forma_pagamento, "17 — PIX");
+    // Spec 0012, CA12: em homologação, as linhas do Simples no lugar do IBS estadual, municipal e CBS.
     assert!(
-        r.tributos.iter().any(|t| t.starts_with("CBS 0,9%: R$ 0,90")),
+        r.tributos.contains(&"IBS no Simples (0,5%): R$ 0,50".to_owned())
+            && r.tributos.contains(&"CBS no Simples (3,25%): R$ 3,25".to_owned()),
         "{:?}",
         r.tributos
     );
+    assert!(
+        !r.tributos.iter().any(|t| t.starts_with("IBS estadual")
+            || t.starts_with("IBS municipal")
+            || (t.starts_with("CBS ") && !t.starts_with("CBS no Simples"))),
+        "{:?}",
+        r.tributos
+    );
+    assert_eq!((r.ibs_centavos, r.cbs_centavos), (50, 325));
     // "Cancelar" é simplesmente não confirmar.
     assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
     assert_eq!(proximo(&c).await, 1);
@@ -220,10 +230,15 @@ async fn revisao_com_tres_linhas() {
     let valores: Vec<u64> = r.itens.iter().map(|i| i.valor_centavos).collect();
     assert_eq!(valores, [33, 12_500, 100]);
     assert_eq!(r.valor_total_centavos, 12_633);
-    // CBS 0,9% por item: 0,00 + 1,13 (1,125) + 0,01 (0,009); IBS estadual 0,1%: 0,00 + 0,13 + 0,00.
-    assert_eq!(r.cbs_centavos, 114);
-    assert_eq!(r.ibs_centavos, 13);
-    assert!(r.tributos.iter().any(|t| t == "CBS 0,9%: R$ 1,14"), "{:?}", r.tributos);
+    // Simples (spec 0012), por item: CBS 3,25% = 0,01 (0,010725) + 4,06 (4,0625) + 0,03 (0,0325);
+    // IBS 0,5% = 0,00 (0,00165) + 0,63 (0,625) + 0,01 (0,005).
+    assert_eq!(r.cbs_centavos, 410);
+    assert_eq!(r.ibs_centavos, 64);
+    assert!(
+        r.tributos.iter().any(|t| t == "CBS no Simples (3,25%): R$ 4,10"),
+        "{:?}",
+        r.tributos
+    );
 
     // O XML enviado traz os mesmos totais.
     let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
@@ -241,11 +256,82 @@ async fn revisao_com_tres_linhas() {
     let lote = sefaz.pedidos.borrow()[0].1.clone();
     for trecho in [
         "<vNF>126.33</vNF>",
-        "<vCBS>1.14</vCBS><vCredPres>",
-        "<vIBS>0.13</vIBS><vCredPres>",
+        "<gTribSN><vIBSSN>0.64</vIBSSN><vCBSSN>4.10</vCBSSN></gTribSN></IBSCBSTot>",
+        "<cAtivSN>01</cAtivSN>",
     ] {
         assert!(lote.contains(trecho), "{trecho}");
     }
+}
+
+/// Spec 0012, CA10: com as regras de 2027 (homologação) e o emitente sem a alíquota da CBS, revisar
+/// e confirmar são recusados com a mensagem de R6, sem reservar número nem falar com a SEFAZ.
+#[tokio::test]
+async fn ca10_sem_aliquota_nada_reserva() {
+    use emissor_nfe::emissao::montagem::SEM_ALIQUOTAS_DO_SIMPLES;
+    use emissor_nfe::servicos::empresas;
+    let c = cenario("emissao-0012-ca10").await;
+    let sem_cbs = nfe_db::empresas::FormularioEmpresa {
+        aliquota_cbs_simples: None,
+        ..formulario_empresa()
+    };
+    empresas::salvar(&c.estado, Some(c.empresa), sem_cbs).await.unwrap();
+
+    let erro = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap_err();
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let erro = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        comum::esperado(1),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert!(sefaz.ambientes.borrow().is_empty());
+    assert!(notas::listar(&c.estado, c.empresa, None).await.unwrap().is_empty());
+    assert_eq!(proximo(&c).await, 1);
+}
+
+/// Spec 0012, CA11 (serviço): alíquotas mudadas num mês anterior ao do `dhEmi` trazem o aviso na
+/// revisão, que continua liberada; no mesmo mês, não.
+#[tokio::test]
+async fn ca11_aviso_de_aliquota_antiga_na_revisao() {
+    use chrono::{DateTime, Utc};
+    let c = cenario("emissao-0012-ca11").await;
+    let instante = |t: &str| DateTime::parse_from_rfc3339(t).unwrap().with_timezone(&Utc);
+    let banco = c.estado.sessao().unwrap().banco.clone();
+    let mudada = nfe_db::empresas::NovaEmpresa::de_formulario(nfe_db::empresas::FormularioEmpresa {
+        aliquota_ibs_simples: Some("0,6".into()),
+        ..formulario_empresa()
+    })
+    .unwrap();
+    banco
+        .atualizar_empresa_em(c.empresa, &mudada, instante("2026-12-20T12:00:00Z"))
+        .await
+        .unwrap();
+    let vence = emissor_nfe::servicos::empresas::detalhe(&c.estado, c.empresa)
+        .await
+        .unwrap()
+        .certificados[0]
+        .valido_ate;
+    assert!(
+        vence > instante("2027-01-06T00:00:00Z"),
+        "certificado de teste vence em {vence}"
+    );
+
+    let r = notas::preparar_em(&c.estado, c.empresa, formulario(&c), instante("2027-01-05T13:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(r.avisos.len(), 1, "{:?}", r.avisos);
+    assert!(r.avisos[0].contains("20/12/2026"), "{:?}", r.avisos);
+    let r = notas::preparar_em(&c.estado, c.empresa, formulario(&c), instante("2026-12-25T13:00:00Z"))
+        .await
+        .unwrap();
+    assert!(r.avisos.is_empty(), "{:?}", r.avisos);
 }
 
 /// CA11: NF-e recusada no XSD não vai à SEFAZ nem consome número.
