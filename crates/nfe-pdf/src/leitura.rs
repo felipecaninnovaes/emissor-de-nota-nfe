@@ -90,9 +90,12 @@ pub struct Totais {
     pub v_icms_mono: Option<String>,
     pub q_bc_mono_reten: Option<String>,
     pub v_icms_mono_reten: Option<String>,
+    /// `gCBS/vCBS` ou, no Simples de 2027, `gTribSN/vCBSSN` (spec 0012, R9).
     pub v_cbs: String,
     pub v_ibs_uf: String,
     pub v_ibs_mun: String,
+    /// `gTribSN/vIBSSN` do `IBSCBSTot`: só na nota do Simples de 2027.
+    pub v_ibs_sn: Option<String>,
     pub v_is: String,
     pub v_ibs_mono: Option<String>,
     pub v_cbs_mono: Option<String>,
@@ -158,8 +161,11 @@ pub struct ItemDanfe {
     pub ibs_uf_valor: String,
     pub ibs_mun_aliquota: String,
     pub ibs_mun_valor: String,
+    /// `pCBS` (ou `pAliqEfet`) ou, no Simples de 2027, `pCBSSN`.
     pub cbs_aliquota: String,
     pub cbs_valor: String,
+    /// `gTribSN/gIBSSN` (`pIBSSN`, `vIBSSN`): só no item do Simples de 2027 (spec 0012, R9).
+    pub ibs_sn: Option<(String, String)>,
     pub is_bc: String,
     pub is_aliquota: String,
     pub is_valor: String,
@@ -235,6 +241,9 @@ fn item(det: Node<'_, '_>) -> ItemDanfe {
     let uf = g.and_then(|n| achar(n, &["gIBSUF"]));
     let mun = g.and_then(|n| achar(n, &["gIBSMun"]));
     let cbs = g.and_then(|n| achar(n, &["gCBS"]));
+    // Simples de 2027 (spec 0012): `gTribSN` no lugar do `gIBSCBS`.
+    let sn = ibscbs.and_then(|n| achar(n, &["gTribSN"]));
+    let cbs_sn = sn.and_then(|n| achar(n, &["gCBSSN"]));
     let is = imposto.and_then(|i| achar(i, &["IS"]));
     ItemDanfe {
         codigo: p("cProd"),
@@ -260,8 +269,15 @@ fn item(det: Node<'_, '_>) -> ItemDanfe {
         ibs_uf_valor: texto_em(uf, &["vIBSUF"]),
         ibs_mun_aliquota: aliquota_ibs_cbs(mun, "pIBSMun"),
         ibs_mun_valor: texto_em(mun, &["vIBSMun"]),
-        cbs_aliquota: aliquota_ibs_cbs(cbs, "pCBS"),
-        cbs_valor: texto_em(cbs, &["vCBS"]),
+        cbs_aliquota: match cbs_sn {
+            Some(_) => texto_em(cbs_sn, &["pCBSSN"]),
+            None => aliquota_ibs_cbs(cbs, "pCBS"),
+        },
+        cbs_valor: match cbs_sn {
+            Some(_) => texto_em(cbs_sn, &["vCBSSN"]),
+            None => texto_em(cbs, &["vCBS"]),
+        },
+        ibs_sn: sn.map(|n| (texto(n, &["gIBSSN", "pIBSSN"]), texto(n, &["gIBSSN", "vIBSSN"]))),
         is_bc: texto_em(is, &["vBCIS"]),
         is_aliquota: texto_em(is, &["pIS"]),
         is_valor: texto_em(is, &["vIS"]),
@@ -272,6 +288,7 @@ fn totais(total: Option<Node<'_, '_>>) -> Totais {
     let icms = total.and_then(|t| achar(t, &["ICMSTot"]));
     let ibscbs = total.and_then(|t| achar(t, &["IBSCBSTot"]));
     let mono = ibscbs.and_then(|t| achar(t, &["gMono"]));
+    let sn = ibscbs.and_then(|t| achar(t, &["gTribSN"]));
     let i = |c: &str| texto_em(icms, &[c]);
     let io = |c: &str| icms.and_then(|n| opcional(n, &[c]));
     let mo = |c: &str| mono.and_then(|n| opcional(n, &[c]));
@@ -295,9 +312,13 @@ fn totais(total: Option<Node<'_, '_>>) -> Totais {
         v_icms_mono: io("vICMSMono"),
         q_bc_mono_reten: io("qBCMonoReten"),
         v_icms_mono_reten: io("vICMSMonoReten"),
-        v_cbs: texto_em(ibscbs, &["gCBS", "vCBS"]),
+        v_cbs: match sn {
+            Some(_) => texto_em(sn, &["vCBSSN"]),
+            None => texto_em(ibscbs, &["gCBS", "vCBS"]),
+        },
         v_ibs_uf: texto_em(ibscbs, &["gIBS", "gIBSUF", "vIBSUF"]),
         v_ibs_mun: texto_em(ibscbs, &["gIBS", "gIBSMun", "vIBSMun"]),
+        v_ibs_sn: sn.map(|n| texto(n, &["vIBSSN"])),
         v_is: texto_em(total, &["ISTot", "vIS"]),
         v_ibs_mono: mo("vIBSMono"),
         v_cbs_mono: mo("vCBSMono"),
@@ -450,6 +471,50 @@ pub(crate) mod tests {
             "<pCBS>0.9000</pCBS><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>0.3600</pAliqEfet></gRed>",
         )
         .replace("</imposto>", "</imposto><infAdProd>Lote 42</infAdProd>")
+    }
+
+    /// [`PROC`] como sai com as regras de 2027 no Simples (spec 0012, CA4 e CA6): `cAtivSN`,
+    /// `gTribSN` com IBS 0,5% e CBS 3,25% no item e nos totais, sem `gIBSCBS`, `gIBS` e `gCBS`.
+    pub(crate) fn proc_simples_2027() -> String {
+        let item_de = PROC.find("<gIBSCBS>").unwrap();
+        let item_ate = PROC.find("</gIBSCBS>").unwrap() + "</gIBSCBS>".len();
+        let tot_de = PROC.find("<gIBS><gIBSUF>").unwrap();
+        let tot_ate = PROC.find("</IBSCBSTot>").unwrap();
+        format!(
+            "{}{}{}{}{}",
+            &PROC[..item_de],
+            "<gTribSN><gIBSSN><pIBSSN>0.5000</pIBSSN><vIBSSN>0.50</vIBSSN></gIBSSN><gCBSSN><pCBSSN>3.2500</pCBSSN><vCBSSN>3.25</vCBSSN></gCBSSN></gTribSN>",
+            &PROC[item_ate..tot_de],
+            "<gTribSN><vIBSSN>0.50</vIBSSN><vCBSSN>3.25</vCBSSN></gTribSN>",
+            &PROC[tot_ate..],
+        )
+        .replace("<vProd>100.00</vProd></prod>", "<vProd>100.00</vProd><indTot>1</indTot><cAtivSN>01</cAtivSN></prod>")
+    }
+
+    /// Spec 0012, CA13: o item e os totais do Simples de 2027 vêm do `gTribSN`; IBS UF e MUN ficam
+    /// vazios, sem dedução. A nota de 2026 não traz o `gTribSN`.
+    #[test]
+    fn le_trib_sn() {
+        let d = ler(&proc_simples_2027()).unwrap();
+        let it = &d.itens[0];
+        assert_eq!(it.ibs_sn, Some(("0.5000".into(), "0.50".into())));
+        assert_eq!((it.cbs_aliquota.as_str(), it.cbs_valor.as_str()), ("3.2500", "3.25"));
+        assert_eq!(it.c_class_trib, "000001");
+        for v in [
+            &it.ibs_uf_aliquota,
+            &it.ibs_uf_valor,
+            &it.ibs_mun_aliquota,
+            &it.ibs_mun_valor,
+            &it.ibs_cbs_bc,
+        ] {
+            assert!(v.is_empty(), "{v}");
+        }
+        let t = &d.totais;
+        assert_eq!(t.v_ibs_sn.as_deref(), Some("0.50"));
+        assert_eq!(t.v_cbs, "3.25");
+        assert!(t.v_ibs_uf.is_empty() && t.v_ibs_mun.is_empty());
+        let d = ler(PROC).unwrap();
+        assert_eq!((d.itens[0].ibs_sn.as_ref(), d.totais.v_ibs_sn.as_ref()), (None, None));
     }
 
     #[test]

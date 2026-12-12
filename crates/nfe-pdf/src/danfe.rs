@@ -213,23 +213,37 @@ fn bases(it: &ItemDanfe) -> Vec<Linha> {
     .collect()
 }
 
+/// Rótulo e texto do IBS estadual do item: no Simples de 2027, o "IBS SN" do `gTribSN` no lugar
+/// do "IBS UF" (spec 0012, R9); `parte` escolhe a alíquota ou o valor.
+fn ibs_do_item<'a>(it: &'a ItemDanfe, parte: fn(&(String, String)) -> &String, uf: &'a str) -> (&'static str, &'a str) {
+    match &it.ibs_sn {
+        Some(sn) => ("IBS SN", parte(sn).as_str()),
+        None => ("IBS UF", uf),
+    }
+}
+
 fn aliquotas(it: &ItemDanfe) -> Vec<Linha> {
     let a = formato::aliquota;
+    let (ibs, aliquota) = ibs_do_item(it, |sn| &sn.0, &it.ibs_uf_aliquota);
     vec![
         Linha::Pontilhado(vec![("ICMS", a(&it.icms_aliquota)), ("CBS", a(&it.cbs_aliquota))]),
-        Linha::Pontilhado(vec![("IBS UF", a(&it.ibs_uf_aliquota)), ("IPI", a(&it.ipi_aliquota))]),
+        Linha::Pontilhado(vec![(ibs, a(aliquota)), ("IPI", a(&it.ipi_aliquota))]),
         Linha::Pontilhado(vec![("IBS MUN", a(&it.ibs_mun_aliquota)), ("IS", a(&it.is_aliquota))]),
     ]
 }
 
 fn valores(it: &ItemDanfe) -> Vec<Linha> {
     let d = formato::decimal;
+    let (ibs, valor) = ibs_do_item(it, |sn| &sn.1, &it.ibs_uf_valor);
     vec![
         Linha::Pontilhado(vec![("ICMS", d(&it.icms_valor)), ("CBS", d(&it.cbs_valor))]),
-        Linha::Pontilhado(vec![("IBS UF", d(&it.ibs_uf_valor)), ("IPI", d(&it.ipi_valor))]),
+        Linha::Pontilhado(vec![(ibs, d(valor)), ("IPI", d(&it.ipi_valor))]),
         Linha::Pontilhado(vec![("IBS MUN", d(&it.ibs_mun_valor)), ("IS", d(&it.is_valor))]),
     ]
 }
+
+/// Rótulo do IBS estadual nos totais: no Simples de 2027, o do `gTribSN` (spec 0012, R9).
+const ROTULO_IBS_SN: &str = "VALOR DO IBS (SIMPLES NACIONAL)";
 
 /// Uma coluna do quadro de produtos: largura (cm), rótulo e as linhas da célula de cada item.
 struct Coluna {
@@ -1090,7 +1104,10 @@ fn quadros_da_primeira(p: &mut Pintor, d: &DadosDanfe, mut y: f32) -> f32 {
         y,
         &[
             (quarto, "VALOR DA CBS", dec(&t.v_cbs)),
-            (quarto, "VALOR DO IBS UF", dec(&t.v_ibs_uf)),
+            match &t.v_ibs_sn {
+                Some(sn) => (quarto, ROTULO_IBS_SN, dec(sn)),
+                None => (quarto, "VALOR DO IBS UF", dec(&t.v_ibs_uf)),
+            },
             (quarto, "VALOR DO IBS MUNICÍPIO", dec(&t.v_ibs_mun)),
             (quarto, "VALOR DO IMPOSTO SELETIVO", dec(&t.v_is)),
         ],
@@ -1495,6 +1512,29 @@ mod tests {
         let rotulo_longo = medir_campo("INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", "", 1.5, &m);
         assert!(rotulo_longo.rotulo.len() > 1);
         assert!(rotulo_longo.valor.is_empty());
+    }
+
+    /// Spec 0012, CA13: no item do Simples de 2027, "IBS SN" com o `gIBSSN` no lugar do "IBS UF",
+    /// a CBS do `gCBSSN` e o IBS MUN vazio; nos totais, o rótulo do Simples, que cabe numa linha do
+    /// quarto da página.
+    #[test]
+    fn quadro_do_simples() {
+        let proc = crate::leitura::tests::proc_simples_2027();
+        let c = celulas(&proc);
+        assert_eq!(c[5], ["ICMS", "IBS / CBS", "IS", "IPI"]);
+        assert_eq!(c[6], ["ICMS / CBS 3,25%", "IBS SN 0,50% / IPI", "IBS MUN / IS"]);
+        assert_eq!(c[7], ["ICMS / CBS 3,25", "IBS SN 0,50 / IPI", "IBS MUN / IS"]);
+        let Some(folhas) = registro(&proc) else {
+            return;
+        };
+        let f = &folhas[0];
+        assert_eq!(f.valor(ROTULO_IBS_SN), "0,50");
+        assert_eq!(f.valor("VALOR DA CBS"), "3,25");
+        assert_eq!(f.valor("VALOR DO IBS MUNICÍPIO"), "");
+        assert!(f.valores("VALOR DO IBS UF").is_empty());
+        let fontes = fontes_ou_pula().unwrap();
+        let largura = fontes.titulo.largura(ROTULO_IBS_SN, TAMANHO_ROTULO) / CM;
+        assert!(largura < LARGURA / 4.0 - 2.0 * MARGEM_CELULA, "{largura} cm");
     }
 
     /// Linhas de campos sempre ocupam a largura toda, mesmo sem os campos condicionados.
