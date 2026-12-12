@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Vulnerabilidade de segurança
-    url: https://github.com/felipecaninnovaes/emissor-de-nota-nfe/security/advisories/new
+    url: https://github.com/felipecaninnovaes/fcn-emissor-nfe/security/advisories/new
     about: Reporte vulnerabilidades de forma privada — não abra issue pública.

@@ -18,7 +18,7 @@ just app
 | # | Ação | Esperado |
 |---|---|---|
 | 1 | Primeira abertura: crie a senha mestra (10 caracteres ou mais, confirmação igual, marque "Anotei a senha") | O app abre na tela Emitentes; `emissor-nfe.db` e `emissor-nfe.cofre` aparecem na pasta de dados |
-| 2 | Abra o app uma segunda vez, com o primeiro ainda aberto | Aviso "O Emissor NF-e já está aberto neste computador" e a segunda janela fecha |
+| 2 | Abra o app uma segunda vez, com o primeiro ainda aberto | Aviso "O FCN Emissor NF-e já está aberto neste computador" e a segunda janela fecha |
 | 3 | Novo emitente → digite o CNPJ → **Consultar**; confira e complete IE, CRT e endereço (**Buscar** no CEP, se precisar) → Salvar | O emitente aparece na lista com "Sem certificado" |
 | 4 | Tente salvar outro emitente com o mesmo CNPJ | Recusa com "já está cadastrada" e o botão para editar o cadastro existente |
 | 5 | **Abrir** o emitente → **Importar certificado…** → escolha o `.pfx` no diálogo → senha errada → Importar | Mensagem "a senha está errada ou o arquivo não é um .pfx"; nada muda no histórico |

@@ -1,6 +1,6 @@
-# Emissor de NF-e
+# FCN Emissor NF-e
 
-Emissor de NF-e modelo 55 (leiaute 4.00 com IBS/CBS) para pequenas empresas, irmão do Emissor de NFS-e (`D:\PROJECTS\emissor-de-nota`). Hoje são a CLI `nfe-poc` (Fase 0, só **homologação da SEFAZ-SP**) e o app desktop `emissor-nfe` (Fase 1), que emite em homologação ou, por emitente, em **Produção** da SEFAZ-SP (spec [0008](docs/specs/0008-production-environment/spec.md)). Não é: NFC-e, outras UFs nem contingência.
+FCN Emissor NF-e: emissor de NF-e modelo 55 (leiaute 4.00 com IBS/CBS) para pequenas empresas, irmão do FCN Emissor NFS-e (`D:\PROJECTS\emissor-de-nota`). Hoje são a CLI `nfe-poc` (Fase 0, só **homologação da SEFAZ-SP**) e o app desktop `emissor-nfe` (Fase 1), que emite em homologação ou, por emitente, em **Produção** da SEFAZ-SP (spec [0008](docs/specs/0008-production-environment/spec.md)). Não é: NFC-e, outras UFs nem contingência.
 
 ## Comandos (contrato — sempre via `just`)
 - Ambiente: `devbox shell` (ou automático via direnv). No Windows sem devbox: rustup + `just`, `gitleaks`, `pre-commit` e `xmllint` instalados à mão.

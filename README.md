@@ -1,6 +1,6 @@
-# Emissor de NF-e
+# FCN Emissor NF-e
 
-Emissor de NF-e modelo 55 (leiaute 4.00 com IBS/CBS da reforma tributária) para pequenas empresas, escrito em Rust.
+FCN Emissor NF-e: emissor de NF-e modelo 55 (leiaute 4.00 com IBS/CBS da reforma tributária) para pequenas empresas, escrito em Rust. Faz parte da família de emissores FCN, ao lado do FCN Emissor NFS-e.
 
 > **Estado atual: Fase 0 — prova de conceito.** Só a CLI `nfe-poc`, só contra a **homologação da SEFAZ-SP**, sem valor fiscal. Veja a [spec 0001](docs/specs/0001-nfe-proof-of-concept/spec.md).
 

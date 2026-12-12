@@ -1,4 +1,4 @@
-# Análise de requisitos — Emissor de NF-e (modelo 55)
+# Análise de requisitos — FCN Emissor NF-e (modelo 55)
 
 Levantamento do que é preciso para construir um emissor desktop de NF-e com a mesma stack e o mesmo design do [Emissor de NFS-e](../../emissor-de-nota) (Rust + Tauri 2, design system "Emissor NFS-e"). Data: 01/12/2026. Itens marcados com **(conferir)** dependem de Nota Técnica ou legislação que muda com frequência e devem ser confirmados no [Portal Nacional da NF-e](https://www.nfe.fazenda.gov.br/portal) antes de virar spec.
 
