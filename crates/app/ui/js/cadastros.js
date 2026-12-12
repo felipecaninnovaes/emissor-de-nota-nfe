@@ -210,7 +210,9 @@ const CAMPOS_PRODUTO = {
   NCM: "ncm",
   unidade: "unidade",
   "preço unitário": "preco",
+  "atividade no Simples": "atividadeSimples",
 };
+
 
 /** IE só com indIEDest 1 (R3). */
 function ajustarIe() {
@@ -326,6 +328,15 @@ let produtoEditado = null;
 let aoSalvarProduto = null;
 const formProd = $("#form-produto");
 const campoProd = (nome) => formProd.elements.namedItem(nome);
+// Códigos de atividade do Simples (cAtivSN, spec 0012, R3): a lista vem do Rust.
+invoke("opcoes_emissao")
+  .then((o) => {
+    campoProd("atividadeSimples").innerHTML = o.atividadesSimples
+      .map((a) => `<option value="${esc(a.codigo)}">${esc(a.codigo)} — ${esc(a.texto)}</option>`)
+      .join("");
+  })
+  // Sem a lista, o select fica só com o 01 do HTML, que é o padrão; a falha não impede o cadastro.
+  .catch(() => {});
 
 const listaProdutos = listaComBusca({
   prefixo: "produtos",
@@ -393,6 +404,7 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
     campoProd("ncm").value = p.ncm;
     campoProd("unidade").value = p.unidade;
     campoProd("preco").value = decimalE4(p.precoE4).replace(/\./g, "");
+    campoProd("atividadeSimples").value = p.atividadeSimples;
   } else {
     campoProd("descricao").value = descricao;
   }
@@ -410,6 +422,7 @@ async function salvarProduto() {
       ncm: texto("ncm"),
       unidade: texto("unidade"),
       preco: texto("preco"),
+      atividadeSimples: campoProd("atividadeSimples").value,
     },
   });
   toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");

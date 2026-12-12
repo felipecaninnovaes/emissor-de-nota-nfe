@@ -100,3 +100,44 @@ async fn bloqueado_responde_cofre_bloqueado() {
         assert_eq!(erro.as_deref(), Some(COFRE_BLOQUEADO));
     }
 }
+
+/// Spec 0012, R2 e R3 (serviço): as alíquotas do Simples vão e voltam pela interface (JSON em
+/// camelCase no formulário), o erro vem com o campo, e o detalhe traz as duas e a data da mudança.
+#[tokio::test]
+async fn aliquotas_do_simples_pelo_servico() {
+    let estado = estado_aberto("empresas-0012").await;
+    let formulario: FormularioEmpresa = serde_json::from_value(serde_json::json!({
+        "cnpj": "11.222.333/0001-81", "razaoSocial": "EMPRESA TESTE LTDA", "logradouro": "Rua das Flores",
+        "numero": "100", "bairro": "Centro", "codigoMunicipio": "3550308", "uf": "SP", "cep": "01310-100",
+        "ie": "110042490114", "crt": 1, "aliquotaIbsSimples": "0,5", "aliquotaCbsSimples": "3,25"
+    }))
+    .unwrap();
+    let empresa = empresas::salvar(&estado, None, formulario.clone()).await.unwrap();
+    let detalhe = empresas::detalhe(&estado, empresa.id).await.unwrap();
+    let json = serde_json::to_value(&detalhe).unwrap();
+    assert_eq!(json["p_ibs_sn_e4"], 5_000);
+    assert_eq!(json["p_cbs_sn_e4"], 32_500);
+    assert!(json["aliquotas_sn_alteradas_em"].is_string(), "{json}");
+
+    let erro = empresas::salvar(
+        &estado,
+        Some(empresa.id),
+        FormularioEmpresa {
+            aliquota_cbs_simples: Some("100,5".into()),
+            ..formulario
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(erro.starts_with("alíquota efetiva da CBS no Simples:"), "{erro}");
+
+    // Formulário antigo, sem os campos: aceito, sem alíquotas.
+    let antigo: FormularioEmpresa = serde_json::from_value(serde_json::json!({
+        "cnpj": "12.ABC.345/01DE-35", "razaoSocial": "OUTRA LTDA", "logradouro": "Rua das Flores",
+        "numero": "100", "bairro": "Centro", "codigoMunicipio": "3550308", "uf": "SP", "cep": "01310-100",
+        "ie": "110042490114", "crt": 1
+    }))
+    .unwrap();
+    let outra = empresas::salvar(&estado, None, antigo).await.unwrap();
+    assert_eq!((outra.p_ibs_sn_e4, outra.aliquotas_sn_alteradas_em), (None, None));
+}

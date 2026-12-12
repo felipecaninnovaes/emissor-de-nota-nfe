@@ -1,6 +1,6 @@
 // Emitentes: lista, cadastro, consultas de CNPJ/CEP, desativar e reativar (spec 0002, R5, R6, R8).
 
-import { $, chamar, esc, invoke, mostrarErro, toast, data } from "./util.js";
+import { $, chamar, decimalE4, esc, invoke, mostrarErro, toast, data } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { ligarCampoMunicipio } from "./componentes.js";
@@ -113,12 +113,19 @@ export function abrirFormulario(e) {
       uf: e.endereco.uf,
       telefone: e.telefone ?? "",
       email: e.email ?? "",
+      aliquotaIbsSimples: aliquotaEmTexto(e.p_ibs_sn_e4),
+      aliquotaCbsSimples: aliquotaEmTexto(e.p_cbs_sn_e4),
     };
     for (const [k, v] of Object.entries(valores)) campo(k).value = v;
     for (const nome of ["cep", "telefone"]) aplicarMascara(campo(nome));
   }
   mostrarMunicipio(e?.endereco.municipio);
   abrirDialogo($("#dlg-empresa"), { erro: $("#erro-empresa"), mapa: CAMPOS_EMPRESA, salvar: salvarEmpresa });
+}
+
+/** Alíquota gravada (décimos de milésimo de ponto percentual) no campo: 32500 → "3,25"; vazia → "". */
+export function aliquotaEmTexto(e4) {
+  return e4 === null || e4 === undefined ? "" : decimalE4(e4).replace(/\./g, "");
 }
 
 /** Nome do campo nos erros do Rust (`ErroCadastro`) → campo do formulário (spec 0010, R15). */
@@ -137,6 +144,8 @@ const CAMPOS_EMPRESA = {
   UF: "uf",
   telefone: "telefone",
   "e-mail": "email",
+  "alíquota efetiva do IBS no Simples": "aliquotaIbsSimples",
+  "alíquota efetiva da CBS no Simples": "aliquotaCbsSimples",
 };
 
 function lerFormulario() {
@@ -157,6 +166,8 @@ function lerFormulario() {
     email: opcional("email"),
     ie: texto("ie"),
     crt: Number(campo("crt").value),
+    aliquotaIbsSimples: opcional("aliquotaIbsSimples"),
+    aliquotaCbsSimples: opcional("aliquotaCbsSimples"),
   };
 }
 

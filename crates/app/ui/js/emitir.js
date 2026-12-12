@@ -494,7 +494,8 @@ function mostrarRevisao(r) {
       ${caixa("IBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.ibsCentavos))}</span>`, 6)}
       ${caixa("CBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.cbsCentavos))}</span>`, 6)}
       ${caixa("Tributos", `<ul>${r.tributos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`, 12)}
-    </div>`;
+    </div>
+    ${r.avisos.map((a) => `<div class="aviso atencao" role="status"><span>${esc(a)}</span></div>`).join("")}`;
   $("#erro-revisao").hidden = true;
   $("#revisao-confirmar").disabled = false;
   $("#dlg-revisao").showModal();

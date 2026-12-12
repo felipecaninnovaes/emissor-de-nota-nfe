@@ -315,7 +315,8 @@ pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<Resul
     status::consultar(&estado, empresa_id, cliente_sefaz).await
 }
 
-/// Formas de pagamento oferecidas na emissão e a natureza sugerida.
+/// Formas de pagamento oferecidas na emissão, a natureza sugerida e os códigos de atividade do
+/// Simples do produto (spec 0012, R3).
 #[tauri::command]
 pub fn opcoes_emissao() -> serde_json::Value {
     serde_json::json!({
@@ -324,6 +325,10 @@ pub fn opcoes_emissao() -> serde_json::Value {
             .map(|(codigo, texto)| serde_json::json!({ "codigo": codigo, "texto": texto }))
             .collect::<Vec<_>>(),
         "naturezaPadrao": montagem::NATUREZA_PADRAO,
+        "atividadesSimples": nfe_core::AtividadeSimples::TODAS
+            .iter()
+            .map(|a| serde_json::json!({ "codigo": a.codigo(), "texto": a.descricao() }))
+            .collect::<Vec<_>>(),
     })
 }
 

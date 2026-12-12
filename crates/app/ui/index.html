@@ -301,6 +301,16 @@
         </div>
       </fieldset>
       <fieldset class="bloco">
+        <legend>IBS e CBS no Simples Nacional (a partir de 2027)</legend>
+        <div class="grade">
+          <div class="c4"><label for="empresa-aliquota-ibs">Alíquota efetiva do IBS no Simples (%)</label>
+            <input id="empresa-aliquota-ibs" name="aliquotaIbsSimples" inputmode="decimal" autocomplete="off" placeholder="ex.: 0,5"></div>
+          <div class="c4"><label for="empresa-aliquota-cbs">Alíquota efetiva da CBS no Simples (%)</label>
+            <input id="empresa-aliquota-cbs" name="aliquotaCbsSimples" inputmode="decimal" autocomplete="off" placeholder="ex.: 3,25"></div>
+          <p class="ajuda c12">Os valores vêm da apuração do DAS (peça à contabilidade) e mudam com a faixa de receita. De 0 a 100, com até 4 casas decimais. Sem as duas, a emissão com as regras de 2027 (em Homologação, já agora; em Produção, a partir de 01/01/2027) é recusada.</p>
+        </div>
+      </fieldset>
+      <fieldset class="bloco">
         <legend>Contato</legend>
         <div class="grade">
           <div class="c4"><label for="empresa-telefone">Telefone</label><input id="empresa-telefone" name="telefone" inputmode="tel" data-formato="telefone"></div>
@@ -320,6 +330,7 @@
     <header class="dialogo-topo">
       <h2 id="titulo-detalhe">Emitente</h2>
       <p class="ajuda" id="detalhe-cnpj"></p>
+      <p class="ajuda" id="detalhe-simples"></p>
     </header>
     <div class="dialogo-corpo">
       <div id="detalhe-aviso"></div>
@@ -480,6 +491,8 @@
         <div class="c4"><label for="prod-ncm">NCM</label><input id="prod-ncm" name="ncm" required inputmode="numeric" maxlength="10" autocomplete="off"></div>
         <div class="c4"><label for="prod-unidade">Unidade</label><input id="prod-unidade" name="unidade" required maxlength="6" value="UN"></div>
         <div class="c4"><label for="prod-preco">Preço (R$)</label><input id="prod-preco" name="preco" required inputmode="decimal" autocomplete="off"></div>
+        <div class="c12"><label for="prod-atividade">Atividade no Simples (cAtivSN)</label><select id="prod-atividade" name="atividadeSimples">
+          <option value="01">01 — Revenda ou venda de mercadoria industrializada pelo contribuinte (Anexo I)</option></select></div>
       </div>
       <p class="ajuda">Preço com até 4 casas decimais. Tributação fixa nesta versão: Simples Nacional, CSOSN 102, CFOP 5102.</p>
       <div id="erro-produto" class="aviso erro" role="alert" hidden></div>

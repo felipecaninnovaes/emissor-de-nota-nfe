@@ -266,3 +266,35 @@ async fn busca_de_cep_por_endereco_recusa_antes_da_consulta() {
         .unwrap_err();
     assert_eq!(e, COFRE_BLOQUEADO);
 }
+
+/// Spec 0012, R3 (serviço): o produto grava o `cAtivSN` escolhido (JSON em camelCase), recusa o
+/// código fora da lista com o campo e, sem o campo, fica com 01.
+#[tokio::test]
+async fn atividade_simples_do_produto_pelo_servico() {
+    let c = cenario("cad-0012").await;
+    let f: nfe_db::produtos::FormularioProduto = serde_json::from_value(serde_json::json!({
+        "codigo": "002", "descricao": "Serviço de embalagem", "ncm": "61091000", "unidade": "UN",
+        "preco": "10,00", "atividadeSimples": "02"
+    }))
+    .unwrap();
+    let p = cadastros::salvar_produto(&c.estado, c.empresa, None, f.clone())
+        .await
+        .unwrap();
+    assert_eq!(p.atividade_simples.codigo(), "02");
+    let erro = cadastros::salvar_produto(
+        &c.estado,
+        c.empresa,
+        Some(p.id),
+        nfe_db::produtos::FormularioProduto {
+            atividade_simples: Some("05".into()),
+            ..f
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(erro.starts_with("atividade no Simples:"), "{erro}");
+    let padrao = cadastros::produtos_por_id(&c.estado, c.empresa, &[c.produto])
+        .await
+        .unwrap();
+    assert_eq!(padrao[0].atividade_simples.codigo(), "01");
+}

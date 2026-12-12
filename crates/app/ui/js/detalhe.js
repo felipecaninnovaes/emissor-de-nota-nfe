@@ -3,7 +3,7 @@
 // Homologação" (spec 0008, R1, R3, R5).
 
 import { $, chamar, data, esc, invoke, mostrarErro, nomeAmbiente, toast } from "./util.js";
-import { abrirFormulario, carregarEmpresas, celulaCertificado } from "./empresas.js";
+import { abrirFormulario, aliquotaEmTexto, carregarEmpresas, celulaCertificado } from "./empresas.js";
 import { ErroCampo, abrirDialogo, limparErro } from "./formularios.js";
 
 /** Detalhe aberto (resposta de `detalhe_empresa`). */
@@ -26,6 +26,11 @@ function renderizar() {
   const e = atual;
   $("#titulo-detalhe").textContent = e.razao_social;
   $("#detalhe-cnpj").textContent = `CNPJ ${e.cnpj} · IE ${e.ie} · CRT ${e.crt} · ${e.endereco.municipio}/${e.endereco.uf}`;
+  // Spec 0012, R2: as alíquotas efetivas do Simples e a data da última mudança.
+  const aliquota = (v) => (v === null || v === undefined ? "não informada" : `${aliquotaEmTexto(v)}%`);
+  $("#detalhe-simples").textContent = `IBS no Simples: ${aliquota(e.p_ibs_sn_e4)} · CBS no Simples: ${aliquota(e.p_cbs_sn_e4)}${
+    e.aliquotas_sn_alteradas_em ? ` · alteradas em ${data(e.aliquotas_sn_alteradas_em)}` : ""
+  }`;
   const c = e.certificado;
   $("#detalhe-certificado").innerHTML = c
     ? `Ativo: <strong>${esc(c.titular)}</strong>, válido até ${celulaCertificado(c)}`
