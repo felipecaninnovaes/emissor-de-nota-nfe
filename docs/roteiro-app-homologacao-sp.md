@@ -1,6 +1,6 @@
-# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14; spec 0005 CA16; spec 0006 CA17; spec 0007 CA13)
+# Roteiro manual — app desktop na homologação da SEFAZ-SP (spec 0002 CA14; spec 0003 CA20; spec 0004 CA14; spec 0005 CA16; spec 0006 CA17; spec 0007 CA13; spec 0012 CA15)
 
-Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003); 23–27, de vários itens (spec 0004); 28–34, do cancelamento (spec 0005); 35–45, da carta de correção (spec 0006); 46–50, do DANFE no leiaute do MOC e da NT 2026.010 (spec 0007).
+Executado **pela pessoa responsável**, no Windows, com o e-CNPJ A1 da empresa de teste cadastrada na homologação da SEFAZ-SP. O agente não executa este roteiro: só o prepara. Nada aqui tem valor fiscal (`tpAmb=2`). Os passos 1–10 são da base do app (spec 0002); os passos 11–22, da emissão (spec 0003); 23–27, de vários itens (spec 0004); 28–34, do cancelamento (spec 0005); 35–45, da carta de correção (spec 0006); 46–50, do DANFE no leiaute do MOC e da NT 2026.010 (spec 0007); 51–56, do IBS e da CBS de 2027 no Simples Nacional (spec 0012). Os passos 51–56 rodam **antes de 01/01/2027**: desde esta versão, toda nota de homologação já sai com as regras de 2027.
 
 ## Antes de começar
 1. **Pasta de dados limpa:** o app guarda tudo em `%APPDATA%\br.emissor-nfe.app`. Para testar a primeira abertura, a pasta não pode ter `emissor-nfe.db` nem `emissor-nfe.cofre` (renomeie a pasta se ela existir).
@@ -67,6 +67,12 @@ just app
 | 48 | Emita uma nota com itens para 3 folhas (ex.: 40 itens, um com descrição longa) → exporte o DANFE | "FOLHA X/3" em toda folha; canhoto só na 1ª; as folhas 2 e 3 repetem emitente, DANFE e chave e continuam em "DADOS DOS PRODUTOS / SERVIÇOS (CONTINUAÇÃO)"; cada item aparece uma vez, na ordem, e a descrição longa inteira |
 | 49 | Cancele essa nota → exporte o DANFE | "CANCELADA" e "SEM VALOR FISCAL" em todas as folhas; canhoto só na 1ª |
 | 50 | Exporte o DANFE de uma nota emitida antes desta versão (passos 16–27) | O PDF sai no leiaute novo, sem erro; INFORMAÇÕES COMPLEMENTARES fica vazio (a nota não tinha `infAdic`) |
+| 51 | Feche o app e copie a pasta de dados (como no passo 1 do roteiro de Produção) → instale esta versão → abra o cofre | O app abre (migração 0011 aplicada); emitentes, produtos e notas como antes |
+| 52 | **Emitentes** → Abrir o emitente de teste | A linha abaixo do CNPJ diz "IBS no Simples: não informada · CBS no Simples: não informada" |
+| 53 | **Emitir** → um produto → **Revisar** | Recusa: "informe as alíquotas efetivas do IBS e da CBS no Simples no cadastro do emitente"; nenhum número é reservado (o próximo número no detalhe do emitente não muda) |
+| 54 | **Editar** o emitente → "Alíquota efetiva do IBS no Simples" 101 → Salvar; depois as alíquotas do DAS da empresa (peça à contabilidade; para teste, ex.: 0,5 e 3,25) → Salvar | Com 101, o erro aparece embaixo do campo ("de 0 a 100"); com as alíquotas certas, o detalhe mostra as duas e "alteradas em" com a data de hoje |
+| 55 | **Produtos** → edite o produto → "Atividade no Simples" | Vem com "01 — Revenda…"; a lista tem 01, 02, 03, 04 e 90. Deixe 01 (ou o código que a contabilidade indicar) → Salvar |
+| 56 | **Emitir** → o produto → **Revisar** → **Confirmar e emitir** (**CA15**) | A revisão mostra "IBS no Simples (x%): R$ …" e "CBS no Simples (y%): R$ …", sem as linhas de IBS estadual e municipal. "Autorizada" (cStat **100**). Exporte o XML e o DANFE: o `procNFe` tem `<cAtivSN>` no produto e `<gTribSN>` no item e nos totais, sem `<gIBSCBS>`; o DANFE mostra "IBS SN" no item e "VALOR DO IBS (SIMPLES NACIONAL)" nos totais com os valores da revisão. Se voltar rejeitada, anote o `cStat` e o `xMotivo` (as questões em aberto da spec 0012: CST/cClassTrib com `gTribSN`, PIS/COFINS em 2027): a correção entra por PR **antes** de 01/01/2027 |
 
 Regras durante o roteiro:
 - Emita uma nota por vez e só repita depois de ver o resultado. Se a nota ficar em "Situação incerta" (falha de rede depois do envio, cStat 204 ou 539), não emita outra: abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho.

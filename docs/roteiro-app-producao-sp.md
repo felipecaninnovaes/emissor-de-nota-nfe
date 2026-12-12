@@ -1,4 +1,4 @@
-# Roteiro manual — app desktop na Produção da SEFAZ-SP (spec 0008, CA14, CA15 e CA17)
+# Roteiro manual — app desktop na Produção da SEFAZ-SP (spec 0008, CA14, CA15 e CA17; spec 0012)
 
 Executado **pela pessoa responsável pela empresa**, no Windows, com o e-CNPJ A1 dela. **O agente não executa este roteiro nem nada em Produção**: ele só prepara o roteiro.
 
@@ -54,9 +54,23 @@ Anote e guarde junto da cópia do passo 1 de "Antes de começar":
 - se o CSRT foi necessário (cStat 975) ou não;
 - qualquer rejeição ou mensagem inesperada, com o `cStat` e o `xMotivo`.
 
+## Virada para 2027 (spec 0012)
+Antes de 01/01/2027, depois de os passos 51–56 do roteiro de homologação terem dado a nota autorizada:
+
+| # | Ação | Esperado |
+|---|---|---|
+| V1 | Feche o app e copie a pasta de dados (como no passo 1 de "Antes de começar") → instale esta versão | O app abre com o emitente em Produção; as notas de 2026 continuam saindo como antes |
+| V2 | Peça à contabilidade as alíquotas efetivas do IBS e da CBS no Simples da apuração do DAS que vale para janeiro de 2027 → **Editar** o emitente → preencha as duas → Salvar | O detalhe mostra as duas alíquotas e "alteradas em" com a data de hoje |
+| V3 | Confira o "Atividade no Simples" de cada produto vendido (01 é revenda) com a contabilidade | Os produtos com o código certo |
+| V4 | Na primeira nota de 2027: **Revisar** | "IBS no Simples" e "CBS no Simples" com as alíquotas do passo V2. Se aparecer o aviso de que as alíquotas foram alteradas num mês anterior, confira com a contabilidade se ainda valem para o mês e atualize, se for o caso |
+| V5 | **Confirmar e emitir** | "Autorizada" (cStat **100**). Anote a chave, o protocolo e o `cStat`; se voltar rejeitada, anote o `cStat` e o `xMotivo` e não emita outra antes de falar com o suporte |
+
+A cada mês, quando a faixa de receita do DAS muda, atualize as alíquotas no emitente antes da primeira nota do mês: a revisão avisa quando elas são de um mês anterior.
+
 ## Regras durante o roteiro
 - Uma operação por vez; o app recusa a segunda enquanto a primeira não termina.
 - Nota em "Situação incerta" em Produção: **não emita outra**. Abra a nota e use **Consultar na SEFAZ**. O app nunca reenvia sozinho e não deixa trocar de ambiente enquanto houver envio sem resposta.
-- A emissão em Produção é recusada a partir de 01/01/2027 00:00 (horário de Brasília): as regras do IBS/CBS de 2027 ainda não estão no app.
+- Até 31/12/2026 23:59:59 (horário de Brasília), a nota de Produção sai com as regras do IBS/CBS de 2026; a partir de 01/01/2027 00:00, com as do Simples de 2027 (spec 0012), que exigem as alíquotas efetivas no emitente (veja "Virada para 2027").
+- A emissão em Produção é recusada a partir de 01/01/2029 00:00 (horário de Brasília): as regras do IBS/CBS de 2029 ainda não estão no app.
 - Não repita o status em sequência rápida: a SEFAZ bloqueia por consumo indevido (cStat 656) por cerca de 1 hora.
 - Para desfazer a versão **antes** de emitir em Produção: feche o app, volte à versão anterior e restaure a cópia do passo 1 de "Antes de começar". **Depois** de emitir em Produção, não desfaça: as notas reais estão no banco; use "Voltar para Homologação", se for o caso.

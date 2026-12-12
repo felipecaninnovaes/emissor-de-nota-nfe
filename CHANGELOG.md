@@ -32,7 +32,6 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Emissão em **Produção** na SEFAZ-SP no app, por emitente: "Ativar Produção" no detalhe do emitente avisa que as notas passam a ter valor fiscal, pede a série e o próximo número de Produção e só ativa com o CNPJ do emitente digitado, sem envio pendente, com certificado válido, responsável técnico e o status da SEFAZ de Produção em operação (cStat 107). "Voltar para Homologação" guarda a numeração de cada ambiente.
 - Em Produção, a NF-e, os pedidos e os eventos saem com `tpAmb` 1 e o nome real do destinatário, e o DANFE sai sem "SEM VALOR FISCAL". Consulta, cancelamento e carta de correção de uma nota vão sempre ao ambiente em que ela foi emitida; o reenvio da rejeitada só sai com o emitente nesse ambiente.
 - Selo "Produção" no cabeçalho (sem a faixa "MODO TESTE") e na lista de emitentes; a revisão e os diálogos de cancelamento e de carta de correção dizem para qual ambiente vão; a lista de notas abre no ambiente do emitente, tem filtro do outro e marca as notas de teste com o selo "Homologação".
-- Em Produção, a emissão a partir de 01/01/2027 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2027.
 - Roteiro manual de Produção (`docs/roteiro-app-producao-sp.md`), executado pela pessoa responsável.
 - Pasta das notas no app: o XML e o DANFE de cada nota autorizada, denegada ou cancelada (com os eventos de cancelamento e de carta de correção) são gravados sozinhos em `Documentos\NF-e\<RAZÃO - CNPJ>\<AAAA-MM>\`, com as notas de teste à parte, em `Homologação\`. Um arquivo já existente com outro conteúdo nunca é sobrescrito, e uma falha na gravação vira aviso, sem desfazer a nota.
 - Tela "Configurações" com a pasta raiz das notas (escolher, voltar ao padrão e abrir); "Abrir pasta" e "Gravar as que faltam na pasta" na tela Notas e "Abrir pasta" no detalhe da nota.
@@ -41,6 +40,12 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - "Emitir outra para este destinatário" no detalhe da nota autorizada.
 - Consulta automática do CNPJ ao sair do campo (com o nome ainda vazio) e do CEP, no cadastro do emitente e do destinatário; a consulta do CNPJ mostra a situação na Receita quando não é "Ativa" e sugere o CRT do emitente novo (MEI, Simples Nacional ou regime normal).
 - "Não sei o CEP" no cadastro do emitente e do destinatário: busca o CEP pela cidade e pelo nome da rua no ViaCEP e, ao escolher a rua, preenche o endereço.
+- IBS e CBS de 2027 do Simples Nacional (NT 2026.005): a NF-e sai com o grupo `gTribSN` (alíquotas efetivas do IBS e da CBS no item e nos totais) e o código de atividade `cAtivSN` de cada produto. Em Produção, as regras de 2027 valem para a nota com data de emissão a partir de 01/01/2027 00:00 (horário de Brasília), inclusive no "Corrigir e reenviar" de uma rejeitada de 2026; em Homologação, já valem agora, para testar antes da virada.
+- Alíquotas efetivas do IBS e da CBS no Simples no cadastro do emitente (da apuração do DAS, de 0 a 100 com até 4 casas), com a data da última mudança no detalhe. Sem as duas, a emissão com as regras de 2027 é recusada antes de reservar número.
+- "Atividade no Simples" (cAtivSN 01, 02, 03, 04 ou 90) no cadastro do produto; os produtos já cadastrados ficam com 01 (revenda).
+- A revisão da nota com as regras de 2027 mostra "IBS no Simples" e "CBS no Simples" com as alíquotas e avisa, sem bloquear, quando as alíquotas foram alteradas num mês anterior ao da emissão.
+- DANFE da nota do Simples de 2027 com "IBS SN" no item e "VALOR DO IBS (SIMPLES NACIONAL)" nos totais, e a CBS do `gTribSN`.
+- Em Produção, a emissão a partir de 01/01/2029 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2029.
 
 ### Changed
 - Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
