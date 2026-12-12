@@ -331,12 +331,24 @@ const campoProd = (nome) => formProd.elements.namedItem(nome);
 // Códigos de atividade do Simples (cAtivSN, spec 0012, R3): a lista vem do Rust.
 invoke("opcoes_emissao")
   .then((o) => {
-    campoProd("atividadeSimples").innerHTML = o.atividadesSimples
+    const campo = campoProd("atividadeSimples");
+    // A lista pode chegar com o diálogo já aberto: o código escolhido continua escolhido.
+    const escolhido = campo.value;
+    campo.innerHTML = o.atividadesSimples
       .map((a) => `<option value="${esc(a.codigo)}">${esc(a.codigo)} — ${esc(a.texto)}</option>`)
       .join("");
+    escolherAtividade(escolhido);
   })
-  // Sem a lista, o select fica só com o 01 do HTML, que é o padrão; a falha não impede o cadastro.
+  // Sem a lista, o select fica só com o 01 do HTML, que é o padrão, mais o código do produto
+  // editado (`escolherAtividade`); a falha não impede o cadastro.
   .catch(() => {});
+
+/** Escolhe o código no select; se ele não está na lista (lista que não carregou), entra só com o código. */
+function escolherAtividade(codigo) {
+  const campo = campoProd("atividadeSimples");
+  if (![...campo.options].some((o) => o.value === codigo)) campo.add(new Option(codigo, codigo));
+  campo.value = codigo;
+}
 
 const listaProdutos = listaComBusca({
   prefixo: "produtos",
@@ -404,7 +416,7 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
     campoProd("ncm").value = p.ncm;
     campoProd("unidade").value = p.unidade;
     campoProd("preco").value = decimalE4(p.precoE4).replace(/\./g, "");
-    campoProd("atividadeSimples").value = p.atividadeSimples;
+    escolherAtividade(p.atividadeSimples);
   } else {
     campoProd("descricao").value = descricao;
   }
