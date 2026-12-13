@@ -1,6 +1,6 @@
 # 0006 — Carta de correção (CC-e) no app
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-08
 - **ADRs relacionados:** [0005](../../adr/0005-idempotencia-pela-chave-de-acesso.md), [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0010](../../adr/0010-cancellation-table-and-derived-status.md)
@@ -96,3 +96,4 @@ Os testes de serviço usam uma `Sefaz` falsa; só o CA17 fala com a SEFAZ de ver
 | Data | Mudança | Motivo |
 |---|---|---|
 | 2026-12-08 | Questões em aberto fechadas (esquema, XSD e prazo); o XSD foi baixado pelo agente, não pelo usuário | Decisões do `/plan`; o usuário pediu que o agente buscasse o pacote |
+| 2026-12-13 | Status → implementada | Entregue no PR #20, em 09/12/2026; o status tinha ficado como aprovada |

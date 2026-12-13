@@ -2,7 +2,7 @@
 
 FCN Emissor NF-e: emissor de NF-e modelo 55 (leiaute 4.00 com IBS/CBS da reforma tributária) para pequenas empresas, escrito em Rust. Faz parte da família de emissores FCN, ao lado do FCN Emissor NFS-e.
 
-> **Estado atual: Fase 0 — prova de conceito.** Só a CLI `nfe-poc`, só contra a **homologação da SEFAZ-SP**, sem valor fiscal. Veja a [spec 0001](docs/specs/0001-nfe-proof-of-concept/spec.md).
+> **Estado atual: Fase 1 — app desktop.** O app `emissor-nfe` (`just app`) emite em homologação ou, por emitente, em **Produção da SEFAZ-SP** ([spec 0008](docs/specs/0008-production-environment/spec.md)). Ele cancela, envia carta de correção e gera o DANFE da NT 2026.010. Por enquanto, só para emitente do Simples Nacional (CRT 1, CSOSN 102) em venda dentro de SP, com o IBS e a CBS de 2026 e de 2027 ([spec 0012](docs/specs/0012-ibs-cbs-2027-simples/spec.md)). A CLI `nfe-poc` (Fase 0, [spec 0001](docs/specs/0001-nfe-proof-of-concept/spec.md)) continua só em homologação. Não emite NFC-e, não atende outras UFs e não tem contingência. O que já foi entregue está nas [specs](docs/specs/README.md).
 
 ## Começando
 
@@ -26,9 +26,11 @@ A `nfe-poc` valida todo XML no XSD oficial com o `xmllint` antes de enviar: inst
 | `nfe-core` | tipos de domínio, CNPJ, chave de acesso |
 | `nfe-cert` | certificado A1 (cópia do Emissor de NFS-e) |
 | `nfe-xml` | geração dos XML, C14N, XMLDSIG, validação XSD, leitura dos retornos |
-| `nfe-sefaz` | SOAP 1.2 com mTLS para os web services da SEFAZ-SP (homologação) |
-| `nfe-pdf` | DANFE simples em PDF |
-| `nfe-poc` | CLI da prova de conceito |
+| `nfe-sefaz` | SOAP 1.2 com mTLS para os web services da SEFAZ-SP (homologação e Produção) |
+| `nfe-db` | banco cifrado (SQLCipher) do app: cofre, emitentes, certificados, cadastros, notas e eventos |
+| `nfe-pdf` | DANFE em PDF no leiaute do MOC e da NT 2026.010 |
+| `nfe-poc` | CLI da prova de conceito (só homologação) |
+| `app` (pacote `emissor-nfe`) | app desktop Tauri 2 |
 
 Arquitetura: [docs/architecture.md](docs/architecture.md). Decisões: [docs/adr/](docs/adr/).
 

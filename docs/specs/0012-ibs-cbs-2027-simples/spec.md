@@ -1,6 +1,6 @@
 # 0012 — IBS e CBS de 2027 na NF-e do Simples Nacional
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-11
 - **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0011](../../adr/0011-production-environment-and-numbering.md)
@@ -97,3 +97,4 @@ Os critérios de regra viram testes sem janela, com o relógio injetável como n
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-13 | Status → implementada. As questões em aberto continuam abertas: dependem da NT 2026.005, da NT 2026.010 ou da contabilidade, e devem ser conferidas antes da primeira nota de 2027 em Produção | Entregue no PR #27, em 12/12/2026 |

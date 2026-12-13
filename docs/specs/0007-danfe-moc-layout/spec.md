@@ -1,6 +1,6 @@
 # 0007 — DANFE no leiaute do MOC
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-09
 - **ADRs relacionados:** —
@@ -91,3 +91,4 @@ A menção obrigatória do Simples Nacional nasce no XML (`infAdic/infCpl`), e o
 | 2026-12-09 | Criação | Entrevista após comparar o DANFE simples com o MOC |
 | 2026-12-09 | R1 (texto do canhoto), R2 (CRT e campo reservado do regime do IBS/CBS), R4 (três blocos de totais; sai o valor aproximado dos tributos, que o modelo não tem; campo sem tag fica vazio em vez de "0,00"), R6 (colunas agrupadas, código na descrição), R8 (resolvido), R9 (alíquota, número, série e telefone), R10 (texto da menção), R12 e CA13 (conferência contra a NT), CA2, CA4, CA6, CA8, Casos de borda, Objetivos, Fora de escopo, Restrições e as três questões em aberto | `/plan`: leitura da NT 2026.010 v1.00, em produção desde 01/12/2026; a NT proíbe imprimir informação deduzida e não tem `vTotTrib` nem coluna de código no modelo |
 | 2026-12-09 | R6 e CA6 (tributo sem tag no item: rótulo fica, valor vazio), Restrições (acabamento do modelo e 6 pt nas células dos itens) | Comparação do DANFE gerado com o modelo da NT e com o DANFE do portal do Sebrae-SP: faltavam molduras com título, as linhas de campos tinham buracos e os itens não tinham o pontilhado do modelo |
+| 2026-12-13 | Status → implementada | Entregue no PR #21, em 10/12/2026; o status tinha ficado como aprovada |
