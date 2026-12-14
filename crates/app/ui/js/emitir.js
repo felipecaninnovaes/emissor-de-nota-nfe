@@ -3,7 +3,7 @@
 // corrigir e reenviar a nota rejeitada.
 
 import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
-import { emitenteAtual, irPara, ufAtual } from "./navegacao.js";
+import { crtAtual, emitenteAtual, irPara, ufAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 import { anunciar, ligarCombobox } from "./componentes.js";
 import { limparErro, marcarErro } from "./formularios.js";
@@ -501,11 +501,14 @@ function mostrarRevisao(r) {
       <div class="titulo-quadro">Itens (${r.itens.length})</div>
       <div class="itens-revisao"><table>
         <thead><tr><th scope="col" class="num">Nº</th><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th>
+          <th scope="col">CFOP</th><th scope="col">Situação</th>
           <th scope="col" class="num">Quantidade</th><th scope="col" class="num">Preço unitário</th><th scope="col" class="num">Valor</th></tr></thead>
         <tbody>${r.itens
           .map(
             (it, i) => `<tr><td class="num dado">${i + 1}</td><td class="texto">${esc(it.codigo)}</td><td class="texto">${esc(it.descricao)}</td>
-              <td class="dado">${esc(it.ncm)}</td><td class="num dado">${esc(decimalE4(it.quantidadeE4))} ${esc(it.unidade)}</td>
+              <td class="dado">${esc(it.ncm)}</td><td class="dado">${esc(it.cfop)}</td>
+              <td class="texto">${esc(it.situacao)}${it.icms.length ? `<br><small class="dado">${it.icms.map(esc).join("; ")}</small>` : ""}</td>
+              <td class="num dado">${esc(decimalE4(it.quantidadeE4))} ${esc(it.unidade)}</td>
               <td class="num dado">R$ ${esc(decimalE4(it.precoUnitarioE4))}</td><td class="num dado">R$ ${esc(reais(it.valorCentavos))}</td></tr>`,
           )
           .join("")}</tbody>
@@ -518,6 +521,13 @@ function mostrarRevisao(r) {
       ${caixa("Valor total", `R$ ${esc(reais(r.valorTotalCentavos))}`, 6, "total")}
       ${caixa("IBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.ibsCentavos))}</span>`, 6)}
       ${caixa("CBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.cbsCentavos))}</span>`, 6)}
+      ${crtAtual() === 3
+        ? caixa("Base do ICMS (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.icmsBaseCentavos))}</span>`, 6) +
+          caixa("ICMS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.icmsCentavos))}</span>`, 6)
+        : ""}
+      ${r.creditoSnCentavos
+        ? caixa("Crédito do ICMS no Simples", `<span class="dado">R$ ${esc(reais(r.creditoSnCentavos))}</span>`, 12)
+        : ""}
       ${caixa("Tributos", `<ul>${r.tributos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`, 12)}
     </div>
     ${r.avisos.map((a) => `<div class="aviso atencao" role="status"><span>${esc(a)}</span></div>`).join("")}`;

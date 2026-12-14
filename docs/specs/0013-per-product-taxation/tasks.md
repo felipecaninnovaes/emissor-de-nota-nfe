@@ -61,11 +61,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p emissor-nfe emissao`
   - Desvio: as linhas voltam ao CFOP do produto quando a troca de destinatário muda o `idDest` (de MG para RJ, o CFOP trocado fica). A tela também ganhou `ufAtual()` em `navegacao.js`. A interface não tem teste automatizado: o comportamento foi conferido só por `node --check` e pelos testes do Rust.
 
-- [ ] **T10** — Revisão com o ICMS de cada item
+- [x] **T10** — Revisão com o ICMS de cada item
   - Requisitos: R21
   - Arquivos: `crates/app/src/emissao/montagem.rs`, `crates/app/tests/emissao.rs`, `crates/app/ui/js/emitir.js`
   - Teste: `emissao::ca21_revisao_do_regime_normal` (CA21: "CFOP 5102", "CST 00", "ICMS 18%: R$ 18,00", base e ICMS totais, sem o texto fixo), `montagem::tests::linhas_de_tributos_por_regra` (Simples com crédito, 410 fora da soma)
   - Verificar: `just test -p emissor-nfe`
+  - Desvio: o ICMS do item vai em texto (`["base R$ 100,00", "ICMS 18%: R$ 18,00"]`, mais o diferido no CST 51). A linha "PIS e COFINS" ficou sem o CFOP, que agora aparece em cada item. A base e o ICMS totais aparecem na tela pelo CRT do emitente do topo.
 
 - [ ] **T11** — DANFE com o ICMS do item
   - Requisitos: R22

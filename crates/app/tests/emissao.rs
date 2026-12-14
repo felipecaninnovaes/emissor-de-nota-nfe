@@ -1080,3 +1080,32 @@ async fn ca23_reenvio_com_o_cfop_guardado() {
     assert_eq!(reenviada.situacao, Situacao::Autorizada);
     assert!(sefaz.pedido(0).contains("<CFOP>6108</CFOP>"));
 }
+
+/// Spec 0013, CA21: a revisão do Regime Normal mostra o CFOP, o CST e o ICMS do item, e a base e o
+/// ICMS totais, sem o texto fixo do CSOSN 102.
+#[tokio::test]
+async fn ca21_revisao_do_regime_normal() {
+    let c = cenario("emissao-0013-ca21").await;
+    regime_normal(&c).await;
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    let item = &r.itens[0];
+    assert_eq!((item.cfop.as_str(), item.situacao.as_str()), ("5102", "CST 00"));
+    assert_eq!(item.icms, ["base R$ 100,00", "ICMS 18%: R$ 18,00"]);
+    assert_eq!((r.icms_base_centavos, r.icms_centavos), (10_000, 1_800));
+    assert_eq!(r.tributos[0], "ICMS: base R$ 100,00; valor R$ 18,00");
+    assert!(
+        !r.tributos.iter().any(|t| t.contains("CSOSN 102") || t.contains("CFOP")),
+        "{:?}",
+        r.tributos
+    );
+
+    // No Simples, o item mostra o CSOSN e não tem ICMS próprio.
+    mudar_crt(&c, 1).await;
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    assert_eq!(r.itens[0].situacao, "CSOSN 102");
+    assert!(r.itens[0].icms.is_empty());
+    assert_eq!(
+        (r.icms_base_centavos, r.icms_centavos, r.credito_sn_centavos),
+        (0, 0, 0)
+    );
+}
