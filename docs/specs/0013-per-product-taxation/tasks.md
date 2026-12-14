@@ -75,7 +75,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p nfe-pdf`
   - Sem mudança de código: a leitura de `leitura.rs` já tirava do XML o CST/CSOSN com a origem, o CFOP e o ICMS. A tarefa entrou só com os testes.
 
-- [ ] **T12** — Documentação e roteiro de homologação
+- [x] **T12** — Documentação e roteiro de homologação
   - Requisitos: R23
   - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`, `docs/specs/0013-per-product-taxation/spec.md` (status)
   - Teste: — (CA24 é manual, da pessoa responsável)

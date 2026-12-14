@@ -46,8 +46,17 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - A revisão da nota com as regras de 2027 mostra "IBS no Simples" e "CBS no Simples" com as alíquotas e avisa, sem bloquear, quando as alíquotas foram alteradas num mês anterior ao da emissão.
 - DANFE da nota do Simples de 2027 com "IBS SN" no item e "VALOR DO IBS (SIMPLES NACIONAL)" nos totais, e a CBS do `gTribSN`.
 - Em Produção, a emissão a partir de 01/01/2029 (horário de Brasília) é recusada até o app ter as regras do IBS/CBS de 2029.
+- Tributação no cadastro do produto: origem, CFOP para dentro e para fora de SP e o ICMS do regime do emitente. No Simples, o CSOSN (101, 102, 103, 300 ou 400). No Regime Normal, o CST (00, 20, 40, 41, 50, 51 ou 90), com a alíquota, a redução da base e o diferimento que o CST pede. Também o `cBenef` e o IBS/CBS (CST 000, 200 com a redução da alíquota, ou 410, com o `cClassTrib`). Os produtos já cadastrados ficam com origem 0, CFOP 5102/6102, CSOSN 102 e IBS/CBS 000/000001, e a nota sai como antes.
+- Emissão com CRT 3 (Regime Normal): o ICMS de cada item (`ICMS00`, `ICMS20`, `ICMS40`, `ICMS51` e `ICMS90`) e os totais de base e ICMS. O IBS e a CBS saem no regime regular de 2027, com a base sem o ICMS. Em Produção, o Regime Normal só emite a partir de 01/01/2027; em Homologação, já emite.
+- CSOSN 101 com o crédito do ICMS: "Percentual de crédito do ICMS no Simples" no cadastro do emitente, com a data da última mudança; o item sai em `ICMSSN101`, e as informações complementares ganham a frase do crédito. Sem o percentual, a nota com item 101 é recusada antes de reservar número, e a revisão avisa quando ele mudou num mês anterior ao da nota.
+- Venda para fora de SP: o destinatário pode ser de qualquer UF, com a IE no formato da UF dele, e a nota sai com `idDest` 2 e o CFOP interestadual do produto. No Regime Normal, a alíquota do ICMS passa a ser 4% (importado), 7% ou 12% pela UF de destino.
+- CFOP em cada linha da emissão: vem do produto para o destino e pode ser trocado por outro de 5 (dentro de SP) ou 6 (fora). O CFOP fica guardado na nota e vale no "Corrigir e reenviar".
+- A revisão mostra o CFOP, o CST ou CSOSN e, no Regime Normal, a base e o ICMS de cada item, os totais do ICMS, o crédito do Simples e o item imune do IBS/CBS fora da soma.
 
 ### Changed
+- O `CRT` do XML passa a ser o do emitente, no lugar do 1 fixo. Com CRT 2 ou 4, a emissão é recusada com "o app emite só como Simples Nacional (CRT 1) ou Regime Normal (CRT 3)", e o cadastro do emitente avisa junto do campo, sem impedir de salvar.
+- No Regime Normal, a venda a consumidor final não contribuinte de outra UF é recusada até o app ter o DIFAL; no Simples, o item com IBS/CBS 200 é recusado até a regra do grupo do Simples ficar clara.
+- A revisão deixa de mostrar o texto fixo "CSOSN 102 … CFOP 5102".
 - O aplicativo passa a se chamar FCN Emissor NF-e (janela, tela da senha, menu e aviso de "já aberto"), e o repositório passa a ser `felipecaninnovaes/fcn-emissor-nfe`. A pasta e os arquivos de dados continuam os mesmos: a senha mestra, o banco e o cofre abrem como antes.
 - Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
 - Os produtos passam a aparecer em ordem de código (antes, de descrição).

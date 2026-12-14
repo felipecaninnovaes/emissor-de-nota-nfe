@@ -1,6 +1,6 @@
 # 0013 — Tributação por produto, Regime Normal e venda interestadual
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-13
 - **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0011](../../adr/0011-production-environment-and-numbering.md); [0013](../../adr/0013-taxation-on-the-product.md) (tributação no produto em vez de perfis de tributação)
@@ -134,3 +134,4 @@ Os critérios de XML também têm teste de XSD com `xmllint` (`just test-xml`). 
 |---|---|---|
 | 2026-12-13 | Status → aprovada, com R13 (aviso no cadastro do emitente) e R20 (recusa só no CRT 3, passo do Simples no roteiro) revistos | Aprovação da pessoa responsável |
 | 2026-12-13 | Link do ADR 0013 nos ADRs relacionados e questão dos perfis de tributação resolvida | `/plan`: decisão registrada no ADR |
+| 2026-12-13 | Status → implementada. Em R16, o DF entra na lista de 7%: a lista não traz a sigla, mas a nota "DF incluso no Centro-Oeste" e a Resolução do Senado 22/1989 o incluem. As questões em aberto continuam abertas e são conferidas no roteiro (CA24) | `/implement`: T1–T12 |
