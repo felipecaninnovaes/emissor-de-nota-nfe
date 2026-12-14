@@ -7,6 +7,7 @@ mod documento;
 pub mod municipios;
 mod texto;
 mod tipos;
+mod tributacao;
 
 pub use ambiente::Ambiente;
 pub use cadastro::{
@@ -17,6 +18,7 @@ pub use chave::{CamposChave, ChaveAcesso, ChaveInvalida, CodigoNumerico, MODELO_
 pub use documento::{Cnpj, Cpf, DocumentoInvalido};
 pub use texto::sem_acento_minusculo;
 pub use tipos::{Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf, ValorInvalido, texto_tstring_valido};
+pub use tributacao::{Cfop, ClassTrib, CodigoBeneficio, Csosn, CstIbsCbs, CstIcms, Exigencia, Origem, reducao_e4};
 
 #[cfg(test)]
 mod tests {

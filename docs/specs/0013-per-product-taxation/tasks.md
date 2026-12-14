@@ -8,7 +8,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — Tipos da tributação no `nfe-core`
+- [x] **T2** — Tipos da tributação no `nfe-core`
   - Requisitos: R1, R2, R3, R4, R5, R6
   - Arquivos: `crates/nfe-core/src/cadastro.rs`, `crates/nfe-core/src/lib.rs`
   - Teste: `cadastro::tests::cfop_com_prefixo_do_destino` (CA2: 6102, 510, "51a2" recusados como interno; 5102 recusado como interestadual; 5405 e 6405 aceitos), `cadastro::tests::cbenef_8_ou_10_ou_sem_cbenef` (CA4: `SP123456`, `SP12345678`, `SEM CBENEF` aceitos; `SP1234`, `SP 123456` recusados), `cadastro::tests::class_trib_comeca_pelo_cst` (CA5), `cadastro::tests::reducao_maior_que_0_e_menor_que_100` (CA5), `cadastro::tests::cst_icms_exige_campos` (tabela de R4 e R5), `cadastro::tests::listas_so_com_os_codigos` (R1, R3, R4, R6)

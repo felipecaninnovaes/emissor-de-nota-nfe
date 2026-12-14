@@ -376,7 +376,7 @@ pub fn aliquota_e4_opcional(campo: &'static str, entrada: &str) -> Result<Option
     Ok(Some(u32::try_from(valor).map_err(|_| erro(campo, "de 0 a 100"))?))
 }
 
-fn decimal_e4_com_zero(campo: &'static str, entrada: &str, casas: usize) -> Result<u64, ErroCadastro> {
+pub(crate) fn decimal_e4_com_zero(campo: &'static str, entrada: &str, casas: usize) -> Result<u64, ErroCadastro> {
     debug_assert!(casas <= 4);
     let t = entrada.trim().replace(',', ".");
     let (inteira, fracao) = t.split_once('.').unwrap_or((&t, ""));
