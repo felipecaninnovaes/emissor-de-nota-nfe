@@ -1975,6 +1975,50 @@ mod tests {
         assert_eq!(f.valor("VALOR DO IMPOSTO SELETIVO"), "4,00");
     }
 
+    /// [`PROC`] como sai no Regime Normal (spec 0013, CA12): `ICMS00` com origem 0 e alíquota de
+    /// 18% sobre R$ 100,00, e o `ICMSTot` com a base e o ICMS.
+    fn proc_icms00() -> String {
+        PROC.replace(
+            "<ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102>",
+            "<ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>100.00</vBC><pICMS>18.0000</pICMS><vICMS>18.00</vICMS></ICMS00>",
+        )
+        .replace(
+            "<ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS>",
+            "<ICMSTot><vBC>100.00</vBC><vICMS>18.00</vICMS>",
+        )
+    }
+
+    /// Spec 0013, CA22: o item do Regime Normal mostra CST 000, CFOP 5102 e o ICMS (base, alíquota
+    /// e valor); o quadro, a base e o ICMS do `ICMSTot`.
+    #[test]
+    fn ca22_regime_normal() {
+        let proc = proc_icms00();
+        let c = celulas(&proc);
+        assert_eq!(c[1], ["CST 000", "CFOP 5102"]);
+        assert_eq!(c[5][0], "ICMS 100,00");
+        assert!(c[6][0].starts_with("ICMS 18,00%"), "{:?}", c[6]);
+        assert!(c[7][0].starts_with("ICMS 18,00"), "{:?}", c[7]);
+        let Some(folhas) = registro(&proc) else {
+            return;
+        };
+        assert_eq!(folhas[0].valor("BASE DE CÁLCULO DO ICMS"), "100,00");
+        assert_eq!(folhas[0].valor("VALOR DO ICMS"), "18,00");
+    }
+
+    /// Spec 0013, CA22: o item 101 do Simples mostra o CSOSN com a origem (0101) e o CFOP do XML;
+    /// o da nota de antes da spec 0013 continua CSOSN 0102 ([`colunas_fiscais_do_item`]).
+    #[test]
+    fn ca22_simples_101() {
+        let proc = PROC.replace(
+            "<ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102>",
+            "<ICMSSN101><orig>0</orig><CSOSN>101</CSOSN><pCredSN>1.2500</pCredSN><vCredICMSSN>1.25</vCredICMSSN></ICMSSN101>",
+        );
+        assert_ne!(proc, PROC, "o exemplo tem o ICMSSN102");
+        assert_eq!(celulas(&proc)[1], ["CSOSN 0101", "CFOP 5102"]);
+        let fora = proc.replace("<CFOP>5102</CFOP>", "<CFOP>6102</CFOP>");
+        assert_eq!(celulas(&fora)[1], ["CSOSN 0101", "CFOP 6102"]);
+    }
+
     /// Spec 0007, CA5: o quadro de transporte aparece sempre; com `transporta` e `vol`, cada campo
     /// no seu rótulo.
     #[test]

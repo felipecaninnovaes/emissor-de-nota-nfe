@@ -68,11 +68,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p emissor-nfe`
   - Desvio: o ICMS do item vai em texto (`["base R$ 100,00", "ICMS 18%: R$ 18,00"]`, mais o diferido no CST 51). A linha "PIS e COFINS" ficou sem o CFOP, que agora aparece em cada item. A base e o ICMS totais aparecem na tela pelo CRT do emitente do topo.
 
-- [ ] **T11** — DANFE com o ICMS do item
+- [x] **T11** — DANFE com o ICMS do item
   - Requisitos: R22
   - Arquivos: `crates/nfe-pdf/src/leitura.rs`, `crates/nfe-pdf/src/danfe.rs` (só se algum teste falhar)
   - Teste: `danfe::tests::ca22_regime_normal` (CST 000, CFOP 5102, base 100,00, alíquota 18,00, ICMS 18,00, quadro com base e ICMS), `danfe::tests::ca22_simples_101` (CSOSN 0101); os testes da nota antiga sem edição
   - Verificar: `just test -p nfe-pdf`
+  - Sem mudança de código: a leitura de `leitura.rs` já tirava do XML o CST/CSOSN com a origem, o CFOP e o ICMS. A tarefa entrou só com os testes.
 
 - [ ] **T12** — Documentação e roteiro de homologação
   - Requisitos: R23
