@@ -66,13 +66,9 @@ impl Destinatario {
     }
 }
 
-/// UF do destinatário: só SP nesta fatia (venda interna, `idDest` 1).
+/// UF do destinatário: qualquer uma das 27 (spec 0013, R10); fora de SP, a venda é interestadual.
 fn uf_do_destinatario(sigla: &str) -> Result<Uf, ErroCadastro> {
-    let uf = Uf::parse(sigla).map_err(|_| erro("UF", format!("{sigla:?} não é uma UF")))?;
-    if uf != Uf::Sp {
-        return Err(erro("UF", "por enquanto só destinatários de SP (venda interna)"));
-    }
-    Ok(uf)
+    Uf::parse(sigla).map_err(|_| erro("UF", format!("{sigla:?} não é uma UF")))
 }
 
 impl NovoDestinatario {
@@ -84,7 +80,7 @@ impl NovoDestinatario {
             documento,
             nome: texto("nome", &f.nome, 2)?,
             ind_ie_dest: f.ind_ie_dest,
-            ie: ie_do_destinatario(f.ind_ie_dest, f.ie.as_deref())?,
+            ie: ie_do_destinatario(f.ind_ie_dest, f.ie.as_deref(), uf)?,
             email: email(f.email.as_deref())?,
             telefone: telefone(f.telefone.as_deref())?,
             endereco: Endereco {
@@ -115,7 +111,7 @@ fn destinatario_de(r: &SqliteRow) -> Resultado<Destinatario> {
         nome: r.get(4),
         ind_ie_dest: r.get(5),
         ie: ie
-            .map(|ie| InscricaoEstadual::parse_sp(&ie))
+            .map(|ie| InscricaoEstadual::parse(&ie, uf))
             .transpose()
             .map_err(|e| invalido("ie", e))?,
         email: r.get(7),

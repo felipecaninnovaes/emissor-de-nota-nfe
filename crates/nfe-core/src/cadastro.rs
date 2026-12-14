@@ -46,14 +46,36 @@ pub fn uf_do_emitente(sigla: &str) -> Result<Uf, ErroCadastro> {
     Ok(uf)
 }
 
-/// Inscrição estadual do emitente de SP: 12 dígitos com dois verificadores (algoritmo da SEFAZ-SP),
-/// ou `ISENTO`. O formato de produtor rural (`P...`) não vale para pessoa jurídica.
+/// Inscrição estadual: a de SP tem 12 dígitos com dois verificadores (algoritmo da SEFAZ-SP), ou
+/// `ISENTO`; o formato de produtor rural (`P...`) não vale para pessoa jurídica. A de outra UF é
+/// conferida só no formato, de 2 a 14 dígitos ou `ISENTO` (spec 0013, R10).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct InscricaoEstadual(String);
 
 impl InscricaoEstadual {
     pub const ISENTO: &'static str = "ISENTO";
+
+    /// IE de `uf`: a de SP com o dígito verificador, a das outras só no formato.
+    pub fn parse(entrada: &str, uf: Uf) -> Result<Self, ErroCadastro> {
+        if uf == Uf::Sp {
+            Self::parse_sp(entrada)
+        } else {
+            Self::parse_formato(entrada)
+        }
+    }
+
+    /// De 2 a 14 dígitos, ou `ISENTO`, sem conferir o verificador da UF.
+    pub fn parse_formato(entrada: &str) -> Result<Self, ErroCadastro> {
+        if entrada.trim().eq_ignore_ascii_case(Self::ISENTO) {
+            return Ok(Self(Self::ISENTO.into()));
+        }
+        let ie = so_digitos(entrada).ok_or_else(|| erro("IE", "use só números (ou ISENTO)"))?;
+        if !(2..=14).contains(&ie.len()) {
+            return Err(erro("IE", format!("de 2 a 14 dígitos; vieram {}", ie.len())));
+        }
+        Ok(Self(ie))
+    }
 
     pub fn parse_sp(entrada: &str) -> Result<Self, ErroCadastro> {
         if entrada.trim().eq_ignore_ascii_case(Self::ISENTO) {
@@ -83,8 +105,9 @@ impl InscricaoEstadual {
 
 impl TryFrom<String> for InscricaoEstadual {
     type Error = ErroCadastro;
+    /// Só o formato: a UF, que decide o verificador, não vem junto (a fronteira usa [`Self::parse`]).
     fn try_from(s: String) -> Result<Self, Self::Error> {
-        Self::parse_sp(&s)
+        Self::parse_formato(&s)
     }
 }
 
@@ -95,8 +118,9 @@ impl From<InscricaoEstadual> for String {
 }
 
 /// Código IBGE do município (`cMun`): 7 dígitos, os 2 primeiros são o `cUF` e o último é o
-/// verificador do IBGE (pesos 1-2 alternados, somando os algarismos de cada produto). Os poucos
-/// municípios com DV fora da regra são de outras UFs e entram quando a UF entrar.
+/// verificador do IBGE (pesos 1-2 alternados, somando os algarismos de cada produto). Os nove
+/// municípios da tabela do IBGE com o verificador fora da regra (de PI, PE, MG, RS e GO) são
+/// aceitos pela tabela (spec 0013, R10).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CodigoMunicipio(String);
 
@@ -121,7 +145,7 @@ impl CodigoMunicipio {
                 produto / 10 + produto % 10
             })
             .sum();
-        if (10 - soma % 10) % 10 != d[6] {
+        if (10 - soma % 10) % 10 != d[6] && crate::municipios::por_codigo(&codigo).is_none() {
             return Err(erro(CAMPO, "dígito verificador não confere"));
         }
         Ok(Self(codigo))
@@ -340,14 +364,18 @@ impl DocumentoPessoa {
     }
 }
 
-/// `indIEDest` com a IE do destinatário: 1 exige IE de SP válida; 2 (isento) e 9 (não contribuinte)
-/// não aceitam IE. Devolve a IE normalizada, quando houver.
-pub fn ie_do_destinatario(ind_ie_dest: u8, ie: Option<&str>) -> Result<Option<InscricaoEstadual>, ErroCadastro> {
+/// `indIEDest` com a IE do destinatário: 1 exige IE válida da `uf` (a de SP com o verificador);
+/// 2 (isento) e 9 (não contribuinte) não aceitam IE. Devolve a IE normalizada, quando houver.
+pub fn ie_do_destinatario(
+    ind_ie_dest: u8,
+    ie: Option<&str>,
+    uf: Uf,
+) -> Result<Option<InscricaoEstadual>, ErroCadastro> {
     let ie = ie.map(str::trim).filter(|s| !s.is_empty());
     match (ind_ie_dest, ie) {
         (1, None) => Err(erro("IE", "obrigatória para contribuinte do ICMS (indIEDest 1)")),
         (1, Some(ie)) => {
-            let ie = InscricaoEstadual::parse_sp(ie)?;
+            let ie = InscricaoEstadual::parse(ie, uf)?;
             if ie.as_str() == InscricaoEstadual::ISENTO {
                 return Err(erro("IE", "contribuinte isento usa indIEDest 2, sem IE"));
             }
@@ -461,14 +489,14 @@ mod tests {
     #[test]
     fn regra_do_ind_ie_dest() {
         assert_eq!(
-            ie_do_destinatario(1, Some("110.042.490.114"))
+            ie_do_destinatario(1, Some("110.042.490.114"), Uf::Sp)
                 .unwrap()
                 .unwrap()
                 .as_str(),
             "110042490114"
         );
-        assert_eq!(ie_do_destinatario(2, None).unwrap(), None);
-        assert_eq!(ie_do_destinatario(9, Some("  ")).unwrap(), None);
+        assert_eq!(ie_do_destinatario(2, None, Uf::Sp).unwrap(), None);
+        assert_eq!(ie_do_destinatario(9, Some("  "), Uf::Sp).unwrap(), None);
         for (ind, ie, campo) in [
             (1, None, "IE"),
             (1, Some("ISENTO"), "IE"),
@@ -477,8 +505,38 @@ mod tests {
             (9, Some("110042490114"), "IE"),
             (3, None, "indIEDest"),
         ] {
-            assert_eq!(ie_do_destinatario(ind, ie).unwrap_err().campo, campo, "{ind} {ie:?}");
+            assert_eq!(
+                ie_do_destinatario(ind, ie, Uf::Sp).unwrap_err().campo,
+                campo,
+                "{ind} {ie:?}"
+            );
         }
+    }
+
+    /// Spec 0013, R10 e CA7: a IE de outra UF é conferida só no formato; a de SP, com o verificador.
+    #[test]
+    fn ie_por_uf() {
+        let mg = Uf::parse("MG").unwrap();
+        assert_eq!(
+            ie_do_destinatario(1, Some("0623079040081"), mg)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "0623079040081"
+        );
+        assert_eq!(
+            InscricaoEstadual::parse("062.307.904/0081", mg).unwrap().as_str(),
+            "0623079040081"
+        );
+        assert_eq!(InscricaoEstadual::parse("isento", mg).unwrap().as_str(), "ISENTO");
+        for ruim in ["1", "123456789012345", "06230790400A1"] {
+            assert_eq!(InscricaoEstadual::parse(ruim, mg).unwrap_err().campo, "IE", "{ruim}");
+        }
+        // ISENTO continua recusado com indIEDest 1, como hoje.
+        assert_eq!(ie_do_destinatario(1, Some("ISENTO"), mg).unwrap_err().campo, "IE");
+        // A de SP continua com o verificador.
+        assert!(ie_do_destinatario(1, Some("110042490115"), Uf::Sp).is_err());
+        assert!(InscricaoEstadual::parse("0623079040081", Uf::Sp).is_err());
     }
 
     #[test]
@@ -544,6 +602,18 @@ mod tests {
             assert!(e.to_string().starts_with("código do município"), "{e}");
             assert!(e.motivo.contains(trecho), "{codigo}: {e}");
         }
+    }
+
+    /// Spec 0013, R10: os municípios de outras UFs, inclusive os da tabela com o verificador fora
+    /// da regra.
+    #[test]
+    fn codigo_do_municipio_de_outras_ufs() {
+        let uf = |s| Uf::parse(s).unwrap();
+        assert!(CodigoMunicipio::parse("3106200", uf("MG")).is_ok()); // Belo Horizonte
+        assert!(CodigoMunicipio::parse("2201919", uf("PI")).is_ok()); // Bom Princípio do Piauí
+        assert!(CodigoMunicipio::parse("5203939", uf("GO")).is_ok()); // Buriti de Goiás
+        assert!(CodigoMunicipio::parse("3106200", Uf::Sp).is_err());
+        assert!(CodigoMunicipio::parse("3106201", uf("MG")).is_err());
     }
 
     #[test]

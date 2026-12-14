@@ -177,6 +177,7 @@ export function abrirDestinatario(d, aoSalvar = null) {
     for (const nome of ["cep", "telefone"]) aplicarMascara(campoDest(nome));
   }
   mostrarMunicipioDest(d?.endereco.municipio);
+  ajustarUfDest();
   ajustarIe();
   abrirDialogo($("#dlg-destinatario"), {
     erro: $("#erro-destinatario"),
@@ -233,6 +234,31 @@ function ajustarIe() {
   if (!comIe) campoDest("ie").value = "";
 }
 campoDest("indIeDest").addEventListener("change", ajustarIe);
+
+/**
+ * Destinatário de qualquer UF (spec 0013, R10): a dica da IE é a da UF escolhida, e "Não sei o
+ * CEP" (busca por endereço, só de SP) só aparece com SP.
+ */
+function ajustarUfDest() {
+  const sp = campoDest("uf").value === "SP";
+  $("#dest-ie-dica").textContent = sp
+    ? "IE de SP: 12 dígitos, conferidos pelo dígito verificador."
+    : "IE de outra UF: de 2 a 14 dígitos (o app confere só o formato).";
+  $("#dest-nao-sei-cep").hidden = !sp;
+}
+campoDest("uf").addEventListener("change", () => {
+  ajustarUfDest();
+  $("#dest-municipio-troca").hidden = true;
+  descreverMunicipioDest();
+});
+
+/** A consulta trouxe a UF: escolhe no select se é uma das 27 (o resto fica como está). */
+function preencherUfDest(uf) {
+  const sigla = String(uf ?? "").trim().toUpperCase();
+  if (![...campoDest("uf").options].some((o) => o.value === sigla)) return;
+  campoDest("uf").value = sigla;
+  ajustarUfDest();
+}
 
 async function salvarDestinatario() {
   const texto = (n) => campoDest(n).value.trim();
@@ -306,6 +332,7 @@ const reiniciarConsultaCnpj = ligarConsultaCnpj({
     preencherDest("complemento", d.complemento);
     preencherDest("bairro", d.bairro);
     preencherDest("cep", d.cep);
+    preencherUfDest(d.uf);
     preencherMunicipioDest(d.municipio);
     preencherDest("telefone", d.telefone);
     preencherDest("email", d.email);
@@ -322,6 +349,7 @@ ligarConsultaCep({
   preencher: (d) => {
     preencherDest("logradouro", d.logradouro);
     preencherDest("bairro", d.bairro);
+    preencherUfDest(d.uf);
     preencherMunicipioDest(d.municipio);
   },
 });

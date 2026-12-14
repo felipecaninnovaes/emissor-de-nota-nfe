@@ -26,11 +26,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `empresas::pcredsn_de_0_a_100_e_data_so_quando_muda` (R15), `empresas::crt_2_e_4_salvam` (CA18a), `cadastro::tests::so_crt_1_e_3_emitem` e `comandos::tests::aviso_do_crt_sem_emissao` (CA18a)
   - Verificar: `just test -p nfe-db empresas` e `just test -p nfe-core`
 
-- [ ] **T5** — Destinatário de qualquer UF
+- [x] **T5** — Destinatário de qualquer UF
   - Requisitos: R10
   - Arquivos: `crates/nfe-db/migrations/0013_destinatario_qualquer_uf.sql`, `crates/nfe-core/src/cadastro.rs` (`InscricaoEstadual::parse`, `ie_do_destinatario`), `crates/nfe-db/src/destinatarios.rs`, `crates/nfe-db/tests/destinatarios.rs`, `crates/nfe-db/tests/migracao_tributacao.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/cadastros.js`
   - Teste: `destinatarios::outra_uf_com_ie_de_formato` (CA7: MG, município de MG, IE 0623079040081 aceito; MG com município de SP recusado; SP com dígito errado recusado), `cadastro::tests::ie_por_uf`, `migracao_tributacao::destinatarios_de_sp_preservados`
   - Verificar: `just test -p nfe-db` e `just test -p nfe-core`
+  - Desvio: os 9 municípios da tabela do IBGE com o verificador fora da regra (PI, PE, MG, RS, GO) passam a ser aceitos pela tabela em `CodigoMunicipio::parse` (teste `codigo_do_municipio_de_outras_ufs`); "Não sei o CEP" só aparece com SP.
 
 - [ ] **T6** — ICMS, CFOP, `cBenef`, CRT e `idDest` por item no gerador
   - Requisitos: R5, R12, R13 (XML), R17

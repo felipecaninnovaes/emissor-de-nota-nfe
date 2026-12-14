@@ -40,7 +40,8 @@ async fn cadastra_lista_e_edita() {
     assert_eq!(acoes[..2], ["destinatario_editado", "destinatario_cadastrado"]);
 }
 
-/// CA4: CPF com dígito errado, indIEDest 1 sem IE, IE com indIEDest 9, endereço fora de SP.
+/// CA4: CPF com dígito errado, indIEDest 1 sem IE, IE com indIEDest 9, UF que não existe e
+/// município de outra UF.
 #[test]
 fn ca4_campos_invalidos_com_a_mensagem_do_campo() {
     let casos = [
@@ -69,8 +70,7 @@ fn ca4_campos_invalidos_com_a_mensagem_do_campo() {
         ),
         (
             FormularioDestinatario {
-                uf: "RJ".into(),
-                codigo_municipio: "3304557".into(),
+                uf: "XX".into(),
                 ..formulario_destinatario()
             },
             "UF",
@@ -197,4 +197,40 @@ async fn codigo_fora_da_tabela_nao_grava() {
         assert!(e.motivo.contains(trecho), "{codigo}: {e}");
     }
     assert_eq!(banco.destinatarios(emitente, true).await.unwrap(), vec![d]);
+}
+
+/// Spec 0013, CA7: destinatário de MG com IE de MG é aceito, gravado e lido de volta; município de
+/// SP com a UF MG é recusado no campo do município.
+#[tokio::test]
+async fn outra_uf_com_ie_de_formato() {
+    let (banco, emitente, _) = banco_com_empresas().await;
+    let mg = FormularioDestinatario {
+        documento: "11.444.777/0001-61".into(),
+        ind_ie_dest: 1,
+        ie: Some("062.307.904/0081".into()),
+        codigo_municipio: "3106200".into(),
+        uf: "MG".into(),
+        cep: "30130-000".into(),
+        ..formulario_destinatario()
+    };
+    let d = banco.cadastrar_destinatario(emitente, &novo(mg.clone())).await.unwrap();
+    assert_eq!(d.endereco.uf.sigla(), "MG");
+    assert_eq!(d.endereco.municipio, "Belo Horizonte");
+    assert_eq!(d.ie.as_ref().map(|ie| ie.as_str()), Some("0623079040081"));
+    assert_eq!(banco.destinatarios(emitente, true).await.unwrap(), vec![d]);
+
+    let e = NovoDestinatario::de_formulario(FormularioDestinatario {
+        codigo_municipio: "3550308".into(),
+        ..mg.clone()
+    })
+    .unwrap_err();
+    assert_eq!(e.campo, "código do município (IBGE)");
+    // Em SP a IE é conferida com o verificador de SP: a de MG não passa.
+    let e = NovoDestinatario::de_formulario(FormularioDestinatario {
+        uf: "SP".into(),
+        codigo_municipio: "3550308".into(),
+        ..mg
+    })
+    .unwrap_err();
+    assert_eq!(e.campo, "IE");
 }

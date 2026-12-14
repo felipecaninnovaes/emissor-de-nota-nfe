@@ -1,5 +1,6 @@
-//! Migração 0012 (spec 0013, R9 e CA1): sobre um banco na 0011, os produtos gravados ficam com a
-//! tributação que a nota usava até aqui, e os emitentes sem `pCredSN`; o resto não muda.
+//! Migrações 0012 e 0013 (spec 0013, R9, R10 e CA1): sobre um banco na 0011, os produtos gravados
+//! ficam com a tributação que a nota usava até aqui, os emitentes sem `pCredSN` e os destinatários
+//! continuam de SP; o resto não muda.
 
 use std::borrow::Cow;
 use std::str::FromStr;
@@ -131,4 +132,42 @@ async fn produtos_antigos_ficam_com_os_padroes() {
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err(), "{sql}");
     }
+}
+
+/// R10: os destinatários gravados continuam de SP, com os outros dados; a coluna passa a aceitar
+/// as 27 UFs e nada fora delas.
+#[tokio::test]
+async fn destinatarios_de_sp_preservados() {
+    let pool = banco_na(12).await;
+    for sql in [
+        DADOS_0011[0],
+        DADOS_0011[1],
+        "INSERT INTO destinatario (id, empresa_id, tipo, documento, nome, ind_ie_dest, ie, logradouro, numero,
+             bairro, codigo_municipio, municipio, uf, cep, criado_em, atualizado_em)
+         VALUES (7, 1, 'cnpj', '11444777000161', 'Cliente', 1, '110042490114', 'Rua', '1', 'Centro', '3550308',
+             'São Paulo', 'SP', '01310100', 'a', 'a')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    COMPLETO.run(&pool).await.unwrap();
+
+    let (id, uf, ie, municipio): (i64, String, Option<String>, String) =
+        sqlx::query_as("SELECT id, uf, ie, municipio FROM destinatario")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (id, uf.as_str(), ie.as_deref(), municipio.as_str()),
+        (7, "SP", Some("110042490114"), "São Paulo")
+    );
+    sqlx::query("UPDATE destinatario SET uf = 'MG' WHERE id = 7")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query("UPDATE destinatario SET uf = 'XX' WHERE id = 7")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
 }
