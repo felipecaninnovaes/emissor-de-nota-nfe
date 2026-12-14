@@ -3,7 +3,7 @@
 - **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-13
-- **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0011](../../adr/0011-production-environment-and-numbering.md); ADR novo previsto no `/plan` (tributação no produto em vez de perfis de tributação, ver Questões em aberto)
+- **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md), [0011](../../adr/0011-production-environment-and-numbering.md); [0013](../../adr/0013-taxation-on-the-product.md) (tributação no produto em vez de perfis de tributação)
 
 ## Contexto e problema
 Hoje a tributação da nota é fixa no `nfe-xml` e igual para todos os itens: CFOP 5102, `orig` 0, CSOSN 102 (`ICMSSN102`), PIS e COFINS com CST 49, IBS/CBS com CST 000 e `cClassTrib` 000001, `idDest` 1 e `CRT` 1 no `emit`. O produto só guarda código, descrição, NCM, unidade, preço e `cAtivSN` (`crates/nfe-db/src/produtos.rs`), e o destinatário só pode ser de SP (`crates/nfe-db/src/destinatarios.rs`, `uf_do_destinatario`).
@@ -126,10 +126,11 @@ Os critérios de XML também têm teste de XSD com `xmllint` (`just test-xml`). 
 - [ ] **CST 200 do IBS/CBS no Simples (`gTribSN`):** a spec recusa (R18) porque não está claro como a redução entra no `gTribSN`. Confirmar na NT 2026.005.
 - [ ] **Rejeição 694 no Simples:** confirmar se a SEFAZ-SP exige `ICMSUFDest` de emitente CRT 1 em venda a não contribuinte de outra UF. Resolve-se no passo do roteiro de homologação (R23, CA24); se exigir, R20 passa a valer também para CRT 1.
 - [ ] **`cBenef` em SP:** conferir com a contabilidade se a SEFAZ-SP aceita/rejeita `cBenef` e se `SEM CBENEF` é o valor certo para os CST de R5 quando não há benefício.
-- [ ] **Tributação no produto × perfis de tributação:** a análise de requisitos recomendava perfis reaproveitáveis. Registrar a escolha num ADR no `/plan`.
+- [x] **Tributação no produto × perfis de tributação:** a análise de requisitos recomendava perfis reaproveitáveis. Registrado no [ADR 0013](../../adr/0013-taxation-on-the-product.md): tributação no produto.
 - [ ] **Aviso na tela Produtos** de produtos incompletos para o CRT atual (R8): fica de fora; pode virar spec pequena depois.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
 | 2026-12-13 | Status → aprovada, com R13 (aviso no cadastro do emitente) e R20 (recusa só no CRT 3, passo do Simples no roteiro) revistos | Aprovação da pessoa responsável |
+| 2026-12-13 | Link do ADR 0013 nos ADRs relacionados e questão dos perfis de tributação resolvida | `/plan`: decisão registrada no ADR |
