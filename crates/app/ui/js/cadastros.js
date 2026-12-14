@@ -5,7 +5,7 @@ import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { ligarCampoMunicipio } from "./componentes.js";
-import { emitenteAtual } from "./navegacao.js";
+import { crtAtual, emitenteAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 
 document.addEventListener("emitente", () => {
@@ -211,6 +211,18 @@ const CAMPOS_PRODUTO = {
   unidade: "unidade",
   "preço unitário": "preco",
   "atividade no Simples": "atividadeSimples",
+  origem: "origem",
+  "CFOP dentro de SP": "cfopInterno",
+  "CFOP para fora de SP": "cfopInterestadual",
+  CSOSN: "csosn",
+  "CST do ICMS": "cstIcms",
+  "alíquota interna do ICMS": "aliquotaIcms",
+  "redução da base": "reducaoBase",
+  "percentual diferido": "percentualDiferido",
+  cBenef: "cBenef",
+  "CST do IBS/CBS": "cstIbsCbs",
+  cClassTrib: "cClassTrib",
+  "redução da alíquota do IBS/CBS": "reducaoAliquotaIbsCbs",
 };
 
 
@@ -328,27 +340,73 @@ let produtoEditado = null;
 let aoSalvarProduto = null;
 const formProd = $("#form-produto");
 const campoProd = (nome) => formProd.elements.namedItem(nome);
-// Códigos de atividade do Simples (cAtivSN, spec 0012, R3): a lista vem do Rust.
+/** Os CST do ICMS e do IBS/CBS com o que cada um pede (spec 0013, R7), vindos do Rust. */
+let cstsIcms = [];
+let cstsIbsCbs = [];
+
+/** Preenche o select com a lista do Rust; `vazio` é a primeira opção (sem escolha), se houver. */
+function preencherLista(nome, lista, vazio = null) {
+  const campo = campoProd(nome);
+  // A lista pode chegar com o diálogo já aberto: o código escolhido continua escolhido.
+  const escolhido = campo.value;
+  campo.innerHTML =
+    (vazio === null ? "" : `<option value="">${esc(vazio)}</option>`) +
+    lista.map((a) => `<option value="${esc(a.codigo)}">${esc(a.codigo)} — ${esc(a.texto)}</option>`).join("");
+  escolher(nome, escolhido);
+}
+
+// Códigos de atividade do Simples (cAtivSN, spec 0012, R3) e as listas da tributação (spec 0013):
+// vêm do Rust.
 invoke("opcoes_emissao")
   .then((o) => {
-    const campo = campoProd("atividadeSimples");
-    // A lista pode chegar com o diálogo já aberto: o código escolhido continua escolhido.
-    const escolhido = campo.value;
-    campo.innerHTML = o.atividadesSimples
-      .map((a) => `<option value="${esc(a.codigo)}">${esc(a.codigo)} — ${esc(a.texto)}</option>`)
-      .join("");
-    escolherAtividade(escolhido);
+    preencherLista("atividadeSimples", o.atividadesSimples);
+    const t = o.tributacao;
+    cstsIcms = t.cstsIcms;
+    cstsIbsCbs = t.cstsIbsCbs;
+    preencherLista("origem", t.origens);
+    preencherLista("csosn", t.csosns, "Escolha o CSOSN");
+    preencherLista("cstIcms", t.cstsIcms, "Escolha o CST");
+    preencherLista("cstIbsCbs", t.cstsIbsCbs);
+    ajustarTributacao();
   })
-  // Sem a lista, o select fica só com o 01 do HTML, que é o padrão, mais o código do produto
-  // editado (`escolherAtividade`); a falha não impede o cadastro.
+  // Sem as listas, os selects ficam com o padrão do HTML, mais o código do produto editado
+  // (`escolher`); a falha não impede o cadastro, e o Rust confere o que for enviado.
   .catch(() => {});
 
 /** Escolhe o código no select; se ele não está na lista (lista que não carregou), entra só com o código. */
-function escolherAtividade(codigo) {
-  const campo = campoProd("atividadeSimples");
+function escolher(nome, codigo) {
+  const campo = campoProd(nome);
   if (![...campo.options].some((o) => o.value === codigo)) campo.add(new Option(codigo, codigo));
   campo.value = codigo;
 }
+
+/**
+ * Mostra os campos de ICMS do CRT do emitente (CSOSN no Simples, CST no Regime Normal) e, pelo
+ * CST escolhido, os campos que ele pede (spec 0013, R7). O que fica escondido é ignorado pelo Rust.
+ */
+function ajustarTributacao() {
+  const normal = crtAtual() === 3;
+  for (const el of formProd.querySelectorAll("[data-regime]")) el.hidden = (el.dataset.regime === "normal") !== normal;
+  const cst = cstsIcms.find((c) => c.codigo === campoProd("cstIcms").value);
+  const rotulos = { obrigatorio: "", opcional: " (opcional)" };
+  for (const el of formProd.querySelectorAll("[data-exige]")) {
+    const exigencia = cst?.[el.dataset.exige] ?? "naoUsa";
+    el.hidden = !normal || exigencia === "naoUsa";
+    const rotulo = el.querySelector("label");
+    rotulo.textContent = rotulo.textContent.replace(/ \(opcional\)$/, "") + (rotulos[exigencia] ?? "");
+  }
+  const cbenef = normal && cst?.exigeCbenef;
+  $("#prod-cbenef-dica").textContent = cbenef
+    ? "Obrigatório com este CST: 8 ou 10 caracteres, ou SEM CBENEF quando não há benefício."
+    : "Opcional: 8 ou 10 caracteres, ou SEM CBENEF.";
+  const ibs = cstsIbsCbs.find((c) => c.codigo === campoProd("cstIbsCbs").value);
+  formProd.querySelector("[data-ibs-reducao]").hidden = !ibs?.exigeReducao;
+}
+campoProd("cstIcms").addEventListener("change", ajustarTributacao);
+campoProd("cstIbsCbs").addEventListener("change", ajustarTributacao);
+
+/** Percentual gravado (décimos de milésimo) no formato do campo; vazio se não há. */
+const percentual = (v) => (v === null || v === undefined ? "" : decimalE4(v).replace(/\./g, ""));
 
 const listaProdutos = listaComBusca({
   prefixo: "produtos",
@@ -416,10 +474,27 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
     campoProd("ncm").value = p.ncm;
     campoProd("unidade").value = p.unidade;
     campoProd("preco").value = decimalE4(p.precoE4).replace(/\./g, "");
-    escolherAtividade(p.atividadeSimples);
+    escolher("atividadeSimples", p.atividadeSimples);
+    const t = p.tributacao;
+    escolher("origem", t.origem);
+    campoProd("cfopInterno").value = t.cfopInterno;
+    campoProd("cfopInterestadual").value = t.cfopInterestadual;
+    // Sem o grupo do regime (o emitente trocou de CRT, R8), o select fica sem escolha.
+    escolher("csosn", t.csosn ?? "");
+    escolher("cstIcms", t.icmsNormal?.cst ?? "");
+    campoProd("aliquotaIcms").value = percentual(t.icmsNormal?.pIcmsE4);
+    campoProd("reducaoBase").value = percentual(t.icmsNormal?.pRedBcE4);
+    campoProd("percentualDiferido").value = percentual(t.icmsNormal?.pDifE4);
+    campoProd("cBenef").value = t.cBenef ?? "";
+    escolher("cstIbsCbs", t.cstIbsCbs);
+    campoProd("cClassTrib").value = t.cClassTrib;
+    campoProd("reducaoAliquotaIbsCbs").value = percentual(t.pRedAliqE4);
   } else {
     campoProd("descricao").value = descricao;
+    // Produto novo: o CSOSN de hoje (R9); o CST do Regime Normal fica para a pessoa escolher.
+    escolher("csosn", "102");
   }
+  ajustarTributacao();
   abrirDialogo($("#dlg-produto"), { erro: $("#erro-produto"), mapa: CAMPOS_PRODUTO, salvar: salvarProduto });
 }
 
@@ -435,6 +510,18 @@ async function salvarProduto() {
       unidade: texto("unidade"),
       preco: texto("preco"),
       atividadeSimples: campoProd("atividadeSimples").value,
+      origem: campoProd("origem").value,
+      cfopInterno: texto("cfopInterno"),
+      cfopInterestadual: texto("cfopInterestadual"),
+      csosn: campoProd("csosn").value,
+      cstIcms: campoProd("cstIcms").value,
+      aliquotaIcms: texto("aliquotaIcms"),
+      reducaoBase: texto("reducaoBase"),
+      percentualDiferido: texto("percentualDiferido"),
+      cBenef: texto("cBenef"),
+      cstIbsCbs: campoProd("cstIbsCbs").value,
+      cClassTrib: texto("cClassTrib"),
+      reducaoAliquotaIbsCbs: texto("reducaoAliquotaIbsCbs"),
     },
   });
   toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");

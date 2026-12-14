@@ -167,7 +167,9 @@ pub async fn salvar_produto(
     formulario: FormularioProduto,
 ) -> R<Produto> {
     let banco = estado.sessao()?.banco;
-    let novo = NovoProduto::de_formulario(formulario).map_err(texto)?;
+    // A tributação do produto é conferida com o CRT do emitente (spec 0013, R3, R4).
+    let crt = banco.empresa(empresa_id).await.map_err(texto)?.crt;
+    let novo = NovoProduto::de_formulario(formulario, crt).map_err(texto)?;
     match id {
         None => banco.cadastrar_produto(empresa_id, &novo).await,
         Some(id) => {

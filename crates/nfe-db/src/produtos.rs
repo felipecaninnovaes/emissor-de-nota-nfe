@@ -1,11 +1,14 @@
 //! Produtos por emitente (spec 0003, R4): código único no emitente, NCM com 8 dígitos, unidade e
-//! preço unitário com até 4 casas. Nunca são apagados.
+//! preço unitário com até 4 casas, e a tributação do produto (spec 0013). Nunca são apagados.
 
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
-use nfe_core::{AtividadeSimples, ErroCadastro, Ncm, decimal_e4};
+use nfe_core::{
+    AtividadeSimples, Cfop, ClassTrib, CodigoBeneficio, Crt, Csosn, CstIbsCbs, CstIcms, ErroCadastro, Exigencia, Ncm,
+    Origem, aliquota_e4_opcional, decimal_e4, reducao_e4,
+};
 
 use crate::busca::{Pagina, Termo, ordenar_produtos, paginar};
 use crate::empresas::{erro, invalido, texto_ate};
@@ -23,6 +26,90 @@ pub struct FormularioProduto {
     /// `cAtivSN` (01, 02, 03, 04 ou 90); sem escolha, 01 (spec 0012, R3).
     #[serde(default)]
     pub atividade_simples: Option<String>,
+    // Tributação (spec 0013). Campo ausente fica com o padrão de R9 (`orig` 0, 5102/6102, CSOSN
+    // 102, 000/000001); campo presente e vazio é recusado quando obrigatório. O CST do ICMS e os
+    // campos que ele pede não têm padrão.
+    /// `orig`, de 0 a 8 (R1).
+    #[serde(default)]
+    pub origem: Option<String>,
+    /// CFOP dentro de SP, começa com 5 (R2).
+    #[serde(default)]
+    pub cfop_interno: Option<String>,
+    /// CFOP para fora de SP, começa com 6 (R2).
+    #[serde(default)]
+    pub cfop_interestadual: Option<String>,
+    /// CSOSN, quando o emitente não é do Regime Normal (R3).
+    #[serde(default)]
+    pub csosn: Option<String>,
+    /// CST do ICMS, quando o emitente é do Regime Normal (R4).
+    #[serde(default)]
+    pub cst_icms: Option<String>,
+    /// Alíquota interna do ICMS (%), conforme o CST (R4).
+    #[serde(default)]
+    pub aliquota_icms: Option<String>,
+    /// Redução da base (`pRedBC`, %), conforme o CST (R4).
+    #[serde(default)]
+    pub reducao_base: Option<String>,
+    /// Percentual diferido (`pDif`, %), conforme o CST (R4).
+    #[serde(default)]
+    pub percentual_diferido: Option<String>,
+    /// `cBenef` (R5).
+    #[serde(default)]
+    pub c_benef: Option<String>,
+    /// CST do IBS/CBS (R6).
+    #[serde(default)]
+    pub cst_ibs_cbs: Option<String>,
+    /// `cClassTrib` (R6).
+    #[serde(default)]
+    pub c_class_trib: Option<String>,
+    /// Redução da alíquota do IBS/CBS (`pRedAliq`, %), com o CST 200 (R6).
+    #[serde(default)]
+    pub reducao_aliquota_ibs_cbs: Option<String>,
+}
+
+/// Campos dos erros da tributação (a interface põe a mensagem junto deles).
+pub mod campos {
+    pub const CFOP_INTERNO: &str = "CFOP dentro de SP";
+    pub const CFOP_INTERESTADUAL: &str = "CFOP para fora de SP";
+    pub const ALIQUOTA_ICMS: &str = "alíquota interna do ICMS";
+    pub const REDUCAO_BASE: &str = "redução da base";
+    pub const PERCENTUAL_DIFERIDO: &str = "percentual diferido";
+    pub const REDUCAO_ALIQUOTA_IBS_CBS: &str = "redução da alíquota do IBS/CBS";
+}
+
+/// ICMS do Regime Normal do produto (spec 0013, R4): só os percentuais que o CST usa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IcmsNormal {
+    pub cst: CstIcms,
+    /// Alíquota interna, em décimos de milésimo de ponto percentual (18% = 180000).
+    pub p_icms_e4: Option<u32>,
+    pub p_red_bc_e4: Option<u32>,
+    pub p_dif_e4: Option<u32>,
+}
+
+/// O grupo de ICMS que o formulário do produto grava: o do CRT do emitente (spec 0013, R3, R4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IcmsDoRegime {
+    Simples(Csosn),
+    Normal(IcmsNormal),
+}
+
+/// Tributação gravada no produto (spec 0013). O produto guarda os grupos de ICMS dos dois regimes:
+/// trocar o CRT do emitente não altera os produtos (R8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TributacaoProduto {
+    pub origem: Origem,
+    pub cfop_interno: Cfop,
+    pub cfop_interestadual: Cfop,
+    pub csosn: Option<Csosn>,
+    pub icms_normal: Option<IcmsNormal>,
+    pub c_benef: Option<CodigoBeneficio>,
+    pub cst_ibs_cbs: CstIbsCbs,
+    pub c_class_trib: ClassTrib,
+    /// `pRedAliq`, só com o CST 200.
+    pub p_red_aliq_e4: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +120,14 @@ pub struct NovoProduto {
     pub unidade: String,
     pub preco_e4: u64,
     pub atividade_simples: AtividadeSimples,
+    pub origem: Origem,
+    pub cfop_interno: Cfop,
+    pub cfop_interestadual: Cfop,
+    pub icms: IcmsDoRegime,
+    pub c_benef: Option<CodigoBeneficio>,
+    pub cst_ibs_cbs: CstIbsCbs,
+    pub c_class_trib: ClassTrib,
+    pub p_red_aliq_e4: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -49,11 +144,89 @@ pub struct Produto {
     pub ativo: bool,
     /// `cAtivSN` do item (spec 0012, R3).
     pub atividade_simples: AtividadeSimples,
+    /// Tributação do produto (spec 0013).
+    pub tributacao: TributacaoProduto,
+}
+
+/// Texto do campo: ausente vira o padrão; presente (mesmo vazio) é conferido.
+fn ou_padrao<'a>(campo: &'a Option<String>, padrao: &'a str) -> &'a str {
+    campo.as_deref().unwrap_or(padrao)
+}
+
+/// Percentual de 0 a 100 conforme a exigência do CST: o que o CST não usa não é gravado (R4).
+fn percentual(campo: &'static str, entrada: Option<&str>, exigencia: Exigencia) -> Result<Option<u32>, ErroCadastro> {
+    match exigencia {
+        Exigencia::NaoUsa => Ok(None),
+        Exigencia::Opcional => aliquota_e4_opcional(campo, entrada.unwrap_or("")),
+        Exigencia::Obrigatorio => aliquota_e4_opcional(campo, entrada.unwrap_or(""))?
+            .map(Some)
+            .ok_or_else(|| erro(campo, "obrigatório com este CST")),
+    }
+}
+
+fn icms_normal(f: &FormularioProduto) -> Result<IcmsNormal, ErroCadastro> {
+    let cst: CstIcms = match f.cst_icms.as_deref().map(str::trim) {
+        None | Some("") => return Err(erro(CstIcms::CAMPO, "obrigatório no Regime Normal")),
+        Some(c) => c.parse()?,
+    };
+    Ok(IcmsNormal {
+        cst,
+        p_icms_e4: percentual(campos::ALIQUOTA_ICMS, f.aliquota_icms.as_deref(), cst.aliquota())?,
+        p_red_bc_e4: percentual(campos::REDUCAO_BASE, f.reducao_base.as_deref(), cst.reducao())?,
+        p_dif_e4: percentual(
+            campos::PERCENTUAL_DIFERIDO,
+            f.percentual_diferido.as_deref(),
+            cst.diferimento(),
+        )?,
+    })
 }
 
 impl NovoProduto {
-    pub fn de_formulario(f: FormularioProduto) -> Result<Self, ErroCadastro> {
+    /// Confere o formulário com a tributação do `crt` do emitente: CSOSN no Simples (CRT 1, 2 e 4),
+    /// CST do ICMS e os campos que ele pede no Regime Normal (spec 0013, R3, R4).
+    pub fn de_formulario(f: FormularioProduto, crt: Crt) -> Result<Self, ErroCadastro> {
+        let icms = match crt {
+            Crt::RegimeNormal => IcmsDoRegime::Normal(icms_normal(&f)?),
+            Crt::SimplesNacional | Crt::SimplesExcessoSublimite | Crt::Mei => {
+                IcmsDoRegime::Simples(ou_padrao(&f.csosn, Csosn::SemCredito.codigo()).parse()?)
+            }
+        };
+        let c_benef = CodigoBeneficio::opcional(f.c_benef.as_deref())?;
+        if let IcmsDoRegime::Normal(n) = &icms
+            && n.cst.exige_cbenef()
+            && c_benef.is_none()
+        {
+            return Err(erro(
+                CodigoBeneficio::CAMPO,
+                format!(
+                    "obrigatório com o CST {} (use SEM CBENEF quando não houver benefício)",
+                    n.cst.codigo()
+                ),
+            ));
+        }
+        let cst_ibs_cbs: CstIbsCbs = ou_padrao(&f.cst_ibs_cbs, CstIbsCbs::Integral.codigo()).parse()?;
+        let c_class_trib = ClassTrib::parse(ou_padrao(&f.c_class_trib, "000001"), cst_ibs_cbs)?;
+        let p_red_aliq_e4 = if cst_ibs_cbs.exige_reducao() {
+            Some(reducao_e4(
+                campos::REDUCAO_ALIQUOTA_IBS_CBS,
+                f.reducao_aliquota_ibs_cbs.as_deref().unwrap_or(""),
+            )?)
+        } else {
+            None
+        };
         Ok(Self {
+            origem: ou_padrao(&f.origem, Origem::Nacional.codigo()).parse()?,
+            cfop_interno: Cfop::parse(campos::CFOP_INTERNO, ou_padrao(&f.cfop_interno, "5102"), '5')?,
+            cfop_interestadual: Cfop::parse(
+                campos::CFOP_INTERESTADUAL,
+                ou_padrao(&f.cfop_interestadual, "6102"),
+                '6',
+            )?,
+            icms,
+            c_benef,
+            cst_ibs_cbs,
+            c_class_trib,
+            p_red_aliq_e4,
             // `cProd` (1 a 60), `xProd` (1 a 120), `uCom` (1 a 6).
             codigo: texto_ate("código", &f.codigo, 1, 60)?,
             descricao: texto_ate("descrição", &f.descricao, 1, 120)?,
@@ -68,7 +241,54 @@ impl NovoProduto {
     }
 }
 
-const SELECT: &str = "SELECT id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, ativo, c_ativ_sn FROM produto";
+const SELECT: &str = "SELECT id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, ativo, c_ativ_sn, orig,
+    cfop_interno, cfop_interestadual, csosn, cst_icms, p_icms_e4, p_red_bc_e4, p_dif_e4, c_benef, cst_ibs_cbs,
+    c_class_trib, p_red_aliq_e4 FROM produto";
+
+/// Percentual gravado (`INTEGER` de 0 a 1.000.000, pelo CHECK).
+fn percentual_de(r: &SqliteRow, coluna: usize, campo: &str) -> Resultado<Option<u32>> {
+    r.get::<Option<i64>, _>(coluna)
+        .map(|v| u32::try_from(v).map_err(|e| invalido(campo, e)))
+        .transpose()
+}
+
+fn tributacao_de(r: &SqliteRow) -> Resultado<TributacaoProduto> {
+    let texto = |coluna: usize| r.get::<String, _>(coluna);
+    let cst_ibs_cbs: CstIbsCbs = texto(18).parse().map_err(|e| invalido("cst_ibs_cbs", e))?;
+    let icms_normal = r
+        .get::<Option<String>, _>(13)
+        .map(|cst| -> Resultado<IcmsNormal> {
+            Ok(IcmsNormal {
+                cst: cst.parse().map_err(|e| invalido("cst_icms", e))?,
+                p_icms_e4: percentual_de(r, 14, "p_icms_e4")?,
+                p_red_bc_e4: percentual_de(r, 15, "p_red_bc_e4")?,
+                p_dif_e4: percentual_de(r, 16, "p_dif_e4")?,
+            })
+        })
+        .transpose()?;
+    Ok(TributacaoProduto {
+        origem: r
+            .get::<i64, _>(9)
+            .to_string()
+            .parse()
+            .map_err(|e| invalido("orig", e))?,
+        cfop_interno: Cfop::parse("cfop_interno", &texto(10), '5').map_err(|e| invalido("cfop_interno", e))?,
+        cfop_interestadual: Cfop::parse("cfop_interestadual", &texto(11), '6')
+            .map_err(|e| invalido("cfop_interestadual", e))?,
+        csosn: r
+            .get::<Option<String>, _>(12)
+            .map(|c| c.parse().map_err(|e| invalido("csosn", e)))
+            .transpose()?,
+        icms_normal,
+        c_benef: r
+            .get::<Option<String>, _>(17)
+            .map(|c| CodigoBeneficio::parse(&c).map_err(|e| invalido("c_benef", e)))
+            .transpose()?,
+        cst_ibs_cbs,
+        c_class_trib: ClassTrib::parse(&texto(19), cst_ibs_cbs).map_err(|e| invalido("c_class_trib", e))?,
+        p_red_aliq_e4: percentual_de(r, 20, "p_red_aliq_e4")?,
+    })
+}
 
 fn produto_de(r: &SqliteRow) -> Resultado<Produto> {
     Ok(Produto {
@@ -81,6 +301,7 @@ fn produto_de(r: &SqliteRow) -> Resultado<Produto> {
         preco_e4: u64::try_from(r.get::<i64, _>(6)).map_err(|e| invalido("preço", e))?,
         ativo: r.get(7),
         atividade_simples: r.get::<String, _>(8).parse().map_err(|e| invalido("c_ativ_sn", e))?,
+        tributacao: tributacao_de(r)?,
     })
 }
 
@@ -118,6 +339,46 @@ fn preco(p: u64) -> Resultado<i64> {
     i64::try_from(p).map_err(|_| ErroBanco::Regra("preço grande demais".into()))
 }
 
+/// Grava a tributação comum aos dois regimes e o grupo de ICMS do regime do formulário; o grupo do
+/// outro regime fica como está (spec 0013, R8).
+async fn gravar_tributacao(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: i64, p: &NovoProduto) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE produto SET orig = ?, cfop_interno = ?, cfop_interestadual = ?, c_benef = ?, cst_ibs_cbs = ?,
+             c_class_trib = ?, p_red_aliq_e4 = ?
+         WHERE id = ?",
+    )
+    .bind(i64::from(p.origem.codigo().parse::<u8>().unwrap_or(0)))
+    .bind(p.cfop_interno.as_str())
+    .bind(p.cfop_interestadual.as_str())
+    .bind(p.c_benef.as_ref().map(CodigoBeneficio::as_str))
+    .bind(p.cst_ibs_cbs.codigo())
+    .bind(p.c_class_trib.as_str())
+    .bind(p.p_red_aliq_e4)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    match &p.icms {
+        IcmsDoRegime::Simples(csosn) => {
+            sqlx::query("UPDATE produto SET csosn = ? WHERE id = ?")
+                .bind(csosn.codigo())
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        IcmsDoRegime::Normal(n) => {
+            sqlx::query("UPDATE produto SET cst_icms = ?, p_icms_e4 = ?, p_red_bc_e4 = ?, p_dif_e4 = ? WHERE id = ?")
+                .bind(n.cst.codigo())
+                .bind(n.p_icms_e4)
+                .bind(n.p_red_bc_e4)
+                .bind(n.p_dif_e4)
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 impl Banco {
     pub async fn cadastrar_produto(&self, empresa_id: i64, novo: &NovoProduto) -> Resultado<Produto> {
         self.empresa(empresa_id).await?;
@@ -140,6 +401,13 @@ impl Banco {
         .fetch_one(&mut *tx)
         .await?
         .get(0);
+        // A coluna `csosn` nasce com 102 (padrão da migração, R9); o produto novo do Regime Normal
+        // não tem CSOSN.
+        sqlx::query("UPDATE produto SET csosn = NULL WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        gravar_tributacao(&mut tx, id, novo).await?;
         auditar_em(
             &mut tx,
             "produto_cadastrado",
@@ -238,6 +506,7 @@ impl Banco {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+        gravar_tributacao(&mut tx, id, dados).await?;
         auditar_em(
             &mut tx,
             "produto_editado",

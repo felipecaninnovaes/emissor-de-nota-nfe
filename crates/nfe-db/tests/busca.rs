@@ -29,7 +29,10 @@ async fn produto(banco: &Banco, empresa: i64, codigo: &str, descricao: &str) -> 
         ..formulario_produto()
     };
     banco
-        .cadastrar_produto(empresa, &NovoProduto::de_formulario(f).unwrap())
+        .cadastrar_produto(
+            empresa,
+            &NovoProduto::de_formulario(f, nfe_core::Crt::SimplesNacional).unwrap(),
+        )
         .await
         .unwrap()
 }

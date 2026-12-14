@@ -35,6 +35,11 @@ export function ambienteAtual() {
   return emitentes.find((e) => e.id === emitenteAtual())?.ambiente ?? "homologacao";
 }
 
+/** CRT do emitente escolhido no topo (spec 0013, R7). Sem emitente, 1. */
+export function crtAtual() {
+  return emitentes.find((e) => e.id === emitenteAtual())?.crt ?? 1;
+}
+
 /** Selo do cabeçalho e faixa "MODO TESTE" pelo ambiente do emitente (spec 0008, R10). */
 function mostrarAmbiente() {
   const ambiente = ambienteAtual();

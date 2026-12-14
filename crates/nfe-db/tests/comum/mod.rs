@@ -66,6 +66,6 @@ pub fn formulario_produto() -> FormularioProduto {
         ncm: "6109.10.00".into(),
         unidade: "UN".into(),
         preco: "49,90".into(),
-        atividade_simples: None,
+        ..Default::default()
     }
 }

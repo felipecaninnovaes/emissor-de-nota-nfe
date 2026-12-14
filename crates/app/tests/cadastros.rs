@@ -298,3 +298,39 @@ async fn atividade_simples_do_produto_pelo_servico() {
         .unwrap();
     assert_eq!(padrao[0].atividade_simples.codigo(), "01");
 }
+
+/// Spec 0013, R3 e R4 (serviço): a tributação do produto é conferida com o CRT do emitente.
+#[tokio::test]
+async fn salvar_produto_usa_o_crt_do_emitente() {
+    let c = cenario("cad-0013").await;
+    // CRT 1: o CST do ICMS não é pedido, o CSOSN é.
+    let f: nfe_db::produtos::FormularioProduto = serde_json::from_value(serde_json::json!({
+        "codigo": "003", "descricao": "Caneca", "ncm": "69120000", "unidade": "UN", "preco": "10,00",
+        "csosn": "101", "cfopInterno": "5405", "cfopInterestadual": "6405"
+    }))
+    .unwrap();
+    let p = cadastros::salvar_produto(&c.estado, c.empresa, None, f.clone())
+        .await
+        .unwrap();
+    assert_eq!(p.tributacao.csosn.unwrap().codigo(), "101");
+    assert_eq!(p.tributacao.cfop_interno.as_str(), "5405");
+
+    // CRT 3: sem CST do ICMS, recusado com o campo.
+    let mut empresa = comum::formulario_empresa();
+    empresa.crt = 3;
+    empresas::salvar(&c.estado, Some(c.empresa), empresa).await.unwrap();
+    let erro = cadastros::salvar_produto(&c.estado, c.empresa, Some(p.id), f.clone())
+        .await
+        .unwrap_err();
+    assert!(erro.starts_with("CST do ICMS:"), "{erro}");
+    let normal = nfe_db::produtos::FormularioProduto {
+        cst_icms: Some("00".into()),
+        aliquota_icms: Some("18".into()),
+        ..f
+    };
+    let p = cadastros::salvar_produto(&c.estado, c.empresa, Some(p.id), normal)
+        .await
+        .unwrap();
+    assert_eq!(p.tributacao.icms_normal.unwrap().p_icms_e4, Some(180_000));
+    assert_eq!(p.tributacao.csosn.unwrap().codigo(), "101");
+}

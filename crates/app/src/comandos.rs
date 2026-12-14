@@ -329,6 +329,42 @@ pub fn opcoes_emissao() -> serde_json::Value {
             .iter()
             .map(|a| serde_json::json!({ "codigo": a.codigo(), "texto": a.descricao() }))
             .collect::<Vec<_>>(),
+        "tributacao": opcoes_tributacao(),
+    })
+}
+
+/// Listas da tributação do produto (spec 0013, R1, R3, R4, R6 e R7): códigos com a descrição e,
+/// no CST do ICMS, os campos que cada um pede, para o formulário mostrar só esses.
+fn opcoes_tributacao() -> serde_json::Value {
+    use nfe_core::{Csosn, CstIbsCbs, CstIcms, Origem};
+    let lista = |itens: Vec<(&str, &str)>| {
+        itens
+            .into_iter()
+            .map(|(codigo, texto)| serde_json::json!({ "codigo": codigo, "texto": texto }))
+            .collect::<Vec<_>>()
+    };
+    serde_json::json!({
+        "origens": lista(Origem::TODAS.iter().map(|o| (o.codigo(), o.descricao())).collect()),
+        "csosns": lista(Csosn::TODAS.iter().map(|c| (c.codigo(), c.descricao())).collect()),
+        "cstsIcms": CstIcms::TODAS
+            .iter()
+            .map(|c| serde_json::json!({
+                "codigo": c.codigo(),
+                "texto": c.descricao(),
+                "aliquota": c.aliquota(),
+                "reducao": c.reducao(),
+                "diferimento": c.diferimento(),
+                "exigeCbenef": c.exige_cbenef(),
+            }))
+            .collect::<Vec<_>>(),
+        "cstsIbsCbs": CstIbsCbs::TODAS
+            .iter()
+            .map(|c| serde_json::json!({
+                "codigo": c.codigo(),
+                "texto": c.descricao(),
+                "exigeReducao": c.exige_reducao(),
+            }))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -587,4 +623,35 @@ pub async fn abrir_pasta_emitente(estado: State<'_, Estado>, empresa_id: i64, am
 #[tauri::command]
 pub async fn abrir_pasta_nota(estado: State<'_, Estado>, empresa_id: i64, nota_id: i64) -> R<()> {
     arquivamento::abrir_no_sistema(&arquivamento::pasta_da_nota(&estado, empresa_id, nota_id).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Spec 0013, R7: o formulário do produto recebe as listas e o que cada CST pede.
+    #[test]
+    fn opcoes_da_tributacao() {
+        let t = &opcoes_emissao()["tributacao"];
+        assert_eq!(t["origens"].as_array().unwrap().len(), 9);
+        assert_eq!(t["csosns"][0]["codigo"], "101");
+        let vinte = &t["cstsIcms"][1];
+        assert_eq!(
+            (
+                &vinte["codigo"],
+                &vinte["aliquota"],
+                &vinte["reducao"],
+                &vinte["diferimento"],
+                &vinte["exigeCbenef"]
+            ),
+            (
+                &serde_json::json!("20"),
+                &serde_json::json!("obrigatorio"),
+                &serde_json::json!("obrigatorio"),
+                &serde_json::json!("naoUsa"),
+                &serde_json::json!(true)
+            )
+        );
+        assert_eq!(t["cstsIbsCbs"][1]["exigeReducao"], true);
+    }
 }
