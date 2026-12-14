@@ -750,3 +750,248 @@ async fn emite_com_990_linhas() {
         inicio.elapsed()
     );
 }
+
+/// Confere que preparar e confirmar recusam com `mensagem` sem ir à SEFAZ, gravar nem reservar.
+async fn recusada_sem_reservar(c: &Cenario, f: &FormularioEmissao, mensagem: &str) {
+    let erro = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap_err();
+    assert_eq!(erro, mensagem);
+    let antes = notas::listar(&c.estado, c.empresa, None).await.unwrap().len();
+    let numero = proximo(c).await;
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let erro = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        f.clone(),
+        comum::esperado(numero),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, mensagem);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert_eq!(notas::listar(&c.estado, c.empresa, None).await.unwrap().len(), antes);
+    assert_eq!(proximo(c).await, numero);
+}
+
+/// Uma nota rejeitada do cenário (número 1), para os testes de reenvio.
+async fn rejeitada(c: &Cenario, f: &FormularioEmissao) -> nfe_db::notas::Nota {
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("225", "Rejeicao: Falha no Schema XML"))]);
+    let nota = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        f.clone(),
+        comum::esperado(proximo(c).await),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(nota.situacao, Situacao::Rejeitada);
+    nota
+}
+
+/// Confere que o reenvio da `nota` recusa com `mensagem` sem ir à SEFAZ nem gravar tentativa.
+async fn reenvio_recusado(c: &Cenario, nota: &nfe_db::notas::Nota, f: &FormularioEmissao, mensagem: &str) {
+    let sefaz = SefazSimulada::default();
+    let numero = proximo(c).await;
+    let erro = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        f.clone(),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, mensagem);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert_eq!(notas::detalhe(&c.estado, nota.id).await.unwrap().tentativas.len(), 1);
+    assert_eq!(proximo(c).await, numero);
+}
+
+/// Spec 0013, CA6: o emitente passou do CRT 1 para o 3 e o produto não tem CST do ICMS: a nota é
+/// recusada com a linha e o código do produto, sem reservar número.
+#[tokio::test]
+async fn ca6_produto_sem_cst_nada_reserva() {
+    let c = cenario("emissao-0013-ca6").await;
+    mudar_crt(&c, 3).await;
+    recusada_sem_reservar(
+        &c,
+        &formulario(&c),
+        "linha 1: complete a tributação do produto 001 no cadastro",
+    )
+    .await;
+    // Completo o produto, a nota sai.
+    regime_normal(&c).await;
+    assert!(notas::preparar(&c.estado, c.empresa, formulario(&c)).await.is_ok());
+}
+
+/// Spec 0013, CA11: item de CSOSN 101 sem o `pCredSN` do emitente é recusado sem reservar; com ele,
+/// a nota sai com o crédito.
+#[tokio::test]
+async fn ca11_sem_pcredsn_nada_reserva() {
+    use emissor_nfe::emissao::montagem::SEM_CREDITO_DO_SIMPLES;
+    let c = cenario("emissao-0013-ca11").await;
+    let f = nfe_db::produtos::FormularioProduto {
+        csosn: Some("101".into()),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), f)
+        .await
+        .unwrap();
+    recusada_sem_reservar(&c, &formulario(&c), SEM_CREDITO_DO_SIMPLES).await;
+
+    let com_credito = nfe_db::empresas::FormularioEmpresa {
+        credito_icms_simples: Some("1,25".into()),
+        ..formulario_empresa()
+    };
+    emissor_nfe::servicos::empresas::salvar(&c.estado, Some(c.empresa), com_credito)
+        .await
+        .unwrap();
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    // Recém-informado: sem o aviso de conferir o percentual.
+    assert!(r.avisos.is_empty(), "{:?}", r.avisos);
+    let nota = emitir(&c, &SefazSimulada::com(vec![Ok(autorizado())])).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+}
+
+/// Spec 0013, CA17: no Simples, o produto com IBS/CBS 200 é recusado com a linha; com 410, a nota
+/// sai.
+#[tokio::test]
+async fn ca17_simples_com_cst_200_recusado() {
+    let c = cenario("emissao-0013-ca17").await;
+    let produto = |cst: &str, class_trib: &str, reducao: Option<&str>| nfe_db::produtos::FormularioProduto {
+        cst_ibs_cbs: Some(cst.into()),
+        c_class_trib: Some(class_trib.into()),
+        reducao_aliquota_ibs_cbs: reducao.map(Into::into),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(
+        &c.estado,
+        c.empresa,
+        Some(c.produto),
+        produto("200", "200003", Some("60")),
+    )
+    .await
+    .unwrap();
+    recusada_sem_reservar(
+        &c,
+        &formulario(&c),
+        "linha 1: o produto 001 tem IBS/CBS com CST 200 (alíquota reduzida), que o app ainda não emite no Simples \
+         Nacional",
+    )
+    .await;
+
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), produto("410", "410001", None))
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    let lote = sefaz.pedido(0);
+    assert!(lote.contains("<IBSCBS><CST>410</CST><cClassTrib>410001</cClassTrib></IBSCBS>"));
+    assert!(lote.contains("<vBCIBSCBS>0.00</vBCIBSCBS>"));
+}
+
+/// Spec 0013, CA18: com CRT 2 ou 4, revisar, confirmar e reenviar são recusados com a mensagem de
+/// R13, sem reservar.
+#[tokio::test]
+async fn ca18_crt_2_e_4_recusados() {
+    use emissor_nfe::emissao::montagem::CRT_SEM_EMISSAO;
+    let c = cenario("emissao-0013-ca18").await;
+    let f = formulario(&c);
+    let nota = rejeitada(&c, &f).await;
+    for crt in [2, 4] {
+        mudar_crt(&c, crt).await;
+        recusada_sem_reservar(&c, &f, CRT_SEM_EMISSAO).await;
+        reenvio_recusado(&c, &nota, &f, CRT_SEM_EMISSAO).await;
+    }
+}
+
+/// Spec 0013, CA20: CRT 3 para consumidor final não contribuinte de MG é recusado nos três caminhos;
+/// com contribuinte de MG, com destinatário de SP ou com CRT 1, a nota sai.
+#[tokio::test]
+async fn ca20_difal_recusado_no_crt3() {
+    use emissor_nfe::emissao::montagem::SEM_DIFAL;
+    let c = cenario("emissao-0013-ca20").await;
+    let nao_contribuinte = destinatario_mg(&c, 9).await;
+    let para = |destinatario_id: i64, consumidor_final: bool| FormularioEmissao {
+        destinatario_id,
+        consumidor_final,
+        ..formulario(&c)
+    };
+    // Com CRT 1 a nota sai: o roteiro de homologação confere o cStat (R20).
+    let mg = para(nao_contribuinte, true);
+    let nota = rejeitada(&c, &mg).await;
+
+    regime_normal(&c).await;
+    recusada_sem_reservar(&c, &mg, SEM_DIFAL).await;
+    reenvio_recusado(&c, &nota, &mg, SEM_DIFAL).await;
+
+    let contribuinte = destinatario_mg(&c, 1).await;
+    let r = notas::preparar(&c.estado, c.empresa, para(contribuinte, false))
+        .await
+        .unwrap();
+    assert_eq!(r.valor_total_centavos, 10_000);
+    assert!(
+        notas::preparar(&c.estado, c.empresa, para(c.destinatario, true))
+            .await
+            .is_ok()
+    );
+}
+
+/// Spec 0013, CA19 (Homologação): o Regime Normal sai com as regras de 2027 em 13/12/2026, com o
+/// ICMS do produto e o regime regular do IBS/CBS.
+#[tokio::test]
+async fn regime_normal_em_homologacao_em_2026() {
+    use chrono::{DateTime, Utc};
+    let c = cenario("emissao-0013-ca19").await;
+    regime_normal(&c).await;
+    let agora = DateTime::parse_from_rfc3339("2026-12-13T10:00:00-03:00")
+        .unwrap()
+        .with_timezone(&Utc);
+    notas::preparar_em(&c.estado, c.empresa, formulario(&c), agora)
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = emitir(&c, &sefaz).await.unwrap();
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    let lote = sefaz.pedido(0);
+    assert!(lote.contains("<CRT>3</CRT>"));
+    assert!(lote.contains("<ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>100.00</vBC>"));
+    assert!(lote.contains("<gIBSCBS><vBC>82.00</vBC>"));
+    assert!(!lote.contains("gTribSN") && !lote.contains("cAtivSN"));
+}
+
+/// Spec 0013, CA13 (montagem): o produto de 18% para MG sai com 12%, e o CFOP interestadual.
+#[tokio::test]
+async fn aliquota_interestadual_na_nota() {
+    let c = cenario("emissao-0013-ca13").await;
+    regime_normal(&c).await;
+    let mg = destinatario_mg(&c, 1).await;
+    let f = FormularioEmissao {
+        destinatario_id: mg,
+        consumidor_final: false,
+        ..formulario(&c)
+    };
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        f,
+        comum::esperado(1),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    let lote = sefaz.pedido(0);
+    assert!(lote.contains("<idDest>2</idDest>"));
+    assert!(lote.contains("<CFOP>6102</CFOP>"));
+    assert!(lote.contains("<pICMS>12.0000</pICMS><vICMS>12.00</vICMS>"));
+}

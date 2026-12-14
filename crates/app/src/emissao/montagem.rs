@@ -5,7 +5,10 @@
 use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
-use nfe_core::{Ambiente, CodigoNumerico, Crt, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
+use nfe_core::{
+    Ambiente, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, Uf, decimal_e4,
+    texto_tstring_valido,
+};
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
 use nfe_db::produtos::Produto;
@@ -34,6 +37,15 @@ pub const NATUREZA_PADRAO: &str = "Venda de mercadoria";
 /// Recusa da nota com as regras de 2027 quando o emitente não tem as alíquotas (spec 0012, R6).
 pub const SEM_ALIQUOTAS_DO_SIMPLES: &str =
     "informe as alíquotas efetivas do IBS e da CBS no Simples no cadastro do emitente";
+
+/// Recusa da nota com item de CSOSN 101 quando o emitente não tem o `pCredSN` (spec 0013, R15).
+pub const SEM_CREDITO_DO_SIMPLES: &str = "informe o percentual de crédito do ICMS no Simples no cadastro do emitente";
+
+/// Recusa de R20 (spec 0013): CRT 3 para consumidor final não contribuinte de outra UF.
+pub const SEM_DIFAL: &str =
+    "venda para consumidor final não contribuinte de outra UF exige DIFAL, que o app ainda não tem";
+
+pub use crate::emissao::regras::{CRT_SEM_EMISSAO, REGIME_NORMAL_SO_EM_2027};
 
 /// Uma linha de item da emissão (spec 0004, R3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,14 +165,15 @@ fn natureza(texto: &str) -> Result<String, String> {
     Ok(t.to_owned())
 }
 
-/// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal.
-/// `None` quando o produto não tem o grupo do regime.
-fn icms_do_produto(empresa: &Empresa, produto: &Produto) -> Option<IcmsItem> {
+/// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal,
+/// com a alíquota da operação para `uf_destino` (R16). `None` quando o produto não tem o grupo do
+/// regime.
+fn icms_do_produto(empresa: &Empresa, produto: &Produto, uf_destino: Uf) -> Option<IcmsItem> {
     let t = &produto.tributacao;
     if empresa.crt == Crt::RegimeNormal {
         t.icms_normal.as_ref().map(|n| IcmsItem::Normal {
             cst: n.cst,
-            p_icms_e4: n.p_icms_e4,
+            p_icms_e4: regras::aliquota_icms(t.origem, n.p_icms_e4, empresa.endereco.uf, uf_destino),
             p_red_bc_e4: n.p_red_bc_e4,
             p_dif_e4: n.p_dif_e4,
         })
@@ -170,14 +183,15 @@ fn icms_do_produto(empresa: &Empresa, produto: &Produto) -> Option<IcmsItem> {
 }
 
 /// Confere as linhas do formulário contra os produtos (na mesma ordem) e devolve os itens do
-/// gerador, com a tributação do produto e o CFOP do destino (`interestadual`). Erro é o texto
-/// para o usuário, com o número da linha.
+/// gerador, com a tributação do produto e o CFOP do destino (`uf_destino`). Erro é o texto para o
+/// usuário, com o número da linha.
 fn itens(
     empresa: &Empresa,
     linhas: &[LinhaEmissao],
     produtos: &[Produto],
-    interestadual: bool,
+    uf_destino: Uf,
 ) -> Result<Vec<Item>, String> {
+    let interestadual = uf_destino != empresa.endereco.uf;
     if linhas.is_empty() {
         return Err("adicione pelo menos um item".into());
     }
@@ -226,7 +240,7 @@ fn itens(
             },
             origem: produto.tributacao.origem,
             c_benef: produto.tributacao.c_benef.clone(),
-            icms: icms_do_produto(empresa, produto).ok_or_else(|| {
+            icms: icms_do_produto(empresa, produto, uf_destino).ok_or_else(|| {
                 format!(
                     "linha {n}: complete a tributação do produto {} no cadastro",
                     produto.codigo
@@ -238,24 +252,28 @@ fn itens(
                 p_red_aliq_e4: produto.tributacao.p_red_aliq_e4,
             },
         });
+        // R18: não está claro como a redução entra no grupo do Simples (questões em aberto).
+        if empresa.crt == Crt::SimplesNacional && produto.tributacao.cst_ibs_cbs == CstIbsCbs::AliquotaReduzida {
+            return Err(format!(
+                "linha {n}: o produto {} tem IBS/CBS com CST 200 (alíquota reduzida), que o app ainda não emite no \
+                 Simples Nacional",
+                produto.codigo
+            ));
+        }
     }
     Ok(itens)
 }
 
-/// IBS e CBS da nota pelas regras do ambiente e do `dhEmi` (spec 0012, R1). Com as de 2027, o
-/// emitente precisa das duas alíquotas efetivas (R6).
-fn tributacao(
-    empresa: &Empresa,
-    ambiente: Ambiente,
-    emissao: DateTime<FixedOffset>,
-) -> Result<TributacaoIbsCbs, String> {
-    match regras::regras_ibs_cbs(ambiente, emissao) {
+/// IBS e CBS da nota pelas `regras` do ambiente e do `dhEmi` (spec 0012, R1). Com as de 2027, o
+/// emitente do Simples precisa das duas alíquotas efetivas (R6), e o do Regime Normal usa o grupo
+/// do regime regular (spec 0013, R19); [`regras::conferir_regime`] já recusou o resto.
+fn tributacao(empresa: &Empresa, regras: Regras) -> Result<TributacaoIbsCbs, String> {
+    match regras {
         Regras::AnoTeste2026 => Ok(TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026())),
-        // O Regime Normal usa o grupo do regime regular, com as alíquotas fixas de 2027 (spec 0013, R19).
-        Regras::Simples2027 if empresa.crt == Crt::RegimeNormal => {
+        Regras::Ano2027 if empresa.crt == Crt::RegimeNormal => {
             Ok(TributacaoIbsCbs::Regular2027(AliquotasIbsCbs::regular_2027()))
         }
-        Regras::Simples2027 => match (empresa.p_ibs_sn_e4, empresa.p_cbs_sn_e4) {
+        Regras::Ano2027 => match (empresa.p_ibs_sn_e4, empresa.p_cbs_sn_e4) {
             (Some(ibs), Some(cbs)) => Ok(TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(ibs, cbs))),
             _ => Err(SEM_ALIQUOTAS_DO_SIMPLES.into()),
         },
@@ -296,22 +314,40 @@ fn tributos(tributacao: &TributacaoIbsCbs, valores: &Valores) -> Vec<String> {
     linhas
 }
 
-/// Aviso de R7 (spec 0012): as alíquotas mudaram pela última vez num mês anterior ao do `dhEmi`,
-/// os dois no horário de Brasília. Sem data gravada não há aviso (sem alíquotas, R6 já recusa).
-fn aviso_de_aliquota_antiga(alteradas_em: Option<&str>, emissao: DateTime<FixedOffset>) -> Option<String> {
+/// Data da última mudança (`dd/mm/aaaa`) e mês do `dhEmi` (`mm/aaaa`) quando a mudança foi num mês
+/// anterior ao do `dhEmi`, os dois no horário de Brasília. Sem data gravada, `None`.
+fn mudanca_de_mes_anterior(alterado_em: Option<&str>, emissao: DateTime<FixedOffset>) -> Option<(String, String)> {
     // A data é gravada pelo próprio app (`data_gravada`); se não ler, não há o que comparar.
-    let alteradas = DateTime::parse_from_rfc3339(alteradas_em?)
+    let alterado = DateTime::parse_from_rfc3339(alterado_em?)
         .ok()?
         .with_timezone(&regras::brasilia());
     let emissao = emissao.with_timezone(&regras::brasilia());
     let mes = |d: DateTime<FixedOffset>| (d.year(), d.month());
-    (mes(alteradas) < mes(emissao)).then(|| {
+    (mes(alterado) < mes(emissao)).then(|| {
+        (
+            alterado.format("%d/%m/%Y").to_string(),
+            format!("{:02}/{}", emissao.month(), emissao.year()),
+        )
+    })
+}
+
+/// Aviso de R7 (spec 0012): as alíquotas mudaram pela última vez num mês anterior ao do `dhEmi`.
+/// Sem data gravada não há aviso (sem alíquotas, R6 já recusa).
+fn aviso_de_aliquota_antiga(alteradas_em: Option<&str>, emissao: DateTime<FixedOffset>) -> Option<String> {
+    mudanca_de_mes_anterior(alteradas_em, emissao).map(|(data, mes)| {
         format!(
-            "as alíquotas efetivas do IBS e da CBS no Simples foram alteradas pela última vez em {}; confira com a \
-             contabilidade se ainda valem para {:02}/{}",
-            alteradas.format("%d/%m/%Y"),
-            emissao.month(),
-            emissao.year()
+            "as alíquotas efetivas do IBS e da CBS no Simples foram alteradas pela última vez em {data}; confira com \
+             a contabilidade se ainda valem para {mes}"
+        )
+    })
+}
+
+/// Aviso de R15 (spec 0013): o `pCredSN` mudou pela última vez num mês anterior ao do `dhEmi`.
+fn aviso_de_pcredsn_antigo(alterado_em: Option<&str>, emissao: DateTime<FixedOffset>) -> Option<String> {
+    mudanca_de_mes_anterior(alterado_em, emissao).map(|(data, mes)| {
+        format!(
+            "o percentual de crédito do ICMS no Simples foi alterado pela última vez em {data}; confira com a \
+             contabilidade se ainda vale para {mes}"
         )
     })
 }
@@ -334,8 +370,21 @@ pub fn montar(
     if destinatario.empresa_id != empresa.id || !destinatario.ativo {
         return Err("escolha um destinatário ativo deste emitente".into());
     }
-    let interestadual = destinatario.endereco.uf != empresa.endereco.uf;
-    let itens = itens(empresa, &formulario.itens, produtos, interestadual)?;
+    // R13 e R14 (spec 0013) antes de tudo: nada mais vale com o regime recusado.
+    let regras = regras::regras_ibs_cbs(ambiente, emissao);
+    regras::conferir_regime(empresa.crt, regras)?;
+    let uf_destino = destinatario.endereco.uf;
+    let interestadual = uf_destino != empresa.endereco.uf;
+    let itens = itens(empresa, &formulario.itens, produtos, uf_destino)?;
+    let com_credito = itens.iter().any(|it| it.icms == IcmsItem::Simples(Csosn::ComCredito));
+    if com_credito && empresa.p_cred_sn_e4.is_none() {
+        return Err(SEM_CREDITO_DO_SIMPLES.into());
+    }
+    // R20: sem o `ICMSUFDest`, a SEFAZ rejeita (cStat 694). O CRT 1 segue (questões em aberto).
+    if empresa.crt == Crt::RegimeNormal && interestadual && destinatario.ind_ie_dest == 9 && formulario.consumidor_final
+    {
+        return Err(SEM_DIFAL.into());
+    }
     let natureza_operacao = natureza(&formulario.natureza_operacao)?;
     let (_, forma) = FORMAS_DE_PAGAMENTO
         .iter()
@@ -349,7 +398,7 @@ pub fn montar(
         DocumentoPessoa::Cnpj(c) => DocumentoDestinatario::Cnpj(c.clone()),
         DocumentoPessoa::Cpf(c) => DocumentoDestinatario::Cpf(c.clone()),
     };
-    let tributacao = tributacao(empresa, ambiente, emissao)?;
+    let tributacao = tributacao(empresa, regras)?;
     let dados = DadosNfe {
         ambiente,
         emitente: Emitente {
@@ -395,12 +444,18 @@ pub fn montar(
     // Os mesmos valores do XML: a revisão nunca diverge do que vai para a SEFAZ (spec 0004, CA8).
     let valores = calcular_valores(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
     let tributos = tributos(&dados.tributacao, &valores);
-    let avisos = match dados.tributacao {
+    let mut avisos: Vec<String> = match dados.tributacao {
         TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
             .into_iter()
             .collect(),
         TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => Vec::new(),
     };
+    if com_credito {
+        avisos.extend(aviso_de_pcredsn_antigo(
+            empresa.p_cred_sn_alterado_em.as_deref(),
+            emissao,
+        ));
+    }
     let itens_revisao = dados
         .itens
         .iter()
@@ -527,6 +582,27 @@ mod tests {
             None
         );
         assert_eq!(aviso_de_aliquota_antiga(None, em("2027-01-05T10:00:00-03:00")), None);
+    }
+
+    /// Spec 0013, R15: o aviso do `pCredSN` mudado num mês anterior ao do `dhEmi` (Brasília).
+    #[test]
+    fn aviso_de_pcredsn_antigo() {
+        let em = |t: &str| DateTime::parse_from_rfc3339(t).unwrap();
+        assert_eq!(
+            super::aviso_de_pcredsn_antigo(Some("2026-12-20T12:00:00Z"), em("2027-01-05T10:00:00-03:00")).as_deref(),
+            Some(
+                "o percentual de crédito do ICMS no Simples foi alterado pela última vez em 20/12/2026; confira com a \
+                 contabilidade se ainda vale para 01/2027"
+            )
+        );
+        assert_eq!(
+            super::aviso_de_pcredsn_antigo(Some("2027-01-01T03:30:00Z"), em("2027-01-31T10:00:00-03:00")),
+            None
+        );
+        assert_eq!(
+            super::aviso_de_pcredsn_antigo(None, em("2027-01-05T10:00:00-03:00")),
+            None
+        );
     }
 
     /// Spec 0012, R8: as linhas da revisão no Simples e no ano-teste.

@@ -383,6 +383,46 @@ async fn ca1_virada_de_2027_em_producao() {
     assert!(lote.contains("<tpAmb>1</tpAmb>"));
 }
 
+/// Spec 0013, CA19: em Produção, o Regime Normal é recusado em 31/12/2026 23:59:59 de Brasília,
+/// sem reservar, e sai em 01/01/2027 00:00 com as regras de 2027.
+#[tokio::test]
+async fn ca19_virada_do_regime_normal() {
+    use emissor_nfe::emissao::montagem::REGIME_NORMAL_SO_EM_2027;
+    let c = cenario("producao-0013-ca19").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    regime_normal(&c).await;
+
+    let antes = instante(ULTIMO_SEGUNDO_2026);
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), antes)
+        .await
+        .unwrap_err();
+    assert_eq!(erro, REGIME_NORMAL_SO_EM_2027);
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let erro = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        antes,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, REGIME_NORMAL_SO_EM_2027);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert_eq!(
+        banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap(),
+        Numeracao::INICIAL
+    );
+
+    let (_, nota, lote) = emitir_em(&c, 1, MEIA_NOITE_2027).await;
+    assert_eq!(nota.numero, 1);
+    assert!(lote.contains("<CRT>3</CRT>") && lote.contains("<tpAmb>1</tpAmb>"));
+    assert!(lote.contains("<ICMS00>") && lote.contains("<gIBSCBS><vBC>82.00</vBC>"));
+}
+
 /// Spec 0012, CA3: a rejeitada de Produção de 2026, reenviada em 2027, sai com as regras de 2027 e
 /// exige as alíquotas do emitente.
 #[tokio::test]

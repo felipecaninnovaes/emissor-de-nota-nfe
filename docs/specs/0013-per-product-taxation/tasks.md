@@ -47,11 +47,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p nfe-xml` e `just test-xml`
   - Desvio: `IbsCbsSimples::tributacao_integral` virou `IbsCbsSimples::efetivas`, sem CST nem `cClassTrib`, que passaram ao item. A montagem do app já usa o `Regular2027` com CRT 3 e as regras de 2027; a recusa de R14 fica na T8. `just test-xml` rodou sem os testes do `xmlsec1`.
 
-- [ ] **T8** — Regras e recusas da emissão
+- [x] **T8** — Regras e recusas da emissão
   - Requisitos: R8, R13, R14, R15, R16, R18, R20
   - Arquivos: `crates/app/src/emissao/regras.rs`, `crates/app/src/emissao/montagem.rs`, `crates/app/tests/comum/mod.rs`, `crates/app/tests/emissao.rs`, `crates/app/tests/producao.rs`
   - Teste: `regras::testes::aliquota_interestadual` (CA13), `regras::testes::regime_normal_so_em_2027_na_producao` (CA19), `emissao::ca6_produto_sem_cst_nada_reserva` (CA6), `emissao::ca11_sem_pcredsn_nada_reserva` (CA11), `emissao::ca17_simples_com_cst_200_recusado` (CA17), `emissao::ca18_crt_2_e_4_recusados` (CA18, nos três caminhos), `emissao::ca20_difal_recusado_no_crt3` (CA20), `producao::ca19_virada_do_regime_normal` (CA19), `montagem::tests::aviso_de_pcredsn_antigo` (R15)
   - Verificar: `just test -p emissor-nfe`
+  - Desvio: a lista de 7% de R16 inclui o DF, como diz o parêntese da spec ("DF incluso no Centro-Oeste") e a Resolução do Senado 22/1989, embora a lista da spec não traga a sigla. `Regras::Simples2027` virou `Regras::Ano2027`. Testes a mais: `emissao::regime_normal_em_homologacao_em_2026` (CA19 em Homologação) e `emissao::aliquota_interestadual_na_nota` (CA13 na nota).
 
 - [ ] **T9** — CFOP da linha e destino da operação
   - Requisitos: R11

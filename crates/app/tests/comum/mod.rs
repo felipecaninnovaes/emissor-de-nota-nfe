@@ -194,6 +194,51 @@ pub fn formulario_produto() -> FormularioProduto {
     }
 }
 
+/// Passa o emitente do cenário para o CRT dado (spec 0013), com o resto do cadastro igual.
+pub async fn mudar_crt(c: &Cenario, crt: u8) {
+    let f = FormularioEmpresa {
+        crt,
+        ..formulario_empresa()
+    };
+    empresas::salvar(&c.estado, Some(c.empresa), f).await.unwrap();
+}
+
+/// Emitente do Regime Normal (CRT 3) e o produto do cenário com CST 00 e alíquota interna de 18%.
+pub async fn regime_normal(c: &Cenario) {
+    mudar_crt(c, 3).await;
+    let f = FormularioProduto {
+        cst_icms: Some("00".into()),
+        aliquota_icms: Some("18".into()),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), f)
+        .await
+        .unwrap();
+}
+
+/// Cadastra um destinatário de Belo Horizonte (MG): com `ind_ie_dest` 1, uma empresa com a IE de
+/// MG; senão, uma pessoa (CPF).
+pub async fn destinatario_mg(c: &Cenario, ind_ie_dest: u8) -> i64 {
+    let f = FormularioDestinatario {
+        documento: if ind_ie_dest == 1 {
+            "11.444.777/0001-61".into()
+        } else {
+            "111.444.777-35".into()
+        },
+        nome: "Cliente de Minas".into(),
+        ind_ie_dest,
+        ie: (ind_ie_dest == 1).then(|| "0623079040081".into()),
+        codigo_municipio: "3106200".into(),
+        uf: "MG".into(),
+        cep: "30130-000".into(),
+        ..formulario_destinatario()
+    };
+    cadastros::salvar_destinatario(&c.estado, c.empresa, None, f)
+        .await
+        .unwrap()
+        .id
+}
+
 /// Ids do que a emissão precisa.
 pub struct Cenario {
     pub estado: Estado,
