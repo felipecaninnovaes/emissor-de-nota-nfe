@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use comum::*;
 use emissor_nfe::emissao::montagem::{Esperado, FormularioEmissao};
-use emissor_nfe::pasta_notas;
 use emissor_nfe::servicos::arquivamento::{self, ComAviso, ResultadoGravacao};
 use emissor_nfe::servicos::{cancelamento, carta_correcao, exportar, notas};
+use emissor_nfe::{pasta_dados, pasta_notas};
 use nfe_core::{Ambiente, ChaveAcesso};
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::cartas_correcao::{CartaCorrecao, SituacaoCartaCorrecao};
@@ -140,7 +140,7 @@ async fn auditoria(c: &Cenario, acao: &str) -> Vec<String> {
         .collect()
 }
 
-/// CA1: sem pasta escolhida, vale `Documents\NF-e` do usuário; a escolhida passa a valer, e "Voltar
+/// CA1: sem pasta escolhida, vale `Documents\NF-e` do usuário (`NF-e-dev` no build de debug); a escolhida passa a valer, e "Voltar
 /// ao padrão" volta. Cada troca vai para a auditoria (R13).
 #[tokio::test]
 async fn ca1_pasta_padrao_troca_e_volta() {
@@ -148,6 +148,7 @@ async fn ca1_pasta_padrao_troca_e_volta() {
     let banco = estado.sessao().unwrap().banco;
     banco.remover_configuracao(arquivamento::CHAVE_PASTA).await.unwrap();
     let padrao = pasta_notas::pasta_padrao().unwrap();
+    assert!(padrao.ends_with(pasta_notas::nome_pasta_padrao(pasta_dados::DESENVOLVIMENTO)));
     let r = arquivamento::obter(&estado).await.unwrap();
     assert_eq!(r.atual, padrao.display().to_string());
     assert!(r.padrao);

@@ -19,6 +19,15 @@ pipx install pre-commit
 ```
 A `nfe-poc` valida todo XML no XSD oficial com o `xmllint` antes de enviar: instale-o (por exemplo, `choco install xsltproc` ou pelo MSYS2) e deixe-o no `PATH`.
 
+### Build de desenvolvimento do app
+O `just app` (ou `cargo run -p emissor-nfe`) abre o build de debug, que nunca usa os dados do app instalado, mesmo com o mesmo `identifier`:
+
+- pasta de dados `br.emissor-nfe.dev`, ao lado da do instalado (no Windows, `%APPDATA%\br.emissor-nfe.dev`), com banco, cofre, trava e logs próprios;
+- pasta padrão das notas `Documentos\NF-e-dev`;
+- título da janela terminando em "— DESENVOLVIMENTO".
+
+É automático (`pasta_dados::DESENVOLVIMENTO`, igual a `cfg!(debug_assertions)`): não há variável nem configuração. O tamanho e a posição da janela (plugin window-state) continuam compartilhados com o instalado. Para testar com dados reais, copie **juntos** `emissor-nfe.db` (com `-wal` e `-shm`, se existirem) e `emissor-nfe.cofre` da pasta do instalado para a `.dev`, com os dois apps fechados: o banco só abre com o cofre que o acompanha.
+
 ## Crates
 
 | Crate | Papel |

@@ -69,19 +69,39 @@ pub fn pasta_mes(raiz: &Path, ambiente: Ambiente, razao_social: &str, cnpj: &str
     pasta_emitente(raiz, ambiente, razao_social, cnpj).join(format!("{ano:04}-{mes:02}"))
 }
 
-/// Pasta padrão: `Documents\NF-e` na pasta do usuário (`USERPROFILE` ou, sem ela, `HOME`).
-/// Não é gravada no banco: um banco copiado de outra máquina usa a pasta da máquina local (R1).
-pub fn pasta_padrao_de(userprofile: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+/// Nome da pasta padrão das notas em `Documents`: `NF-e` ou, no build de desenvolvimento
+/// ([`crate::pasta_dados::DESENVOLVIMENTO`]), `NF-e-dev`, para as notas de teste não se
+/// misturarem com as do app instalado.
+pub fn nome_pasta_padrao(desenvolvimento: bool) -> &'static str {
+    if desenvolvimento { "NF-e-dev" } else { "NF-e" }
+}
+
+/// Pasta padrão: `Documents\<nome_pasta_padrao>` na pasta do usuário (`USERPROFILE` ou, sem
+/// ela, `HOME`). Não é gravada no banco: um banco copiado de outra máquina usa a pasta da
+/// máquina local (R1).
+pub fn pasta_padrao_de(
+    userprofile: Option<OsString>,
+    home: Option<OsString>,
+    desenvolvimento: bool,
+) -> Option<PathBuf> {
     [userprofile, home]
         .into_iter()
         .flatten()
         .find(|p| !p.is_empty())
-        .map(|base| PathBuf::from(base).join("Documents").join("NF-e"))
+        .map(|base| {
+            PathBuf::from(base)
+                .join("Documents")
+                .join(nome_pasta_padrao(desenvolvimento))
+        })
 }
 
-/// [`pasta_padrao_de`] com as variáveis de ambiente desta máquina.
+/// [`pasta_padrao_de`] com as variáveis de ambiente e o build desta execução.
 pub fn pasta_padrao() -> Option<PathBuf> {
-    pasta_padrao_de(std::env::var_os("USERPROFILE"), std::env::var_os("HOME"))
+    pasta_padrao_de(
+        std::env::var_os("USERPROFILE"),
+        std::env::var_os("HOME"),
+        crate::pasta_dados::DESENVOLVIMENTO,
+    )
 }
 
 /// O que aconteceu com um arquivo na pasta das notas.
@@ -183,18 +203,29 @@ mod testes {
     fn pasta_padrao_na_pasta_do_usuario() {
         let base = PathBuf::from("C:/Users/fulano");
         assert_eq!(
-            pasta_padrao_de(Some(base.clone().into()), Some("/home/outro".into())),
+            pasta_padrao_de(Some(base.clone().into()), Some("/home/outro".into()), false),
             Some(base.join("Documents").join("NF-e"))
         );
         assert_eq!(
-            pasta_padrao_de(None, Some("/home/fulano".into())),
+            pasta_padrao_de(None, Some("/home/fulano".into()), false),
             Some(PathBuf::from("/home/fulano").join("Documents").join("NF-e"))
         );
         assert_eq!(
-            pasta_padrao_de(Some("".into()), Some("/home/fulano".into())),
+            pasta_padrao_de(Some("".into()), Some("/home/fulano".into()), false),
             Some(PathBuf::from("/home/fulano").join("Documents").join("NF-e"))
         );
-        assert_eq!(pasta_padrao_de(None, None), None);
+        assert_eq!(pasta_padrao_de(None, None, false), None);
+    }
+
+    /// No build de desenvolvimento a pasta padrão é `Documents\NF-e-dev`.
+    #[test]
+    fn pasta_padrao_de_desenvolvimento() {
+        let base = PathBuf::from("C:/Users/fulano");
+        assert_eq!(
+            pasta_padrao_de(Some(base.clone().into()), None, true),
+            Some(base.join("Documents").join("NF-e-dev"))
+        );
+        assert_eq!(pasta_padrao_de(None, None, true), None);
     }
 
     /// CA2: nome limpo para o Windows, CNPJ sem pontuação, `Homologação\` só em homologação.

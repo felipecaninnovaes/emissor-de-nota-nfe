@@ -31,6 +31,19 @@ fn dimensionar_primeira_abertura(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// No build de desenvolvimento o título da janela termina em "— DESENVOLVIMENTO", para não ser
+/// confundida com a do app instalado (que usa outra pasta de dados; ver `pasta_dados`).
+fn marcar_desenvolvimento(app: &tauri::App) -> tauri::Result<()> {
+    if !pasta_dados::DESENVOLVIMENTO {
+        return Ok(());
+    }
+    if let Some(janela) = app.get_webview_window("main") {
+        let titulo = janela.title()?;
+        janela.set_title(&format!("{titulo} — DESENVOLVIMENTO"))?;
+    }
+    Ok(())
+}
+
 /// No KDE com Wayland, o GTK3 desenha a própria barra de título e destoa do Breeze. Pelo XWayland,
 /// quem desenha a barra é o KWin. Só vale quando há XWayland (`DISPLAY`) e ninguém escolheu um
 /// `GDK_BACKEND`.
@@ -74,6 +87,7 @@ fn main() {
             };
             app.manage(trava);
             dimensionar_primeira_abertura(app)?;
+            marcar_desenvolvimento(app)?;
             registro::iniciar(&dados);
             app.manage(Estado::novo(dados));
             Ok(())

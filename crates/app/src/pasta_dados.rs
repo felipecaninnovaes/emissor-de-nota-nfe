@@ -2,11 +2,23 @@
 //! em `.app`, e o Finder passa a tratar a pasta como pacote de aplicativo. Lá usamos o nome sem o
 //! sufixo e movemos para ele, na primeira execução, o que já existia na pasta antiga
 //! (ADR 0014 do Emissor de NFS-e, copiada aqui pela ADR 0007).
+//!
+//! O build de desenvolvimento (`cargo run`, `just app`) tem o mesmo `identifier` do instalado e
+//! usaria a mesma pasta. Ele usa `br.emissor-nfe.dev`, ao lado da do instalado, e nunca passa
+//! pela migração do macOS: assim não move nem altera os dados de quem usa o app instalado.
 
 use std::io;
 #[cfg(any(target_os = "macos", test))]
 use std::path::Path;
 use std::path::PathBuf;
+
+/// Build de desenvolvimento (debug): pasta de dados `.dev`, pasta das notas `NF-e-dev` e título
+/// da janela com "DESENVOLVIMENTO". Automático, sem variável de ambiente nem configuração. O
+/// `cargo test` roda em debug: a lógica que depende disto recebe o valor por parâmetro.
+pub const DESENVOLVIMENTO: bool = cfg!(debug_assertions);
+
+/// Nome da pasta de dados do build de desenvolvimento, ao lado da do instalado.
+const NOME_DESENVOLVIMENTO: &str = "br.emissor-nfe.dev";
 
 /// Nome da pasta de dados no macOS, sem o sufixo `.app`.
 #[cfg(any(target_os = "macos", test))]
@@ -14,6 +26,15 @@ const NOME_MACOS: &str = "br.emissor-nfe";
 
 /// Pasta de dados a usar, a partir da que o Tauri sugere (`app_data_dir()`).
 pub fn resolver(padrao: PathBuf) -> io::Result<PathBuf> {
+    resolver_em(padrao, DESENVOLVIMENTO)
+}
+
+/// [`resolver`] com o modo explícito. Em desenvolvimento a troca vem antes da migração do
+/// macOS: a pasta do instalado não é movida nem alterada.
+fn resolver_em(padrao: PathBuf, desenvolvimento: bool) -> io::Result<PathBuf> {
+    if desenvolvimento {
+        return Ok(padrao.with_file_name(NOME_DESENVOLVIMENTO));
+    }
     #[cfg(target_os = "macos")]
     {
         let nova = padrao.with_file_name(NOME_MACOS);
@@ -72,6 +93,43 @@ mod testes {
 
     fn par(base: &Path) -> (PathBuf, PathBuf) {
         (base.join("br.emissor-nfe.app"), base.join(NOME_MACOS))
+    }
+
+    #[test]
+    fn desenvolvimento_usa_pasta_propria_sem_tocar_na_do_instalado() {
+        let base = pasta_temporaria();
+        let instalado = base.join("br.emissor-nfe.app");
+        std::fs::create_dir_all(&instalado).unwrap();
+        std::fs::write(instalado.join("emissor-nfe.db"), b"banco de producao").unwrap();
+
+        let dados = resolver_em(instalado.clone(), true).unwrap();
+
+        assert_eq!(dados, base.join("br.emissor-nfe.dev"));
+        let nomes: Vec<_> = std::fs::read_dir(&instalado)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(nomes, ["emissor-nfe.db"]);
+        assert_eq!(
+            std::fs::read(instalado.join("emissor-nfe.db")).unwrap(),
+            b"banco de producao"
+        );
+        assert!(!base.join(NOME_MACOS).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn release_usa_a_pasta_do_tauri() {
+        let base = pasta_temporaria();
+        let instalado = base.join("br.emissor-nfe.app");
+
+        let dados = resolver_em(instalado.clone(), false).unwrap();
+
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(dados, instalado);
+        #[cfg(target_os = "macos")]
+        assert_eq!(dados, base.join(NOME_MACOS));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
