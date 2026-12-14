@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use chrono::{DateTime, FixedOffset};
-use nfe_core::{AtividadeSimples, Cfop, Cnpj, CodigoNumerico, Cpf, Crt, Csosn, NumeroNf, Origem, Serie, Uf};
+use nfe_core::{
+    AtividadeSimples, Cfop, ClassTrib, Cnpj, CodigoNumerico, Cpf, Crt, Csosn, CstIbsCbs, NumeroNf, Origem, Serie, Uf,
+};
 use nfe_xml::nfe::{
-    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IcmsItem, Item,
-    ResponsavelTecnico, TributacaoIbsCbs,
+    AliquotasIbsCbs, ClassificacaoIbsCbs, Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco,
+    IcmsItem, Item, ResponsavelTecnico, TributacaoIbsCbs,
 };
 use serde::Deserialize;
 
@@ -271,21 +273,33 @@ impl Config {
             origem: Origem::Nacional,
             c_benef: None,
             icms: IcmsItem::Simples(Csosn::SemCredito),
+            ibs_cbs: self.classificacao_ibs_cbs()?,
         })
     }
 
-    pub fn ibs_cbs(&self) -> anyhow::Result<IbsCbs> {
+    /// CST e `cClassTrib` do `[ibs_cbs]` (sem ele, a tributação integral), agora no item.
+    pub fn classificacao_ibs_cbs(&self) -> anyhow::Result<ClassificacaoIbsCbs> {
         let Some(c) = &self.ibs_cbs else {
-            return Ok(IbsCbs::ano_teste_2026());
+            return Ok(ClassificacaoIbsCbs::integral());
+        };
+        let cst: CstIbsCbs = c.cst.parse().context("ibs_cbs.cst")?;
+        Ok(ClassificacaoIbsCbs {
+            cst,
+            c_class_trib: ClassTrib::parse(&c.c_class_trib, cst).context("ibs_cbs.c_class_trib")?,
+            p_red_aliq_e4: None,
+        })
+    }
+
+    pub fn ibs_cbs(&self) -> anyhow::Result<AliquotasIbsCbs> {
+        let Some(c) = &self.ibs_cbs else {
+            return Ok(AliquotasIbsCbs::ano_teste_2026());
         };
         let pct = |v: &str, campo: &str| -> anyhow::Result<u32> {
             Ok(u32::try_from(
                 decimal(v, 4).with_context(|| format!("ibs_cbs.{campo}"))?,
             )?)
         };
-        Ok(IbsCbs {
-            cst: c.cst.clone(),
-            c_class_trib: c.c_class_trib.clone(),
+        Ok(AliquotasIbsCbs {
             p_ibs_uf_e4: pct(&c.p_ibs_uf, "p_ibs_uf")?,
             p_ibs_mun_e4: pct(&c.p_ibs_mun, "p_ibs_mun")?,
             p_cbs_e4: pct(&c.p_cbs, "p_cbs")?,

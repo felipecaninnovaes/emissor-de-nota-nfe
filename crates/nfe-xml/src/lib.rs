@@ -15,9 +15,9 @@ pub mod xsd;
 
 pub use assinatura::{Assinante, ErroAssinatura, assinar, verificar};
 pub use nfe::{
-    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IbsCbsSimples, IcmsItem, Item,
-    MAX_ITENS, NfeGerada, NfeInvalida, ResponsavelTecnico, TributacaoIbsCbs, Valores, ValoresItem, calcular_valores,
-    frase_do_credito_simples, gerar_nfe,
+    AliquotasIbsCbs, ClassificacaoIbsCbs, Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco,
+    IbsCbsSimples, IcmsItem, Item, MAX_ITENS, NfeGerada, NfeInvalida, ResponsavelTecnico, TributacaoIbsCbs, Valores,
+    ValoresItem, calcular_valores, frase_do_credito_simples, gerar_nfe,
 };
 pub use pedidos::{
     DESC_EVENTO_CARTA_CORRECAO, DocumentoAssinado, ErroPedido, PedidoCancelamento, PedidoCartaCorrecao,

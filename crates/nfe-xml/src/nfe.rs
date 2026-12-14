@@ -13,8 +13,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use nfe_core::{
-    Ambiente, AtividadeSimples, CamposChave, Cfop, ChaveAcesso, ChaveInvalida, Cnpj, CodigoBeneficio, CodigoNumerico,
-    Cpf, Crt, Csosn, CstIcms, Exigencia, MODELO_NFE, NumeroNf, Origem, Serie, TP_EMIS_NORMAL, Uf, texto_tstring_valido,
+    Ambiente, AtividadeSimples, CamposChave, Cfop, ChaveAcesso, ChaveInvalida, ClassTrib, Cnpj, CodigoBeneficio,
+    CodigoNumerico, Cpf, Crt, Csosn, CstIbsCbs, CstIcms, Exigencia, MODELO_NFE, NumeroNf, Origem, Serie,
+    TP_EMIS_NORMAL, Uf, texto_tstring_valido,
 };
 use sha1::{Digest, Sha1};
 
@@ -84,6 +85,14 @@ pub enum NfeInvalida {
     },
     #[error("informe o percentual de crédito do ICMS no Simples (pCredSN): a nota tem item com CSOSN 101")]
     SemCreditoSimples,
+    #[error("as regras do IBS/CBS da nota não são as do CRT {0} do emitente")]
+    TributacaoDoRegime(u8),
+    #[error("item {0}: o CST 200 do IBS/CBS exige pRedAliq maior que 0 e menor que 100%")]
+    ReducaoIbsCbs(usize),
+    #[error("item {0}: o CST 200 do IBS/CBS não é aceito no grupo do Simples (gTribSN)")]
+    ReducaoNoSimples(usize),
+    #[error("item {0}: o cClassTrib tem de ter 6 dígitos e começar pelo CST do IBS/CBS")]
+    ClassTribDoCst(usize),
     #[error("valor do item resulta em zero")]
     ValorZero,
     #[error("a nota precisa ter de 1 a {MAX_ITENS} itens; tem {0}")]
@@ -161,6 +170,29 @@ pub struct Item {
     pub c_benef: Option<CodigoBeneficio>,
     /// Grupo do ICMS do item, do regime do emitente.
     pub icms: IcmsItem,
+    /// CST e `cClassTrib` do IBS/CBS do item.
+    pub ibs_cbs: ClassificacaoIbsCbs,
+}
+
+/// Classificação do IBS/CBS do item (spec 0013, R6 e R18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassificacaoIbsCbs {
+    pub cst: CstIbsCbs,
+    /// 6 dígitos que começam pelos 3 do CST.
+    pub c_class_trib: ClassTrib,
+    /// `pRedAliq`, só com o CST 200: maior que 0 e menor que 100%.
+    pub p_red_aliq_e4: Option<u32>,
+}
+
+impl ClassificacaoIbsCbs {
+    /// Tributação integral: CST 000 e `cClassTrib` 000001, o padrão dos produtos (spec 0013, R9).
+    pub fn integral() -> Self {
+        Self {
+            cst: CstIbsCbs::Integral,
+            c_class_trib: ClassTrib::parse("000001", CstIbsCbs::Integral).expect("cClassTrib 000001"),
+            p_red_aliq_e4: None,
+        }
+    }
 }
 
 /// ICMS do item (spec 0013, R12 e R17).
@@ -231,28 +263,35 @@ impl IcmsItem {
     }
 }
 
-/// Alíquotas do IBS e da CBS em décimos de milésimo de ponto percentual (0,9% = 9000).
+/// Alíquotas do IBS e da CBS do grupo `gIBSCBS`, em décimos de milésimo de ponto percentual
+/// (0,9% = 9000). O CST e o `cClassTrib` são de cada item ([`ClassificacaoIbsCbs`]).
 #[derive(Debug, Clone)]
-pub struct IbsCbs {
-    /// CST do IBS/CBS (3 dígitos).
-    pub cst: String,
-    /// `cClassTrib` (6 dígitos).
-    pub c_class_trib: String,
+pub struct AliquotasIbsCbs {
     pub p_ibs_uf_e4: u32,
     pub p_ibs_mun_e4: u32,
     pub p_cbs_e4: u32,
 }
 
-impl IbsCbs {
-    /// Ano-teste de 2026 (LC 214/2025): CBS 0,9%, IBS estadual 0,1%, IBS municipal 0%, tributação
-    /// integral (CST 000, `cClassTrib` 000001). Confirmar com a contabilidade antes do roteiro.
+impl AliquotasIbsCbs {
+    /// Ano-teste de 2026 (LC 214/2025): CBS 0,9%, IBS estadual 0,1%, IBS municipal 0%. Confirmar com
+    /// a contabilidade antes do roteiro.
     pub fn ano_teste_2026() -> Self {
         Self {
-            cst: "000".into(),
-            c_class_trib: "000001".into(),
             p_ibs_uf_e4: 1_000,
             p_ibs_mun_e4: 0,
             p_cbs_e4: 9_000,
+        }
+    }
+
+    /// Regime regular em 2027 e 2028 (LC 214/2025, transição): CBS 10,4%, IBS estadual 0,05% e IBS
+    /// municipal 0,05%, como cita a spec 0012. São provisórias: a spec 0013 (questões em aberto)
+    /// pede confirmar os números na fonte oficial (Resolução do Senado, LC 214/2025) antes da
+    /// Produção, e o roteiro de homologação os confere.
+    pub fn regular_2027() -> Self {
+        Self {
+            p_ibs_uf_e4: 500,
+            p_ibs_mun_e4: 500,
+            p_cbs_e4: 104_000,
         }
     }
 }
@@ -261,49 +300,31 @@ impl IbsCbs {
 /// spec 0012): alíquotas efetivas em décimos de milésimo de ponto percentual (3,25% = 32500).
 #[derive(Debug, Clone)]
 pub struct IbsCbsSimples {
-    /// CST do IBS/CBS (3 dígitos).
-    pub cst: String,
-    /// `cClassTrib` (6 dígitos).
-    pub c_class_trib: String,
     pub p_ibs_sn_e4: u32,
     pub p_cbs_sn_e4: u32,
 }
 
 impl IbsCbsSimples {
-    /// Tributação integral (CST 000, `cClassTrib` 000001) com as alíquotas efetivas do emitente.
-    pub fn tributacao_integral(p_ibs_sn_e4: u32, p_cbs_sn_e4: u32) -> Self {
+    /// As alíquotas efetivas do emitente.
+    pub fn efetivas(p_ibs_sn_e4: u32, p_cbs_sn_e4: u32) -> Self {
         Self {
-            cst: "000".into(),
-            c_class_trib: "000001".into(),
             p_ibs_sn_e4,
             p_cbs_sn_e4,
         }
     }
 }
 
-/// Como o IBS e a CBS vão na nota.
+/// Como o IBS e a CBS vão na nota; o CST e o `cClassTrib` são de cada item.
 #[derive(Debug, Clone)]
 pub enum TributacaoIbsCbs {
     /// Grupo `gIBSCBS` com as alíquotas do ano-teste (o XML da spec 0001).
-    AnoTeste2026(IbsCbs),
+    AnoTeste2026(AliquotasIbsCbs),
     /// Grupo `gTribSN` com as alíquotas efetivas do Simples, e `cAtivSN` em cada item (spec 0012).
+    /// Só com CRT 1.
     Simples(IbsCbsSimples),
-}
-
-impl TributacaoIbsCbs {
-    fn cst(&self) -> &str {
-        match self {
-            Self::AnoTeste2026(ib) => &ib.cst,
-            Self::Simples(sn) => &sn.cst,
-        }
-    }
-
-    fn c_class_trib(&self) -> &str {
-        match self {
-            Self::AnoTeste2026(ib) => &ib.c_class_trib,
-            Self::Simples(sn) => &sn.c_class_trib,
-        }
-    }
+    /// Grupo `gIBSCBS` do regime regular de 2027, com a base sem o ICMS (spec 0013, R19). Só com
+    /// CRT 3.
+    Regular2027(AliquotasIbsCbs),
 }
 
 /// Código de Segurança do Responsável Técnico, para as UFs que exigem.
@@ -427,6 +448,8 @@ pub struct ValoresItem {
     pub v_icms_dif: u64,
     /// `vCredICMSSN` (CSOSN 101).
     pub v_cred_sn: u64,
+    /// `vBC` do IBS/CBS: `vProd` − `vICMS`; zero no item imune (CST 410), que fica fora dos totais.
+    pub v_bc_ibs_cbs: u64,
     pub v_ibs_uf: u64,
     pub v_ibs_mun: u64,
     /// `vIBSUF` + `vIBSMun`, ou o `vIBSSN`.
@@ -446,6 +469,8 @@ pub struct Valores {
     pub v_icms: u64,
     /// Crédito do Simples somado dos itens de CSOSN 101 (a frase de `infCpl`).
     pub v_cred_sn: u64,
+    /// `vBCIBSCBS`: soma das bases do IBS/CBS dos itens.
+    pub v_bc_ibs_cbs: u64,
     pub v_ibs_uf: u64,
     pub v_ibs_mun: u64,
     pub v_ibs: u64,
@@ -456,7 +481,7 @@ pub struct Valores {
 /// de 100%, item de valor zero e soma acima do teto do leiaute (`TDec_1302`).
 pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
     let aliquotas: &[(&'static str, u32)] = match &d.tributacao {
-        TributacaoIbsCbs::AnoTeste2026(ib) => &[
+        TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => &[
             ("pIBSUF", ib.p_ibs_uf_e4),
             ("pIBSMun", ib.p_ibs_mun_e4),
             ("pCBS", ib.p_cbs_e4),
@@ -478,21 +503,32 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
             return Err(NfeInvalida::ValorZero);
         }
         let icms = calcular_icms(n + 1, it, v_prod, d.p_cred_sn_e4)?;
+        let reducao = reducao_ibs_cbs(n + 1, &it.ibs_cbs)?;
+        // O item imune (410) não tem base nem valores, e fica fora dos totais (R18).
+        if it.ibs_cbs.cst == CstIbsCbs::Imunidade {
+            itens.push(icms);
+            continue;
+        }
+        // A base exclui o ICMS do item (R19); no Simples o `vICMS` é zero e a base é o `vProd`.
+        let base = v_prod.saturating_sub(icms.v_icms);
+        let efetiva = |p: u32| aliquota_efetiva(p, reducao);
         let item = match &d.tributacao {
-            TributacaoIbsCbs::AnoTeste2026(ib) => {
-                let v_ibs_uf = aplicar_aliquota(v_prod, ib.p_ibs_uf_e4);
-                let v_ibs_mun = aplicar_aliquota(v_prod, ib.p_ibs_mun_e4);
+            TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => {
+                let v_ibs_uf = aplicar_aliquota(base, efetiva(ib.p_ibs_uf_e4));
+                let v_ibs_mun = aplicar_aliquota(base, efetiva(ib.p_ibs_mun_e4));
                 ValoresItem {
+                    v_bc_ibs_cbs: base,
                     v_ibs_uf,
                     v_ibs_mun,
                     v_ibs: v_ibs_uf + v_ibs_mun,
-                    v_cbs: aplicar_aliquota(v_prod, ib.p_cbs_e4),
+                    v_cbs: aplicar_aliquota(base, efetiva(ib.p_cbs_e4)),
                     ..icms
                 }
             }
             TributacaoIbsCbs::Simples(sn) => ValoresItem {
-                v_ibs: aplicar_aliquota(v_prod, sn.p_ibs_sn_e4),
-                v_cbs: aplicar_aliquota(v_prod, sn.p_cbs_sn_e4),
+                v_bc_ibs_cbs: base,
+                v_ibs: aplicar_aliquota(base, sn.p_ibs_sn_e4),
+                v_cbs: aplicar_aliquota(base, sn.p_cbs_sn_e4),
                 ..icms
             },
         };
@@ -510,6 +546,7 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
         v_bc_icms: soma(|v| v.v_bc_icms),
         v_icms: soma(|v| v.v_icms),
         v_cred_sn: soma(|v| v.v_cred_sn),
+        v_bc_ibs_cbs: soma(|v| v.v_bc_ibs_cbs),
         v_ibs_uf: soma(|v| v.v_ibs_uf),
         v_ibs_mun: soma(|v| v.v_ibs_mun),
         v_ibs: soma(|v| v.v_ibs),
@@ -530,6 +567,7 @@ fn calcular_icms(n: usize, it: &Item, v_prod: u64, p_cred_sn_e4: Option<u32>) ->
         v_icms_op: 0,
         v_icms_dif: 0,
         v_cred_sn: 0,
+        v_bc_ibs_cbs: 0,
         v_ibs_uf: 0,
         v_ibs_mun: 0,
         v_ibs: 0,
@@ -555,6 +593,29 @@ fn calcular_icms(n: usize, it: &Item, v_prod: u64, p_cred_sn_e4: Option<u32>) ->
         }
     }
     Ok(v)
+}
+
+/// `pRedAliq` do item `n`: exigido com o CST 200 (maior que 0 e menor que 100%), ignorado nos
+/// outros (spec 0013, R6).
+fn reducao_ibs_cbs(n: usize, c: &ClassificacaoIbsCbs) -> Result<Option<u32>, NfeInvalida> {
+    if !c.cst.exige_reducao() {
+        return Ok(None);
+    }
+    match c.p_red_aliq_e4 {
+        Some(p) if p > 0 && p < MAX_ALIQUOTA_E4 => Ok(Some(p)),
+        _ => Err(NfeInvalida::ReducaoIbsCbs(n)),
+    }
+}
+
+/// `pAliqEfet` = alíquota × (1 − `pRedAliq`), em décimos de milésimo, arredondado meio para cima;
+/// sem redução, a própria alíquota.
+fn aliquota_efetiva(aliquota_e4: u32, reducao_e4: Option<u32>) -> u32 {
+    let Some(reducao) = reducao_e4 else {
+        return aliquota_e4;
+    };
+    let v = (u64::from(aliquota_e4) * u64::from(MAX_ALIQUOTA_E4 - reducao) + 500_000) / 1_000_000;
+    // Nunca passa da alíquota, que é no máximo 100%.
+    u32::try_from(v).unwrap_or(aliquota_e4)
 }
 
 /// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
@@ -644,6 +705,14 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     if !d.emitente.crt.emite() {
         return Err(NfeInvalida::CrtSemEmissao);
     }
+    let regime_ok = match d.tributacao {
+        TributacaoIbsCbs::AnoTeste2026(_) => true,
+        TributacaoIbsCbs::Simples(_) => d.emitente.crt == Crt::SimplesNacional,
+        TributacaoIbsCbs::Regular2027(_) => d.emitente.crt == Crt::RegimeNormal,
+    };
+    if !regime_ok {
+        return Err(NfeInvalida::TributacaoDoRegime(d.emitente.crt.codigo()));
+    }
     if ![1, 2, 9].contains(&d.destinatario.ind_ie_dest) {
         return Err(NfeInvalida::Formato {
             campo: "indIEDest",
@@ -695,9 +764,19 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
                 crt: d.emitente.crt.codigo(),
             });
         }
+        let c = &item.ibs_cbs;
+        let class_trib = c.c_class_trib.as_str();
+        if !(class_trib.len() == 6
+            && class_trib.bytes().all(|b| b.is_ascii_digit())
+            && class_trib.starts_with(c.cst.codigo()))
+        {
+            return Err(NfeInvalida::ClassTribDoCst(n));
+        }
+        // Não está claro como a redução entra no `gTribSN` (spec 0013, questões em aberto).
+        if c.cst == CstIbsCbs::AliquotaReduzida && matches!(d.tributacao, TributacaoIbsCbs::Simples(_)) {
+            return Err(NfeInvalida::ReducaoNoSimples(n));
+        }
     }
-    digitos("CST do IBS/CBS", d.tributacao.cst(), &[3], "3 dígitos")?;
-    digitos("cClassTrib", d.tributacao.c_class_trib(), &[6], "6 dígitos")?;
     let rt = &d.responsavel_tecnico;
     texto("xContato", &rt.contato)?;
     texto("email do responsável técnico", &rt.email)?;
@@ -807,23 +886,50 @@ fn escrever_icms(
     Ok(())
 }
 
-/// `gIBSCBS` do item, com as alíquotas do ano-teste.
-fn escrever_gibscbs(x: &mut Xml, ib: &IbsCbs, v: &ValoresItem) {
+/// Um grupo de alíquota do `gIBSCBS` (`gIBSUF`, `gIBSMun` ou `gCBS`): a alíquota, o `gRed` com o
+/// CST 200 (depois do `gDevTrib`, na ordem do XSD) e o valor.
+fn escrever_aliquota_ibs_cbs(
+    x: &mut Xml,
+    grupo: &str,
+    (campo_aliquota, aliquota_e4): (&str, u32),
+    reducao_e4: Option<u32>,
+    (campo_valor, valor): (&str, u64),
+) {
+    x.abrir(grupo);
+    x.campo(campo_aliquota, decimal_e4(aliquota_e4.into()));
+    if let Some(reducao) = reducao_e4 {
+        x.abrir("gRed");
+        x.campo("pRedAliq", decimal_e4(reducao.into()));
+        x.campo(
+            "pAliqEfet",
+            decimal_e4(aliquota_efetiva(aliquota_e4, Some(reducao)).into()),
+        );
+        x.fechar("gRed");
+    }
+    x.campo(campo_valor, centavos(valor));
+    x.fechar(grupo);
+}
+
+/// `gIBSCBS` do item, com as alíquotas do ano-teste ou do regime regular de 2027.
+fn escrever_gibscbs(x: &mut Xml, ib: &AliquotasIbsCbs, reducao_e4: Option<u32>, v: &ValoresItem) {
     x.abrir("gIBSCBS");
-    x.campo("vBC", centavos(v.v_prod));
-    x.abrir("gIBSUF");
-    x.campo("pIBSUF", decimal_e4(ib.p_ibs_uf_e4.into()));
-    x.campo("vIBSUF", centavos(v.v_ibs_uf));
-    x.fechar("gIBSUF");
-    x.abrir("gIBSMun");
-    x.campo("pIBSMun", decimal_e4(ib.p_ibs_mun_e4.into()));
-    x.campo("vIBSMun", centavos(v.v_ibs_mun));
-    x.fechar("gIBSMun");
+    x.campo("vBC", centavos(v.v_bc_ibs_cbs));
+    escrever_aliquota_ibs_cbs(
+        x,
+        "gIBSUF",
+        ("pIBSUF", ib.p_ibs_uf_e4),
+        reducao_e4,
+        ("vIBSUF", v.v_ibs_uf),
+    );
+    escrever_aliquota_ibs_cbs(
+        x,
+        "gIBSMun",
+        ("pIBSMun", ib.p_ibs_mun_e4),
+        reducao_e4,
+        ("vIBSMun", v.v_ibs_mun),
+    );
     x.campo("vIBS", centavos(v.v_ibs));
-    x.abrir("gCBS");
-    x.campo("pCBS", decimal_e4(ib.p_cbs_e4.into()));
-    x.campo("vCBS", centavos(v.v_cbs));
-    x.fechar("gCBS");
+    escrever_aliquota_ibs_cbs(x, "gCBS", ("pCBS", ib.p_cbs_e4), reducao_e4, ("vCBS", v.v_cbs));
     x.fechar("gIBSCBS");
 }
 
@@ -841,7 +947,7 @@ fn escrever_gtribsn(x: &mut Xml, sn: &IbsCbsSimples, v: &ValoresItem) {
     x.fechar("gTribSN");
 }
 
-/// `gIBS` e `gCBS` do `IBSCBSTot` (ano-teste).
+/// `gIBS` e `gCBS` do `IBSCBSTot` (ano-teste e regime regular), somas dos itens.
 fn escrever_totais_ibs_cbs(x: &mut Xml, valores: &Valores) {
     let zero = centavos(0);
     x.abrir("gIBS");
@@ -979,12 +1085,18 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("vCOFINS", &zero);
         x.fechar("COFINSOutr");
         x.fechar("COFINS");
+        let c = &it.ibs_cbs;
         x.abrir("IBSCBS");
-        x.campo("CST", d.tributacao.cst());
-        x.campo("cClassTrib", d.tributacao.c_class_trib());
-        match &d.tributacao {
-            TributacaoIbsCbs::AnoTeste2026(ib) => escrever_gibscbs(&mut x, ib, v),
-            TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
+        x.campo("CST", c.cst.codigo());
+        x.campo("cClassTrib", c.c_class_trib.as_str());
+        // O item imune (410) sai só com o CST e o `cClassTrib` (o choice do XSD é opcional).
+        if c.cst != CstIbsCbs::Imunidade {
+            match &d.tributacao {
+                TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => {
+                    escrever_gibscbs(&mut x, ib, reducao_ibs_cbs(n + 1, c)?, v);
+                }
+                TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
+            }
         }
         x.fechar("IBSCBS");
         x.fechar("imposto");
@@ -1016,9 +1128,11 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.campo("vNF", centavos(valores.v_prod));
     x.fechar("ICMSTot");
     x.abrir("IBSCBSTot");
-    x.campo("vBCIBSCBS", centavos(valores.v_prod));
+    x.campo("vBCIBSCBS", centavos(valores.v_bc_ibs_cbs));
     match &d.tributacao {
-        TributacaoIbsCbs::AnoTeste2026(_) => escrever_totais_ibs_cbs(&mut x, &valores),
+        TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => {
+            escrever_totais_ibs_cbs(&mut x, &valores)
+        }
         // Só o total do Simples, soma dos itens (rejeições 1275, 1276, 1277 e 1284).
         TributacaoIbsCbs::Simples(_) => {
             x.abrir("gTribSN");
@@ -1129,8 +1243,9 @@ pub fn dados_de_exemplo() -> DadosNfe {
             origem: Origem::Nacional,
             c_benef: None,
             icms: IcmsItem::Simples(Csosn::SemCredito),
+            ibs_cbs: ClassificacaoIbsCbs::integral(),
         }],
-        tributacao: TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026()),
+        tributacao: TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026()),
         responsavel_tecnico: ResponsavelTecnico {
             cnpj: Cnpj::parse("11222333000181").expect("CNPJ de exemplo"),
             contato: "Responsavel de Teste".into(),
@@ -1194,7 +1309,7 @@ mod tests {
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBS"))));
         let mut d = simples(MAX_ALIQUOTA_E4 + 1, 0);
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pIBSSN"))));
-        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(0, MAX_ALIQUOTA_E4 + 1));
+        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(0, MAX_ALIQUOTA_E4 + 1));
         assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ValorGrandeDemais("pCBSSN"))));
         // Maior valor aceito: 9.999.999.999.999,99 com alíquota de 100%.
         assert_eq!(
@@ -1316,10 +1431,10 @@ mod tests {
     }
 
     /// As alíquotas do ano-teste de `d` (que tem de estar nele).
-    fn ano_teste(d: &mut DadosNfe) -> &mut IbsCbs {
+    fn ano_teste(d: &mut DadosNfe) -> &mut AliquotasIbsCbs {
         match &mut d.tributacao {
             TributacaoIbsCbs::AnoTeste2026(ib) => ib,
-            TributacaoIbsCbs::Simples(_) => panic!("nota com o Simples"),
+            _ => panic!("nota sem o ano-teste"),
         }
     }
 
@@ -1327,7 +1442,7 @@ mod tests {
     fn simples(p_ibs_sn_e4: u32, p_cbs_sn_e4: u32) -> DadosNfe {
         let mut d = dados_de_exemplo();
         d.emissao = DateTime::parse_from_rfc3339("2027-01-05T10:00:00-03:00").expect("data");
-        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(p_ibs_sn_e4, p_cbs_sn_e4));
+        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(p_ibs_sn_e4, p_cbs_sn_e4));
         d
     }
 
@@ -1908,6 +2023,142 @@ mod tests {
         ));
     }
 
+    fn classificacao(cst: CstIbsCbs, c_class_trib: &str, p_red_aliq_e4: Option<u32>) -> ClassificacaoIbsCbs {
+        ClassificacaoIbsCbs {
+            cst,
+            c_class_trib: ClassTrib::parse(c_class_trib, cst).unwrap(),
+            p_red_aliq_e4,
+        }
+    }
+
+    /// O item de CA12 (CST 00, 18%, R$ 100,00) com as regras de 2027 do regime regular.
+    fn regular_2027() -> DadosNfe {
+        let mut d = normal(CstIcms::Integral, Some(180_000), None, None);
+        d.emissao = DateTime::parse_from_rfc3339("2027-01-05T10:00:00-03:00").expect("data");
+        d.tributacao = TributacaoIbsCbs::Regular2027(AliquotasIbsCbs::regular_2027());
+        d
+    }
+
+    /// O `IBSCBS` do primeiro item.
+    fn grupo_ibscbs(xml: &str) -> &str {
+        let inicio = xml.find("<IBSCBS>").unwrap();
+        let fim = xml.find("</IBSCBS>").unwrap();
+        &xml[inicio..fim + "</IBSCBS>".len()]
+    }
+
+    /// Spec 0013, CA16: CRT 3 com as regras de 2027, base sem o ICMS e as alíquotas fixas.
+    #[test]
+    fn regular_2027_base_sem_icms() {
+        let xml = gerar_nfe(&regular_2027()).unwrap().xml;
+        // Base 100,00 − 18,00 = 82,00; IBS UF e Mun 0,05% = 0,041 → 0,04; CBS 10,4% = 8,528 → 8,53.
+        assert_eq!(
+            grupo_ibscbs(&xml),
+            concat!(
+                "<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>82.00</vBC>",
+                "<gIBSUF><pIBSUF>0.0500</pIBSUF><vIBSUF>0.04</vIBSUF></gIBSUF>",
+                "<gIBSMun><pIBSMun>0.0500</pIBSMun><vIBSMun>0.04</vIBSMun></gIBSMun><vIBS>0.08</vIBS>",
+                "<gCBS><pCBS>10.4000</pCBS><vCBS>8.53</vCBS></gCBS></gIBSCBS></IBSCBS>"
+            )
+        );
+        assert!(
+            xml.contains(concat!(
+                "<IBSCBSTot><vBCIBSCBS>82.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif>",
+                "<vDevTrib>0.00</vDevTrib><vIBSUF>0.04</vIBSUF></gIBSUF>"
+            )),
+            "{xml}"
+        );
+        assert!(xml.contains("<vIBS>0.08</vIBS><vCredPres>0.00</vCredPres>"));
+        assert!(xml.contains("<vCBS>8.53</vCBS><vCredPres>0.00</vCredPres>"));
+        // O vNF continua a soma dos vProd; não há `cAtivSN` nem `gTribSN`.
+        assert!(xml.contains("<vNF>100.00</vNF>"));
+        assert!(!xml.contains("cAtivSN") && !xml.contains("gTribSN"));
+        // O regime regular é só do CRT 3, e o grupo do Simples só do CRT 1.
+        let mut d = regular_2027();
+        d.emitente.crt = Crt::SimplesNacional;
+        d.itens[0].icms = IcmsItem::Simples(Csosn::SemCredito);
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::TributacaoDoRegime(1))));
+        let mut d = regular_2027();
+        d.tributacao = TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(5_000, 32_500));
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::TributacaoDoRegime(3))));
+    }
+
+    /// Spec 0013, CA16: CST 200 com `pRedAliq` 60% leva o `gRed` nos três grupos.
+    #[test]
+    fn cst_200_com_gred() {
+        let mut d = regular_2027();
+        d.itens[0].ibs_cbs = classificacao(CstIbsCbs::AliquotaReduzida, "200003", Some(600_000));
+        let xml = gerar_nfe(&d).unwrap().xml;
+        // pAliqEfet = alíquota × 0,4: 0,02% e 4,16%; 82,00 × 0,02% = 0,0164 → 0,02 e × 4,16% = 3,4112 → 3,41.
+        assert_eq!(
+            grupo_ibscbs(&xml),
+            concat!(
+                "<IBSCBS><CST>200</CST><cClassTrib>200003</cClassTrib><gIBSCBS><vBC>82.00</vBC>",
+                "<gIBSUF><pIBSUF>0.0500</pIBSUF><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>0.0200</pAliqEfet>",
+                "</gRed><vIBSUF>0.02</vIBSUF></gIBSUF>",
+                "<gIBSMun><pIBSMun>0.0500</pIBSMun><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>0.0200</pAliqEfet>",
+                "</gRed><vIBSMun>0.02</vIBSMun></gIBSMun><vIBS>0.04</vIBS>",
+                "<gCBS><pCBS>10.4000</pCBS><gRed><pRedAliq>60.0000</pRedAliq><pAliqEfet>4.1600</pAliqEfet>",
+                "</gRed><vCBS>3.41</vCBS></gCBS></gIBSCBS></IBSCBS>"
+            )
+        );
+        // A alíquota efetiva é arredondada meio para cima nas 4 casas.
+        assert_eq!(aliquota_efetiva(500, Some(333_333)), 333);
+        assert_eq!(aliquota_efetiva(104_000, None), 104_000);
+        for ruim in [None, Some(0), Some(1_000_000)] {
+            d.itens[0].ibs_cbs = classificacao(CstIbsCbs::AliquotaReduzida, "200003", ruim);
+            assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ReducaoIbsCbs(1))), "{ruim:?}");
+        }
+        // No Simples, o CST 200 é recusado com o número do item.
+        let mut d = com_itens(2);
+        d.tributacao = simples(5_000, 32_500).tributacao;
+        d.itens[1].ibs_cbs = classificacao(CstIbsCbs::AliquotaReduzida, "200003", Some(600_000));
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ReducaoNoSimples(2))));
+        // O cClassTrib tem de começar pelo CST do item, mesmo montado à mão.
+        let mut d = regular_2027();
+        d.itens[0].ibs_cbs = ClassificacaoIbsCbs {
+            cst: CstIbsCbs::AliquotaReduzida,
+            ..classificacao(CstIbsCbs::Integral, "000001", Some(600_000))
+        };
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::ClassTribDoCst(1))));
+    }
+
+    /// Spec 0013, CA16 e CA17: o item imune (410) sai só com o CST e o `cClassTrib`, e fica fora
+    /// da base e dos totais do IBS/CBS, no regime regular e no Simples.
+    #[test]
+    fn cst_410_fora_dos_totais() {
+        let mut d = regular_2027();
+        d.itens.push(Item {
+            ibs_cbs: classificacao(CstIbsCbs::Imunidade, "410001", None),
+            ..d.itens[0].clone()
+        });
+        d.itens[1].codigo = "002".into();
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(
+            xml.contains("<IBSCBS><CST>410</CST><cClassTrib>410001</cClassTrib></IBSCBS>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<IBSCBSTot><vBCIBSCBS>82.00</vBCIBSCBS>"));
+        assert!(xml.contains("<vCBS>8.53</vCBS><vCredPres>"));
+        // O ICMS do item imune continua no ICMSTot, e o vNF soma os dois.
+        assert!(xml.contains("<ICMSTot><vBC>200.00</vBC><vICMS>36.00</vICMS>"));
+        assert!(xml.contains("<vNF>200.00</vNF>"));
+
+        let mut d = simples(5_000, 32_500);
+        d.itens = vec![item("1", 10_000, 100_000), item("2", 10_000, 200_000)];
+        d.itens[1].ibs_cbs = classificacao(CstIbsCbs::Imunidade, "410001", None);
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert_eq!(xml.matches("<gTribSN><gIBSSN>").count(), 1, "{xml}");
+        assert!(xml.contains("<IBSCBS><CST>410</CST><cClassTrib>410001</cClassTrib></IBSCBS>"));
+        assert!(
+            xml.contains(concat!(
+                "<IBSCBSTot><vBCIBSCBS>10.00</vBCIBSCBS>",
+                "<gTribSN><vIBSSN>0.05</vIBSSN><vCBSSN>0.33</vCBSSN></gTribSN></IBSCBSTot>"
+            )),
+            "{xml}"
+        );
+        assert!(xml.contains("<vNF>30.00</vNF>"));
+    }
+
     #[test]
     fn chave_e_ids_conferem() {
         let nfe = gerar_nfe(&dados_de_exemplo()).unwrap();
@@ -2032,6 +2283,48 @@ mod tests {
         para_mg(&mut simples_mg);
         casos.push(simples_mg);
         for dados in casos {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao()
+                .validar(&assinado, Esquema::NFe)
+                .unwrap_or_else(|e| panic!("{e}: {assinado}"));
+        }
+    }
+
+    /// Spec 0013, CA16 e CA17: o regime regular de 2027, o `gRed` e o item imune validam no XSD.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_ibs_cbs_por_item() {
+        let mut reduzida = regular_2027();
+        reduzida.itens[0].ibs_cbs = classificacao(CstIbsCbs::AliquotaReduzida, "200003", Some(600_000));
+        let mut imune = regular_2027();
+        imune.itens[0].ibs_cbs = classificacao(CstIbsCbs::Imunidade, "410001", None);
+        let mut misturada = regular_2027();
+        misturada.itens = vec![
+            item("1", 10_000, 100_000),
+            item("2", 10_000, 200_000),
+            item("3", 10_000, 300_000),
+        ];
+        for (i, it) in misturada.itens.iter_mut().enumerate() {
+            it.icms = regular_2027().itens[0].icms.clone();
+            it.ibs_cbs = match i {
+                0 => ClassificacaoIbsCbs::integral(),
+                1 => classificacao(CstIbsCbs::AliquotaReduzida, "200003", Some(333_333)),
+                _ => classificacao(CstIbsCbs::Imunidade, "410001", None),
+            };
+        }
+        let mut simples_imune = simples(5_000, 32_500);
+        simples_imune.itens = vec![item("1", 10_000, 100_000), item("2", 10_000, 200_000)];
+        simples_imune.itens[1].ibs_cbs = classificacao(CstIbsCbs::Imunidade, "410001", None);
+        let mut ano_teste_reduzida = dados_de_exemplo();
+        ano_teste_reduzida.itens[0].ibs_cbs = classificacao(CstIbsCbs::AliquotaReduzida, "200003", Some(600_000));
+        for dados in [
+            regular_2027(),
+            reduzida,
+            imune,
+            misturada,
+            simples_imune,
+            ano_teste_reduzida,
+        ] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao()
                 .validar(&assinado, Esquema::NFe)

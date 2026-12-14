@@ -40,11 +40,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p nfe-xml` e `just test-xml`
   - Desvio: a montagem do app já recusa o produto sem o grupo do CRT (mensagem de R8) e escolhe o CFOP do produto pelo destino; os testes dessas recusas e do CFOP da linha ficam na T8 e na T9. `just test-xml` rodou sem os testes do `xmlsec1`, que não está instalado nesta máquina (o CI roda).
 
-- [ ] **T7** — IBS/CBS por item, regime regular de 2027 e `gRed`
+- [x] **T7** — IBS/CBS por item, regime regular de 2027 e `gRed`
   - Requisitos: R18 (XML), R19
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-xml/src/lib.rs`, `crates/nfe-poc/src/config.rs`, `crates/app/src/emissao/montagem.rs` (classificação do produto em cada item)
   - Teste: `nfe::tests::regular_2027_base_sem_icms` (CA16: `vBC` 82.00 e as alíquotas fixas), `nfe::tests::cst_200_com_gred` (CA16: `pRedAliq` 60.0000 e `pAliqEfet` = alíquota × 0,4), `nfe::tests::cst_410_fora_dos_totais` (CA16, CA17 no XML do Simples), `nfe::tests::simples_2027_item` e os outros do Simples sem edição, `nfe::tests::valida_no_xsd_oficial_ibs_cbs_por_item` (`#[ignore]`)
   - Verificar: `just test -p nfe-xml` e `just test-xml`
+  - Desvio: `IbsCbsSimples::tributacao_integral` virou `IbsCbsSimples::efetivas`, sem CST nem `cClassTrib`, que passaram ao item. A montagem do app já usa o `Regular2027` com CRT 3 e as regras de 2027; a recusa de R14 fica na T8. `just test-xml` rodou sem os testes do `xmlsec1`.
 
 - [ ] **T8** — Regras e recusas da emissão
   - Requisitos: R8, R13, R14, R15, R16, R18, R20

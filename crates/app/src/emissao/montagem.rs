@@ -12,8 +12,9 @@ use nfe_db::produtos::Produto;
 use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
-    Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IbsCbsSimples,
-    IcmsItem, Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores, calcular_valores,
+    AliquotasIbsCbs, ClassificacaoIbsCbs, Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario,
+    Emitente, Endereco, IbsCbsSimples, IcmsItem, Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores,
+    calcular_valores,
 };
 
 use crate::emissao::regras::{self, Regras};
@@ -231,6 +232,11 @@ fn itens(
                     produto.codigo
                 )
             })?,
+            ibs_cbs: ClassificacaoIbsCbs {
+                cst: produto.tributacao.cst_ibs_cbs,
+                c_class_trib: produto.tributacao.c_class_trib.clone(),
+                p_red_aliq_e4: produto.tributacao.p_red_aliq_e4,
+            },
         });
     }
     Ok(itens)
@@ -244,9 +250,13 @@ fn tributacao(
     emissao: DateTime<FixedOffset>,
 ) -> Result<TributacaoIbsCbs, String> {
     match regras::regras_ibs_cbs(ambiente, emissao) {
-        Regras::AnoTeste2026 => Ok(TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026())),
+        Regras::AnoTeste2026 => Ok(TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026())),
+        // O Regime Normal usa o grupo do regime regular, com as alíquotas fixas de 2027 (spec 0013, R19).
+        Regras::Simples2027 if empresa.crt == Crt::RegimeNormal => {
+            Ok(TributacaoIbsCbs::Regular2027(AliquotasIbsCbs::regular_2027()))
+        }
         Regras::Simples2027 => match (empresa.p_ibs_sn_e4, empresa.p_cbs_sn_e4) {
-            (Some(ibs), Some(cbs)) => Ok(TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(ibs, cbs))),
+            (Some(ibs), Some(cbs)) => Ok(TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(ibs, cbs))),
             _ => Err(SEM_ALIQUOTAS_DO_SIMPLES.into()),
         },
     }
@@ -256,7 +266,7 @@ fn tributacao(
 fn tributos(tributacao: &TributacaoIbsCbs, valores: &Valores) -> Vec<String> {
     let mut linhas = vec!["ICMS: Simples Nacional, CSOSN 102 (sem permissão de crédito)".to_owned()];
     match tributacao {
-        TributacaoIbsCbs::AnoTeste2026(ib) => linhas.extend([
+        TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => linhas.extend([
             format!(
                 "IBS estadual {}: R$ {}",
                 percentual(ib.p_ibs_uf_e4),
@@ -389,7 +399,7 @@ pub fn montar(
         TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
             .into_iter()
             .collect(),
-        TributacaoIbsCbs::AnoTeste2026(_) => Vec::new(),
+        TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => Vec::new(),
     };
     let itens_revisao = dados
         .itens
@@ -528,12 +538,13 @@ mod tests {
             v_bc_icms: 0,
             v_icms: 0,
             v_cred_sn: 0,
+            v_bc_ibs_cbs: 10_000,
             v_ibs_uf: 0,
             v_ibs_mun: 0,
             v_ibs: 50,
             v_cbs: 325,
         };
-        let simples = TributacaoIbsCbs::Simples(IbsCbsSimples::tributacao_integral(5_000, 32_500));
+        let simples = TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(5_000, 32_500));
         assert_eq!(
             tributos(&simples, &valores),
             [
@@ -543,7 +554,7 @@ mod tests {
                 "PIS e COFINS: CST 49; CFOP 5102",
             ]
         );
-        let ano_teste = TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026());
+        let ano_teste = TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026());
         let linhas = tributos(&ano_teste, &valores);
         assert_eq!(linhas.len(), 5);
         assert!(linhas[1].starts_with("IBS estadual 0,1%") && linhas[3].starts_with("CBS 0,9%"));
