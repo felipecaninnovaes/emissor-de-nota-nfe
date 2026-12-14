@@ -54,11 +54,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p emissor-nfe`
   - Desvio: a lista de 7% de R16 inclui o DF, como diz o parêntese da spec ("DF incluso no Centro-Oeste") e a Resolução do Senado 22/1989, embora a lista da spec não traga a sigla. `Regras::Simples2027` virou `Regras::Ano2027`. Testes a mais: `emissao::regime_normal_em_homologacao_em_2026` (CA19 em Homologação) e `emissao::aliquota_interestadual_na_nota` (CA13 na nota).
 
-- [ ] **T9** — CFOP da linha e destino da operação
+- [x] **T9** — CFOP da linha e destino da operação
   - Requisitos: R11
   - Arquivos: `crates/app/src/emissao/montagem.rs`, `crates/app/tests/emissao.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/emitir.js`
   - Teste: `emissao::ca8_cfop_pelo_destino` (CA8: MG → 6102 e `idDest` 2; 6108 aceito; 5102 recusado com a linha; SP → 5102 e `idDest` 1), `emissao::ca23_reenvio_com_o_cfop_guardado` (CA23), `montagem::tests::formulario_sem_cfop_usa_o_do_produto`
   - Verificar: `just test -p emissor-nfe emissao`
+  - Desvio: as linhas voltam ao CFOP do produto quando a troca de destinatário muda o `idDest` (de MG para RJ, o CFOP trocado fica). A tela também ganhou `ufAtual()` em `navegacao.js`. A interface não tem teste automatizado: o comportamento foi conferido só por `node --check` e pelos testes do Rust.
 
 - [ ] **T10** — Revisão com o ICMS de cada item
   - Requisitos: R21

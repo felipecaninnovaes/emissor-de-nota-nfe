@@ -6,7 +6,7 @@ use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
 use nfe_core::{
-    Ambiente, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, Uf, decimal_e4,
+    Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, Uf, decimal_e4,
     texto_tstring_valido,
 };
 use nfe_db::destinatarios::Destinatario;
@@ -56,6 +56,10 @@ pub struct LinhaEmissao {
     pub quantidade: String,
     /// Sugerido pelo produto; com vírgula ou ponto, até 4 casas.
     pub preco_unitario: String,
+    /// CFOP da linha (spec 0013, R11): a tela começa com o do produto para o destino e a pessoa
+    /// pode trocar. Sem ele (formulário guardado antes da spec 0013), vale o do produto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cfop: Option<String>,
 }
 
 /// O que a tela de emissão manda. Também fica guardado na nota (JSON) para corrigir e reenviar; a
@@ -233,10 +237,11 @@ fn itens(
             quantidade_e4,
             valor_unitario_e4: preco_e4,
             atividade_simples: produto.atividade_simples,
-            cfop: if interestadual {
-                produto.tributacao.cfop_interestadual.clone()
-            } else {
-                produto.tributacao.cfop_interno.clone()
+            cfop: match &linha.cfop {
+                // R11: o da linha começa com 5 dentro da UF e com 6 fora.
+                Some(cfop) => Cfop::parse("CFOP", cfop, if interestadual { '6' } else { '5' }).map_err(linha_erro)?,
+                None if interestadual => produto.tributacao.cfop_interestadual.clone(),
+                None => produto.tributacao.cfop_interno.clone(),
             },
             origem: produto.tributacao.origem,
             c_benef: produto.tributacao.c_benef.clone(),
@@ -542,6 +547,7 @@ mod tests {
                     produto_id: 7,
                     quantidade: "2,5".into(),
                     preco_unitario: "50,00".into(),
+                    cfop: None,
                 }],
                 natureza_operacao: "Venda de mercadoria".into(),
                 forma_pagamento: "17".into(),
@@ -551,6 +557,24 @@ mod tests {
         // O formato antigo, sem `itens`, não é mais aceito: só a migração o converte.
         let antigo = include_str!("../../../nfe-db/tests/fixtures/formulario-1-item.json");
         assert!(serde_json::from_str::<FormularioEmissao>(antigo).is_err());
+    }
+
+    /// Spec 0013, R11: o formulário guardado antes da spec 0013 (sem `cfop`) é lido com `None`, que
+    /// a montagem troca pelo CFOP do produto; sem CFOP, o JSON gravado continua o mesmo de antes.
+    #[test]
+    fn formulario_sem_cfop_usa_o_do_produto() {
+        let antigo = r#"{"produtoId":7,"quantidade":"1","precoUnitario":"10,00"}"#;
+        let linha: LinhaEmissao = serde_json::from_str(antigo).unwrap();
+        assert_eq!(linha.cfop, None);
+        assert_eq!(serde_json::to_string(&linha).unwrap(), antigo);
+        let com = LinhaEmissao {
+            cfop: Some("6108".into()),
+            ..linha
+        };
+        assert_eq!(
+            serde_json::to_string(&com).unwrap(),
+            r#"{"produtoId":7,"quantidade":"1","precoUnitario":"10,00","cfop":"6108"}"#
+        );
     }
 
     fn em(texto: &str) -> DateTime<FixedOffset> {

@@ -35,6 +35,11 @@ export function ambienteAtual() {
   return emitentes.find((e) => e.id === emitenteAtual())?.ambiente ?? "homologacao";
 }
 
+/** UF do emitente escolhido no topo (spec 0013, R11). Sem emitente, SP. */
+export function ufAtual() {
+  return emitentes.find((e) => e.id === emitenteAtual())?.endereco?.uf ?? "SP";
+}
+
 /** CRT do emitente escolhido no topo (spec 0013, R7). Sem emitente, 1. */
 export function crtAtual() {
   return emitentes.find((e) => e.id === emitenteAtual())?.crt ?? 1;

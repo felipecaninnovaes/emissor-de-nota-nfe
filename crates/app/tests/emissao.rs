@@ -4,7 +4,7 @@
 mod comum;
 
 use comum::*;
-use emissor_nfe::emissao::montagem::FormularioEmissao;
+use emissor_nfe::emissao::montagem::{FormularioEmissao, LinhaEmissao};
 use emissor_nfe::servicos::{cadastros, cofre, notas, status};
 use nfe_db::notas::{Situacao, TipoXml};
 use nfe_sefaz::{ErroSefaz, Servico};
@@ -994,4 +994,89 @@ async fn aliquota_interestadual_na_nota() {
     assert!(lote.contains("<idDest>2</idDest>"));
     assert!(lote.contains("<CFOP>6102</CFOP>"));
     assert!(lote.contains("<pICMS>12.0000</pICMS><vICMS>12.00</vICMS>"));
+}
+
+/// O formulário do cenário para `destinatario_id`, com o CFOP `cfop` na linha. O destinatário do
+/// cenário é não contribuinte (consumidor final); os outros, contribuintes.
+fn com_cfop(c: &Cenario, destinatario_id: i64, cfop: Option<&str>) -> FormularioEmissao {
+    let mut f = formulario(c);
+    f.destinatario_id = destinatario_id;
+    f.consumidor_final = destinatario_id == c.destinatario;
+    f.itens[0].cfop = cfop.map(Into::into);
+    f
+}
+
+/// Confirma `f` com a SEFAZ que autoriza e devolve o lote enviado.
+async fn lote_autorizado(c: &Cenario, f: FormularioEmissao) -> String {
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        f,
+        comum::esperado(proximo(c).await),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    sefaz.pedido(0)
+}
+
+/// Spec 0013, CA8: para MG, a linha sem CFOP sai com o interestadual do produto (6102) e `idDest`
+/// 2; com 6108, sai 6108; com 5102, a linha é recusada sem reservar; para SP, 5102 e `idDest` 1.
+#[tokio::test]
+async fn ca8_cfop_pelo_destino() {
+    let c = cenario("emissao-0013-ca8").await;
+    let mg = destinatario_mg(&c, 1).await;
+
+    let lote = lote_autorizado(&c, com_cfop(&c, mg, None)).await;
+    assert!(lote.contains("<idDest>2</idDest>") && lote.contains("<CFOP>6102</CFOP>"));
+    let lote = lote_autorizado(&c, com_cfop(&c, mg, Some("6108"))).await;
+    assert!(lote.contains("<idDest>2</idDest>") && lote.contains("<CFOP>6108</CFOP>"));
+
+    recusada_sem_reservar(&c, &com_cfop(&c, mg, Some("5102")), "linha 1: CFOP: começa com 6").await;
+    let mut duas = com_cfop(&c, c.destinatario, Some("5102"));
+    duas.itens.push(LinhaEmissao {
+        cfop: Some("6102".into()),
+        ..linha(produtos_extras(&c, 1).await[0], "1", "1,00")
+    });
+    recusada_sem_reservar(&c, &duas, "linha 2: CFOP: começa com 5").await;
+
+    let lote = lote_autorizado(&c, com_cfop(&c, c.destinatario, Some("5102"))).await;
+    assert!(lote.contains("<idDest>1</idDest>") && lote.contains("<CFOP>5102</CFOP>"));
+}
+
+/// Spec 0013, CA23: a rejeitada com o CFOP da linha trocado é reenviada com o CFOP guardado, mesmo
+/// com o produto mudado depois.
+#[tokio::test]
+async fn ca23_reenvio_com_o_cfop_guardado() {
+    let c = cenario("emissao-0013-ca23").await;
+    let mg = destinatario_mg(&c, 1).await;
+    let nota = rejeitada(&c, &com_cfop(&c, mg, Some("6108"))).await;
+    let guardado = notas::detalhe(&c.estado, nota.id).await.unwrap().formulario.unwrap();
+    assert_eq!(guardado.itens[0].cfop.as_deref(), Some("6108"));
+
+    let mudado = nfe_db::produtos::FormularioProduto {
+        cfop_interestadual: Some("6949".into()),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), mudado)
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let reenviada = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        guardado,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(reenviada.situacao, Situacao::Autorizada);
+    assert!(sefaz.pedido(0).contains("<CFOP>6108</CFOP>"));
 }

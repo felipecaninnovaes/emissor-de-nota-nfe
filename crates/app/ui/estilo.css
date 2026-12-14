@@ -446,6 +446,7 @@ section.soltando .soltar-aqui { display: block; padding: var(--espaco-3); margin
 .itens-nota { min-width: 0; }
 .linhas-itens th, .linhas-itens td { padding-inline: var(--espaco-2); vertical-align: top; }
 .linhas-itens td.num { padding-top: calc(var(--espaco-2) + 0.5rem); }
+.linhas-itens .w-cfop { width: 5.5rem; }
 .linhas-itens .w-qtd { width: 6.5rem; }
 .linhas-itens .w-preco { width: 8rem; }
 .linhas-itens .w-valor { width: 7rem; }

@@ -3,7 +3,7 @@
 // corrigir e reenviar a nota rejeitada.
 
 import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
-import { emitenteAtual, irPara } from "./navegacao.js";
+import { emitenteAtual, irPara, ufAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 import { anunciar, ligarCombobox } from "./componentes.js";
 import { limparErro, marcarErro } from "./formularios.js";
@@ -21,6 +21,8 @@ let haProdutos = false;
 let revisada = null;
 /** Corrigindo uma rejeitada: `{ notaId, serie, numero }`; null numa emissão nova. */
 let reenvio = null;
+/** `idDest` do destinatário escolhido (spec 0013, R11): 1 dentro da UF do emitente, 2 fora. */
+let idDest = 1;
 
 /** Máximo de linhas (`nItem` de 1 a 990). */
 const MAX_ITENS = 990;
@@ -86,6 +88,13 @@ const linhas = () => [...corpoLinhas.querySelectorAll("tr")];
 /** Produto escolhido na linha (o objeto do cadastro), ou undefined. */
 const produtoDa = (tr) => tr.produto;
 const campoProduto = (tr) => tr.querySelector("[data-produto]");
+const campoCfop = (tr) => tr.querySelector('[data-campo="cfop"]');
+
+/** `idDest` de um destinatário: 2 quando a UF é outra que a do emitente (spec 0013, R11). */
+const idDestDe = (d) => (d?.endereco?.uf && d.endereco.uf !== ufAtual() ? 2 : 1);
+/** CFOP do produto para o destino atual; vazio sem produto lido do cadastro. */
+const cfopDoProduto = (p) =>
+  (idDest === 2 ? p?.tributacao?.cfopInterestadual : p?.tributacao?.cfopInterno) ?? "";
 
 /** Preço do produto como a tela mostra: vírgula, sem separador de milhar. */
 const precoDoProduto = (p) => decimalE4(p.precoE4).replace(/\./g, "");
@@ -126,6 +135,7 @@ function adicionarLinha(dados = null) {
   tr.innerHTML = `
     <td><div class="busca"><input data-produto autocomplete="off" spellcheck="false" placeholder="Código ou descrição">
       <div class="resultados" hidden></div></div><p class="erro-campo" hidden></p></td>
+    <td><input inputmode="numeric" maxlength="4" required autocomplete="off" spellcheck="false" data-campo="cfop"></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="quantidade"></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="preco"></td>
     <td class="num dado" data-campo="valor">—</td>
@@ -133,6 +143,8 @@ function adicionarLinha(dados = null) {
   corpoLinhas.append(tr);
   ligarProduto(tr);
   escolherProduto(tr, dados?.produto ?? null);
+  // O CFOP guardado na rejeitada vale no reenvio (CA23); sem ele, o do produto para o destino.
+  campoCfop(tr).value = dados?.cfop ?? cfopDoProduto(dados?.produto);
   tr.querySelector('[data-campo="quantidade"]').value = dados ? dados.quantidade : "1";
   tr.querySelector('[data-campo="preco"]').value = dados ? dados.precoUnitario : "";
   rotular();
@@ -146,8 +158,9 @@ function ligarProduto(tr) {
   const aoEscolher = (p) => {
     escolherProduto(tr, p);
     tr.querySelector('[data-campo="preco"]').value = precoDoProduto(p);
+    campoCfop(tr).value = cfopDoProduto(p);
     recalcular();
-    anunciar(`Produto escolhido: ${rotuloProduto(p)}. Preço unitário ${precoDoProduto(p)}.`);
+    anunciar(`Produto escolhido: ${rotuloProduto(p)}. Preço unitário ${precoDoProduto(p)}. CFOP ${cfopDoProduto(p)}.`);
   };
   ligarCombobox(input, tr.querySelector(".resultados"), {
     rotulo: "Produtos",
@@ -188,6 +201,8 @@ function rotular() {
   linhas().forEach((tr, i) => {
     const n = i + 1;
     campoProduto(tr).setAttribute("aria-label", `Produto da linha ${n}`);
+    campoCfop(tr).setAttribute("aria-label", `CFOP da linha ${n}`);
+    campoCfop(tr).setAttribute("aria-describedby", "emitir-cfop-ajuda");
     tr.querySelector('[data-campo="quantidade"]').setAttribute("aria-label", `Quantidade da linha ${n}`);
     tr.querySelector('[data-campo="preco"]').setAttribute("aria-label", `Preço unitário da linha ${n}`);
     tr.querySelector("[data-remover]").setAttribute("aria-label", `Remover a linha ${n}`);
@@ -243,13 +258,16 @@ function recalcular() {
     n >= MAX_ITENS ? `${n} itens: é o máximo de uma NF-e.` : `${n} ${n === 1 ? "item" : "itens"}`;
 }
 
-/** Marca a linha citada numa mensagem do Rust ("linha N: …") e põe o foco no produto dela. */
+/**
+ * Marca a linha citada numa mensagem do Rust ("linha N: …") e põe o foco no campo dela: o CFOP
+ * quando o erro é dele, senão o produto.
+ */
 function marcarLinhaDoErro(mensagem) {
-  const m = /linha (\d+):/.exec(String(mensagem));
+  const m = /linha (\d+): (CFOP)?/.exec(String(mensagem));
   const tr = m ? linhas()[Number(m[1]) - 1] : null;
   if (tr) {
     tr.classList.add("linha-invalida");
-    campoProduto(tr).focus();
+    (m[2] ? campoCfop(tr) : campoProduto(tr)).focus();
   }
 }
 
@@ -283,6 +301,12 @@ const textoDestinatario = (d) => (d.documento ? `${d.nome} — ${documento(d.doc
  */
 function escolherDestinatario(d, aviso = "") {
   destinatario = d;
+  // Outra UF muda o `idDest`: as linhas voltam ao CFOP do produto para o novo destino (R11).
+  const novo = idDestDe(d);
+  if (novo !== idDest) {
+    idDest = novo;
+    for (const tr of linhas()) campoCfop(tr).value = cfopDoProduto(produtoDa(tr));
+  }
   $("#emitir-destinatario-escolhido").hidden = !d;
   $("#emitir-destinatario-busca").hidden = !!d;
   $("#emitir-destinatario-resultados").hidden = true;
@@ -417,6 +441,7 @@ function lerFormulario() {
       produtoId: produtoDa(tr)?.id ?? null,
       quantidade: tr.querySelector('[data-campo="quantidade"]').value.trim(),
       precoUnitario: tr.querySelector('[data-campo="preco"]').value.trim(),
+      cfop: campoCfop(tr).value.trim(),
     })),
     naturezaOperacao: campo("naturezaOperacao").value.trim(),
     formaPagamento: campo("formaPagamento").value,
