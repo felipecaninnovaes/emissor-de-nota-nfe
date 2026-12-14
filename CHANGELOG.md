@@ -57,6 +57,7 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - O `CRT` do XML passa a ser o do emitente, no lugar do 1 fixo. Com CRT 2 ou 4, a emissão é recusada com "o app emite só como Simples Nacional (CRT 1) ou Regime Normal (CRT 3)", e o cadastro do emitente avisa junto do campo, sem impedir de salvar.
 - No Regime Normal, a venda a consumidor final não contribuinte de outra UF é recusada até o app ter o DIFAL; no Simples, o item com IBS/CBS 200 é recusado até a regra do grupo do Simples ficar clara.
 - A revisão deixa de mostrar o texto fixo "CSOSN 102 … CFOP 5102".
+- CLI `nfe-poc`: o `cst` do `[ibs_cbs]` aceita só 000 e 410 (o 200 é recusado, porque a CLI não tem a redução da alíquota), e o `c_class_trib` tem de começar pelo CST. Com o 410, o item sai sem o `gIBSCBS`. Com o padrão (000/000001), a nota é a mesma.
 - O aplicativo passa a se chamar FCN Emissor NF-e (janela, tela da senha, menu e aviso de "já aberto"), e o repositório passa a ser `felipecaninnovaes/fcn-emissor-nfe`. A pasta e os arquivos de dados continuam os mesmos: a senha mestra, o banco e o cofre abrem como antes.
 - Nos diálogos de cadastro, Enter salva, Esc e "Cancelar" perguntam antes de descartar o que foi digitado, o erro aparece embaixo do campo, com o foco nele, e CPF, CNPJ, CEP e telefone são formatados ao sair do campo.
 - Os produtos passam a aparecer em ordem de código (antes, de descrição).

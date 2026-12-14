@@ -33,7 +33,7 @@ A pessoa responsável pediu que o cadastro do produto tenha, como campos obrigat
 - **Natureza da operação configurável**, devolução, remessa, exportação (CFOP 7xxx) e operações de entrada.
 - **"Não sei o CEP"** para outras UFs: continua só em SP.
 - **Perfis de tributação** reaproveitáveis entre produtos.
-- **CLI `nfe-poc`:** não muda.
+- **CLI `nfe-poc`:** continua com CRT 1, CSOSN 102, CFOP 5102 e origem 0. O `[ibs_cbs]` do `nfe-poc.toml` passa pelos tipos desta spec (ver "Histórico de mudanças").
 - **Notas já gravadas:** não são recalculadas.
 
 ## Requisitos
@@ -110,7 +110,7 @@ Os critérios de XML também têm teste de XSD com `xmllint` (`just test-xml`). 
 - Regras de IBS/CBS por ambiente e data da spec 0012 para o Simples; barreira de 01/01/2029 em Produção.
 - XML só pelo gerador de `nfe-xml`. `nfe-cert`, `c14n.rs`, `assinatura.rs` e `escrita.rs` não mudam ([ADR 0004](../../adr/0004-repositorio-separado-com-crates-copiados.md)).
 - Migrações existentes não são editadas; colunas novas entram por migração nova, só aditiva.
-- A CLI `nfe-poc` não muda.
+- A CLI `nfe-poc` não muda com o `[ibs_cbs]` padrão (000/000001) nem sem ele.
 
 ## Restrições
 - **Produção:** o agente não emite em Produção nem roda os roteiros. A primeira nota do Regime Normal em Produção é da pessoa responsável, a partir de 01/01/2027.
@@ -135,3 +135,4 @@ Os critérios de XML também têm teste de XSD com `xmllint` (`just test-xml`). 
 | 2026-12-13 | Status → aprovada, com R13 (aviso no cadastro do emitente) e R20 (recusa só no CRT 3, passo do Simples no roteiro) revistos | Aprovação da pessoa responsável |
 | 2026-12-13 | Link do ADR 0013 nos ADRs relacionados e questão dos perfis de tributação resolvida | `/plan`: decisão registrada no ADR |
 | 2026-12-13 | Status → implementada. Em R16, o DF entra na lista de 7%: a lista não traz a sigla, mas a nota "DF incluso no Centro-Oeste" e a Resolução do Senado 22/1989 o incluem. As questões em aberto continuam abertas e são conferidas no roteiro (CA24) | `/implement`: T1–T12 |
+| 2026-12-13 | CLI: o `cst` e o `c_class_trib` do `[ibs_cbs]` passam pelos tipos de R6. Só 000, 200 e 410 são aceitos, e o `cClassTrib` tem de começar pelo CST. O 200 é recusado, porque a CLI não tem a redução da alíquota, e o 410 sai sem o `gIBSCBS`. Com o padrão (000/000001) ou sem a seção, o XML é o mesmo | `/review`: o item da NF-e passou a levar a classificação do IBS/CBS tipada, e manter o texto livre na CLI exigiria desfazer esse tipo no gerador |

@@ -54,6 +54,7 @@ valor_unitario = "50.00"
 
 # Opcional; sem esta seção valem os valores do ano-teste 2026 (confirmar com a contabilidade).
 [ibs_cbs]
+# cst: 000 (integral) ou 410 (imune, sem gIBSCBS); c_class_trib começa pelos 3 dígitos do CST.
 cst = "000"
 c_class_trib = "000001"
 p_ibs_uf = "0.1"
