@@ -407,6 +407,7 @@ tbody tr.detalhe:hover { background: var(--papel); }
 .aviso .codigo { font-family: var(--font-mono); font-weight: 600; font-size: 0.7812rem; letter-spacing: 0.04em; white-space: nowrap; }
 .aviso.erro { background: var(--vermelho-claro); color: var(--vermelho); }
 .aviso.atencao { background: var(--amarelo-claro); color: var(--amarelo); }
+.ajuda.atencao { color: var(--amarelo); font-weight: 500; }
 .aviso.ok { background: var(--verde-claro); color: var(--verde); }
 .aviso ul { margin: 0.375rem 0 0; padding-left: calc(1.125rem * var(--densidade)); }
 .aviso p { margin: 0.375rem 0 0; }

@@ -272,11 +272,12 @@
         <div class="c7"><label for="empresa-razao">Razão social</label><input id="empresa-razao" name="razaoSocial" required maxlength="60"></div>
         <div class="c6"><label for="empresa-fantasia">Nome fantasia</label><input id="empresa-fantasia" name="nomeFantasia" maxlength="60"></div>
         <div class="c3"><label for="empresa-ie">Inscrição estadual</label><input id="empresa-ie" name="ie" required autocomplete="off"></div>
-        <div class="c3"><label for="empresa-crt">CRT</label><select id="empresa-crt" name="crt">
+        <div class="c3"><label for="empresa-crt">CRT</label><select id="empresa-crt" name="crt" aria-describedby="empresa-crt-aviso">
           <option value="1">1 — Simples Nacional</option>
           <option value="2">2 — Simples, excesso de sublimite</option>
           <option value="3">3 — Regime Normal</option>
-          <option value="4">4 — MEI</option></select></div>
+          <option value="4">4 — MEI</option></select>
+          <p class="ajuda atencao" id="empresa-crt-aviso" hidden></p></div>
       </div>
       <fieldset class="bloco">
         <legend>Endereço</legend>
@@ -301,13 +302,15 @@
         </div>
       </fieldset>
       <fieldset class="bloco">
-        <legend>IBS e CBS no Simples Nacional (a partir de 2027)</legend>
+        <legend>Simples Nacional: IBS, CBS (a partir de 2027) e crédito do ICMS</legend>
         <div class="grade">
           <div class="c4"><label for="empresa-aliquota-ibs">Alíquota efetiva do IBS no Simples (%)</label>
             <input id="empresa-aliquota-ibs" name="aliquotaIbsSimples" inputmode="decimal" autocomplete="off" placeholder="ex.: 0,5"></div>
           <div class="c4"><label for="empresa-aliquota-cbs">Alíquota efetiva da CBS no Simples (%)</label>
             <input id="empresa-aliquota-cbs" name="aliquotaCbsSimples" inputmode="decimal" autocomplete="off" placeholder="ex.: 3,25"></div>
-          <p class="ajuda c12">Os valores vêm da apuração do DAS (peça à contabilidade) e mudam com a faixa de receita. De 0 a 100, com até 4 casas decimais. Sem as duas, a emissão com as regras de 2027 (em Homologação, já agora; em Produção, a partir de 01/01/2027) é recusada.</p>
+          <div class="c4"><label for="empresa-credito-icms">Percentual de crédito do ICMS no Simples (%)</label>
+            <input id="empresa-credito-icms" name="creditoIcmsSimples" inputmode="decimal" autocomplete="off" placeholder="ex.: 1,25"></div>
+          <p class="ajuda c12">Os valores vêm da apuração do DAS (peça à contabilidade) e mudam com a faixa de receita. De 0 a 100, com até 4 casas decimais. Sem as duas, a emissão com as regras de 2027 (em Homologação, já agora; em Produção, a partir de 01/01/2027) é recusada. O percentual de crédito do ICMS (pCredSN) é pedido nas notas com produto de CSOSN 101.</p>
         </div>
       </fieldset>
       <fieldset class="bloco">

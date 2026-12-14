@@ -182,7 +182,15 @@ impl Crt {
             Self::Mei => "Simples Nacional, Microempreendedor Individual (MEI)",
         }
     }
+
+    /// O app emite só como Simples Nacional (1) ou Regime Normal (3) (spec 0013, R13).
+    pub fn emite(self) -> bool {
+        matches!(self, Self::SimplesNacional | Self::RegimeNormal)
+    }
 }
+
+/// Aviso do cadastro do emitente com CRT 2 ou 4, que não impede de salvar (spec 0013, R13).
+pub const AVISO_CRT_SEM_EMISSAO: &str = "o app ainda não emite com este CRT";
 
 impl TryFrom<u8> for Crt {
     type Error = ErroCadastro;
@@ -552,6 +560,13 @@ mod tests {
         for c in [0, 5] {
             assert_eq!(Crt::parse(c).unwrap_err().campo, "CRT");
         }
+    }
+
+    /// Spec 0013, CA18a: só os CRTs 1 e 3 emitem; 2 e 4 ganham o aviso no cadastro.
+    #[test]
+    fn so_crt_1_e_3_emitem() {
+        let emitem: Vec<u8> = (1..=4).filter(|c| Crt::parse(*c).unwrap().emite()).collect();
+        assert_eq!(emitem, [1, 3]);
     }
 
     #[test]

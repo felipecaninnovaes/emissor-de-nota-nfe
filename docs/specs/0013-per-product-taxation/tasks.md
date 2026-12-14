@@ -20,10 +20,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `migracao_tributacao::produtos_antigos_ficam_com_os_padroes` (CA1: origem 0, 5102/6102, CSOSN 102, 000/000001, sem CST nem `cBenef`), `produtos::crt1_exige_csosn_da_lista` (CA3), `produtos::crt3_exige_campos_do_cst` (CA3: 20 sem redução, 51 sem diferimento, 00 sem alíquota), `produtos::cst_que_nao_usa_o_campo_nao_grava` (R4), `produtos::cbenef_obrigatorio_pelo_cst` (CA4: 40 sem `cBenef` recusado; 00 sem `cBenef` aceito), `produtos::ibs_cbs_200_e_410` (CA5), `produtos::edicao_mantem_o_grupo_do_outro_regime` (R8), `cadastros::salvar_produto_usa_o_crt_do_emitente`
   - Verificar: `just test -p nfe-db` e `just test -p emissor-nfe cadastros`
 
-- [ ] **T4** — Percentual de crédito do Simples e aviso do CRT 2 e 4 no emitente
+- [x] **T4** — Percentual de crédito do Simples e aviso do CRT 2 e 4 no emitente
   - Requisitos: R13 (cadastro), R15 (cadastro)
   - Arquivos: `crates/nfe-db/src/empresas.rs`, `crates/nfe-db/tests/empresas.rs`, `crates/nfe-core/src/cadastro.rs` (`Crt::emite`), `crates/app/src/comandos.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/empresas.js`
-  - Teste: `empresas::pcredsn_de_0_a_100_e_opcional`, `empresas::data_do_pcredsn_so_quando_muda` (R15), `empresas::crt_2_e_4_salvam` (CA18a), `cadastro::tests::so_crt_1_e_3_emitem` (CA18a)
+  - Teste: `empresas::pcredsn_de_0_a_100_e_data_so_quando_muda` (R15), `empresas::crt_2_e_4_salvam` (CA18a), `cadastro::tests::so_crt_1_e_3_emitem` e `comandos::tests::aviso_do_crt_sem_emissao` (CA18a)
   - Verificar: `just test -p nfe-db empresas` e `just test -p nfe-core`
 
 - [ ] **T5** — Destinatário de qualquer UF

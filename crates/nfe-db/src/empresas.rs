@@ -74,7 +74,14 @@ pub struct FormularioEmpresa {
     /// Alíquota efetiva da CBS no Simples (%), opcional, até 4 casas.
     #[serde(default)]
     pub aliquota_cbs_simples: Option<String>,
+    /// Percentual de crédito do ICMS no Simples (`pCredSN`, %), opcional, até 4 casas (spec 0013,
+    /// R15).
+    #[serde(default)]
+    pub credito_icms_simples: Option<String>,
 }
+
+/// Campo do `pCredSN` nos erros.
+pub const CAMPO_PCREDSN: &str = "percentual de crédito do ICMS no Simples";
 
 /// Dados de uma empresa já validados, prontos para gravar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +97,8 @@ pub struct NovaEmpresa {
     /// Alíquotas efetivas do Simples, em décimos de milésimo de ponto percentual (3,25% = 32500).
     pub p_ibs_sn_e4: Option<u32>,
     pub p_cbs_sn_e4: Option<u32>,
+    /// `pCredSN`, em décimos de milésimo de ponto percentual (1,25% = 12500).
+    pub p_cred_sn_e4: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -111,6 +120,10 @@ pub struct Empresa {
     pub p_cbs_sn_e4: Option<u32>,
     /// Última mudança de qualquer uma das duas (RFC 3339 em UTC).
     pub aliquotas_sn_alteradas_em: Option<String>,
+    /// Percentual de crédito do ICMS no Simples (spec 0013, R15), vazio até a pessoa informar.
+    pub p_cred_sn_e4: Option<u32>,
+    /// Última mudança do `pCredSN` (RFC 3339 em UTC).
+    pub p_cred_sn_alterado_em: Option<String>,
 }
 
 pub(crate) fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
@@ -210,13 +223,15 @@ impl NovaEmpresa {
                 "alíquota efetiva da CBS no Simples",
                 f.aliquota_cbs_simples.as_deref().unwrap_or(""),
             )?,
+            p_cred_sn_e4: aliquota_e4_opcional(CAMPO_PCREDSN, f.credito_icms_simples.as_deref().unwrap_or(""))?,
         })
     }
 }
 
 const SELECT_EMPRESA: &str = "SELECT e.id, p.documento, p.nome, p.nome_fantasia, p.logradouro, p.numero,
     p.complemento, p.bairro, p.codigo_municipio, p.municipio, p.uf, p.cep, p.telefone, p.email, e.ie, e.crt,
-    e.ambiente, e.ativa, e.p_ibs_sn_e4, e.p_cbs_sn_e4, e.aliquotas_sn_alteradas_em
+    e.ambiente, e.ativa, e.p_ibs_sn_e4, e.p_cbs_sn_e4, e.aliquotas_sn_alteradas_em, e.p_cred_sn_e4,
+    e.p_cred_sn_alterado_em
     FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id";
 
 pub(crate) fn invalido(campo: &str, e: impl std::fmt::Display) -> ErroBanco {
@@ -258,6 +273,8 @@ fn empresa_de(r: &SqliteRow) -> Resultado<Empresa> {
         p_ibs_sn_e4: aliquota_de(r, 18, "p_ibs_sn_e4")?,
         p_cbs_sn_e4: aliquota_de(r, 19, "p_cbs_sn_e4")?,
         aliquotas_sn_alteradas_em: r.get(20),
+        p_cred_sn_e4: aliquota_de(r, 21, "p_cred_sn_e4")?,
+        p_cred_sn_alterado_em: r.get(22),
     })
 }
 
@@ -320,7 +337,8 @@ impl Banco {
         let pessoa_id = gravar_pessoa(&mut tx, nova).await?;
         let id: i64 = sqlx::query(
             "INSERT INTO empresa (pessoa_id, ie, crt, ambiente, criado_em, p_ibs_sn_e4, p_cbs_sn_e4,
-                 aliquotas_sn_alteradas_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                 aliquotas_sn_alteradas_em, p_cred_sn_e4, p_cred_sn_alterado_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(pessoa_id)
         .bind(nova.ie.as_str())
@@ -330,6 +348,8 @@ impl Banco {
         .bind(nova.p_ibs_sn_e4)
         .bind(nova.p_cbs_sn_e4)
         .bind((nova.p_ibs_sn_e4.is_some() || nova.p_cbs_sn_e4.is_some()).then(|| data_gravada(momento)))
+        .bind(nova.p_cred_sn_e4)
+        .bind(nova.p_cred_sn_e4.is_some().then(|| data_gravada(momento)))
         .fetch_one(&mut *tx)
         .await?
         .get(0);
@@ -364,7 +384,7 @@ impl Banco {
     }
 
     /// Como [`Self::atualizar_empresa`]. A data da mudança das alíquotas passa a `momento` só se
-    /// uma delas mudou (spec 0012, CA8).
+    /// uma delas mudou (spec 0012, CA8); a do `pCredSN`, só se ele mudou (spec 0013, R15).
     pub async fn atualizar_empresa_em(
         &self,
         id: i64,
@@ -385,8 +405,15 @@ impl Banco {
         } else {
             atual.aliquotas_sn_alteradas_em
         };
+        let credito_mudou = atual.p_cred_sn_e4 != dados.p_cred_sn_e4;
+        let credito_alterado_em = if credito_mudou {
+            Some(data_gravada(momento))
+        } else {
+            atual.p_cred_sn_alterado_em
+        };
         sqlx::query(
-            "UPDATE empresa SET ie = ?, crt = ?, p_ibs_sn_e4 = ?, p_cbs_sn_e4 = ?, aliquotas_sn_alteradas_em = ?
+            "UPDATE empresa SET ie = ?, crt = ?, p_ibs_sn_e4 = ?, p_cbs_sn_e4 = ?, aliquotas_sn_alteradas_em = ?,
+                 p_cred_sn_e4 = ?, p_cred_sn_alterado_em = ?
              WHERE id = ?",
         )
         .bind(dados.ie.as_str())
@@ -394,13 +421,16 @@ impl Banco {
         .bind(dados.p_ibs_sn_e4)
         .bind(dados.p_cbs_sn_e4)
         .bind(alteradas_em)
+        .bind(dados.p_cred_sn_e4)
+        .bind(credito_alterado_em)
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        let detalhe = if aliquotas_mudaram {
-            "dados cadastrais e alíquotas do Simples"
-        } else {
-            "dados cadastrais"
+        let detalhe = match (aliquotas_mudaram, credito_mudou) {
+            (false, false) => "dados cadastrais",
+            (true, false) => "dados cadastrais e alíquotas do Simples",
+            (false, true) => "dados cadastrais e crédito do ICMS no Simples",
+            (true, true) => "dados cadastrais, alíquotas e crédito do ICMS no Simples",
         };
         auditar_em(&mut tx, "empresa_atualizada", id, detalhe).await?;
         tx.commit().await?;

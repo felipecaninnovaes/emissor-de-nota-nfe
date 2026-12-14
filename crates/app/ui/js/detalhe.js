@@ -30,6 +30,8 @@ function renderizar() {
   const aliquota = (v) => (v === null || v === undefined ? "não informada" : `${aliquotaEmTexto(v)}%`);
   $("#detalhe-simples").textContent = `IBS no Simples: ${aliquota(e.p_ibs_sn_e4)} · CBS no Simples: ${aliquota(e.p_cbs_sn_e4)}${
     e.aliquotas_sn_alteradas_em ? ` · alteradas em ${data(e.aliquotas_sn_alteradas_em)}` : ""
+  } · Crédito do ICMS: ${aliquota(e.p_cred_sn_e4)}${
+    e.p_cred_sn_alterado_em ? ` (alterado em ${data(e.p_cred_sn_alterado_em)})` : ""
   }`;
   const c = e.certificado;
   $("#detalhe-certificado").innerHTML = c

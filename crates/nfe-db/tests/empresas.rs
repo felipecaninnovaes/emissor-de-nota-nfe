@@ -19,8 +19,7 @@ fn formulario() -> FormularioEmpresa {
         email: Some("contato@empresa.com.br".into()),
         ie: "110.042.490.114".into(),
         crt: 1,
-        aliquota_ibs_simples: None,
-        aliquota_cbs_simples: None,
+        ..Default::default()
     }
 }
 
@@ -334,4 +333,76 @@ async fn data_da_mudanca_so_quando_muda() {
         .await
         .unwrap();
     assert_eq!(outra.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-01T09:30:00Z"));
+}
+
+/// Spec 0013, R15: o `pCredSN` é opcional, de 0 a 100 com até 4 casas, e a data só muda com ele.
+#[tokio::test]
+async fn pcredsn_de_0_a_100_e_data_so_quando_muda() {
+    for ruim in ["-1", "100,0001", "abc", "1,23456"] {
+        let f = FormularioEmpresa {
+            credito_icms_simples: Some(ruim.into()),
+            ..formulario()
+        };
+        assert_eq!(
+            campo_recusado(f),
+            "percentual de crédito do ICMS no Simples",
+            "{ruim:?}"
+        );
+    }
+    let banco = Banco::em_memoria().await.unwrap();
+    let sem = banco.cadastrar_empresa(&nova(formulario())).await.unwrap();
+    assert_eq!((sem.p_cred_sn_e4, sem.p_cred_sn_alterado_em), (None, None));
+
+    let com = FormularioEmpresa {
+        credito_icms_simples: Some("1,25".into()),
+        ..formulario()
+    };
+    let e = banco
+        .atualizar_empresa_em(sem.id, &nova(com.clone()), instante("2026-12-05T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(e.p_cred_sn_e4, Some(12_500));
+    assert_eq!(e.p_cred_sn_alterado_em.as_deref(), Some("2026-12-05T12:00:00Z"));
+    // As alíquotas do IBS/CBS não mudaram: a data delas continua vazia.
+    assert_eq!(e.aliquotas_sn_alteradas_em, None);
+
+    let mesmo = FormularioEmpresa {
+        credito_icms_simples: Some("1.2500".into()),
+        aliquota_ibs_simples: Some("0,5".into()),
+        ..com
+    };
+    let e = banco
+        .atualizar_empresa_em(sem.id, &nova(mesmo), instante("2026-12-10T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(e.p_cred_sn_alterado_em.as_deref(), Some("2026-12-05T12:00:00Z"));
+    assert_eq!(e.aliquotas_sn_alteradas_em.as_deref(), Some("2026-12-10T12:00:00Z"));
+
+    let sem_credito = banco
+        .atualizar_empresa_em(sem.id, &nova(formulario()), instante("2026-12-11T12:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(sem_credito.p_cred_sn_e4, None);
+    assert_eq!(
+        sem_credito.p_cred_sn_alterado_em.as_deref(),
+        Some("2026-12-11T12:00:00Z")
+    );
+    assert_eq!(banco.empresa(sem.id).await.unwrap(), sem_credito);
+}
+
+/// Spec 0013, CA18a (banco): o cadastro continua aceitando CRT 2 e 4.
+#[tokio::test]
+async fn crt_2_e_4_salvam() {
+    let banco = Banco::em_memoria().await.unwrap();
+    for (crt, cnpj) in [(2, "11.222.333/0001-81"), (4, "12.abc.345/01de-35")] {
+        let e = banco
+            .cadastrar_empresa(&nova(FormularioEmpresa {
+                cnpj: cnpj.into(),
+                crt,
+                ..formulario()
+            }))
+            .await
+            .unwrap();
+        assert_eq!(e.crt.codigo(), crt);
+    }
 }

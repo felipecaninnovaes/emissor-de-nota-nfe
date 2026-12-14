@@ -115,11 +115,13 @@ export function abrirFormulario(e) {
       email: e.email ?? "",
       aliquotaIbsSimples: aliquotaEmTexto(e.p_ibs_sn_e4),
       aliquotaCbsSimples: aliquotaEmTexto(e.p_cbs_sn_e4),
+      creditoIcmsSimples: aliquotaEmTexto(e.p_cred_sn_e4),
     };
     for (const [k, v] of Object.entries(valores)) campo(k).value = v;
     for (const nome of ["cep", "telefone"]) aplicarMascara(campo(nome));
   }
   mostrarMunicipio(e?.endereco.municipio);
+  avisarCrt();
   abrirDialogo($("#dlg-empresa"), { erro: $("#erro-empresa"), mapa: CAMPOS_EMPRESA, salvar: salvarEmpresa });
 }
 
@@ -146,7 +148,26 @@ const CAMPOS_EMPRESA = {
   "e-mail": "email",
   "alíquota efetiva do IBS no Simples": "aliquotaIbsSimples",
   "alíquota efetiva da CBS no Simples": "aliquotaCbsSimples",
+  "percentual de crédito do ICMS no Simples": "creditoIcmsSimples",
 };
+
+/** Avisos do CRT vindos do Rust (spec 0013, R13); sem a lista, os de 2 e 4. */
+let avisosCrt = { 2: "o app ainda não emite com este CRT", 4: "o app ainda não emite com este CRT" };
+invoke("opcoes_emissao")
+  .then((o) => {
+    avisosCrt = Object.fromEntries(o.crts.filter((c) => c.aviso).map((c) => [c.codigo, c.aviso]));
+    avisarCrt();
+  })
+  .catch(() => {});
+
+/** Com CRT 2 ou 4, o aviso junto do campo; salvar continua permitido (spec 0013, R13). */
+function avisarCrt() {
+  const aviso = avisosCrt[campo("crt").value];
+  const el = $("#empresa-crt-aviso");
+  el.hidden = !aviso;
+  el.textContent = aviso ? `${aviso.charAt(0).toUpperCase()}${aviso.slice(1)}.` : "";
+}
+campo("crt").addEventListener("change", avisarCrt);
 
 function lerFormulario() {
   const texto = (n) => campo(n).value.trim();
@@ -168,6 +189,7 @@ function lerFormulario() {
     crt: Number(campo("crt").value),
     aliquotaIbsSimples: opcional("aliquotaIbsSimples"),
     aliquotaCbsSimples: opcional("aliquotaCbsSimples"),
+    creditoIcmsSimples: opcional("creditoIcmsSimples"),
   };
 }
 
@@ -256,7 +278,10 @@ const reiniciarConsultaCnpj = ligarConsultaCnpj({
     preencher("telefone", d.telefone);
     preencher("email", d.email);
     // R11: o CRT sugerido só vale para o emitente novo; na edição, o CRT não muda.
-    if (!editando && d.crt_sugerido) campo("crt").value = String(d.crt_sugerido);
+    if (!editando && d.crt_sugerido) {
+      campo("crt").value = String(d.crt_sugerido);
+      avisarCrt();
+    }
   },
 });
 

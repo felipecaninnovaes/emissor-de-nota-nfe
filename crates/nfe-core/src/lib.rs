@@ -11,8 +11,8 @@ mod tributacao;
 
 pub use ambiente::Ambiente;
 pub use cadastro::{
-    AtividadeSimples, Cep, CodigoMunicipio, Crt, DocumentoPessoa, ErroCadastro, InscricaoEstadual, Ncm,
-    aliquota_e4_opcional, decimal_e4, ie_do_destinatario, uf_do_emitente,
+    AVISO_CRT_SEM_EMISSAO, AtividadeSimples, Cep, CodigoMunicipio, Crt, DocumentoPessoa, ErroCadastro,
+    InscricaoEstadual, Ncm, aliquota_e4_opcional, decimal_e4, ie_do_destinatario, uf_do_emitente,
 };
 pub use chave::{CamposChave, ChaveAcesso, ChaveInvalida, CodigoNumerico, MODELO_NFE, TP_EMIS_NORMAL, gerar_cnf};
 pub use documento::{Cnpj, Cpf, DocumentoInvalido};

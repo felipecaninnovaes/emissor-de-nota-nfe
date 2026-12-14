@@ -24,6 +24,7 @@ pub fn formulario_empresa() -> FormularioEmpresa {
         crt: 1,
         aliquota_ibs_simples: None,
         aliquota_cbs_simples: None,
+        ..Default::default()
     }
 }
 

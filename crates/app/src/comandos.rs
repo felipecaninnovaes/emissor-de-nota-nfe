@@ -330,6 +330,15 @@ pub fn opcoes_emissao() -> serde_json::Value {
             .map(|a| serde_json::json!({ "codigo": a.codigo(), "texto": a.descricao() }))
             .collect::<Vec<_>>(),
         "tributacao": opcoes_tributacao(),
+        // Spec 0013, R13: com CRT 2 ou 4, o cadastro do emitente mostra o aviso junto do campo.
+        "crts": (1..=4u8)
+            .filter_map(|c| nfe_core::Crt::parse(c).ok())
+            .map(|c| serde_json::json!({
+                "codigo": c.codigo(),
+                "texto": c.descricao(),
+                "aviso": (!c.emite()).then_some(nfe_core::AVISO_CRT_SEM_EMISSAO),
+            }))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -653,5 +662,19 @@ mod tests {
             )
         );
         assert_eq!(t["cstsIbsCbs"][1]["exigeReducao"], true);
+    }
+
+    /// Spec 0013, CA18a: o aviso vai só com CRT 2 e 4.
+    #[test]
+    fn aviso_do_crt_sem_emissao() {
+        let opcoes = opcoes_emissao();
+        let avisos: Vec<_> = opcoes["crts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (c["codigo"].as_u64().unwrap(), c["aviso"].as_str()))
+            .collect();
+        let aviso = Some("o app ainda não emite com este CRT");
+        assert_eq!(avisos, [(1, None), (2, aviso), (3, None), (4, aviso)]);
     }
 }
