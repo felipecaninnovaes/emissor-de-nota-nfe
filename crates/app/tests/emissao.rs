@@ -1109,3 +1109,52 @@ async fn ca21_revisao_do_regime_normal() {
         (0, 0, 0)
     );
 }
+
+/// Spec 0013, R5 (revisão): o produto de CST 40 que perdeu o `cBenef` numa edição com CRT 1 é
+/// recusado na emissão do CRT 3, sem reservar.
+#[tokio::test]
+async fn cbenef_apagado_com_outro_crt_recusado() {
+    let c = cenario("emissao-0013-cbenef").await;
+    mudar_crt(&c, 3).await;
+    let cst40 = |c_benef: Option<&str>| nfe_db::produtos::FormularioProduto {
+        cst_icms: Some("40".into()),
+        c_benef: c_benef.map(Into::into),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), cst40(Some("SEM CBENEF")))
+        .await
+        .unwrap();
+    assert!(notas::preparar(&c.estado, c.empresa, formulario(&c)).await.is_ok());
+
+    // Com CRT 1 o cBenef é opcional: a edição o apaga.
+    mudar_crt(&c, 1).await;
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), cst40(None))
+        .await
+        .unwrap();
+    mudar_crt(&c, 3).await;
+    recusada_sem_reservar(
+        &c,
+        &formulario(&c),
+        "linha 1: complete a tributação do produto 001 no cadastro",
+    )
+    .await;
+}
+
+/// Spec 0013, R21 (revisão): o item com base do IBS/CBS zerada pelo ICMS de 100% não é contado
+/// como imune; só o de CST 410.
+#[tokio::test]
+async fn imune_so_pelo_cst_410() {
+    let c = cenario("emissao-0013-imune").await;
+    mudar_crt(&c, 3).await;
+    let f = nfe_db::produtos::FormularioProduto {
+        cst_icms: Some("00".into()),
+        aliquota_icms: Some("100".into()),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), f)
+        .await
+        .unwrap();
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    assert_eq!(r.icms_centavos, 10_000);
+    assert!(!r.tributos.iter().any(|t| t.contains("410")), "{:?}", r.tributos);
+}

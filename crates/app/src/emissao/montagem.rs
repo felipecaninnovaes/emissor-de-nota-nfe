@@ -183,11 +183,16 @@ fn natureza(texto: &str) -> Result<String, String> {
 
 /// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal,
 /// com a alíquota da operação para `uf_destino` (R16). `None` quando o produto não tem o grupo do
-/// regime.
+/// regime, ou sem o `cBenef` que o CST pede (R5): o cadastro só o exige com o CRT 3, e o produto
+/// pode ter sido editado com outro CRT.
 fn icms_do_produto(empresa: &Empresa, produto: &Produto, uf_destino: Uf) -> Option<IcmsItem> {
     let t = &produto.tributacao;
     if empresa.crt == Crt::RegimeNormal {
-        t.icms_normal.as_ref().map(|n| IcmsItem::Normal {
+        let n = t.icms_normal.as_ref()?;
+        if n.cst.exige_cbenef() && t.c_benef.is_none() {
+            return None;
+        }
+        Some(IcmsItem::Normal {
             cst: n.cst,
             p_icms_e4: regras::aliquota_icms(t.origem, n.p_icms_e4, empresa.endereco.uf, uf_destino),
             p_red_bc_e4: n.p_red_bc_e4,
@@ -298,7 +303,13 @@ fn tributacao(empresa: &Empresa, regras: Regras) -> Result<TributacaoIbsCbs, Str
 }
 
 /// As linhas de tributos da revisão, com os mesmos valores do XML (R8 da spec 0012).
-fn tributos(crt: Crt, credito_e4: Option<u32>, tributacao: &TributacaoIbsCbs, valores: &Valores) -> Vec<String> {
+fn tributos(
+    crt: Crt,
+    credito_e4: Option<u32>,
+    imunes: usize,
+    tributacao: &TributacaoIbsCbs,
+    valores: &Valores,
+) -> Vec<String> {
     let mut linhas = vec![if crt == Crt::RegimeNormal {
         format!(
             "ICMS: base R$ {}; valor R$ {}",
@@ -342,8 +353,7 @@ fn tributos(crt: Crt, credito_e4: Option<u32>, tributacao: &TributacaoIbsCbs, va
             ),
         ]),
     }
-    // O item imune não tem base nem valor de IBS/CBS (spec 0013, R18).
-    let imunes = valores.itens.iter().filter(|v| v.v_bc_ibs_cbs == 0).count();
+    // O item imune (CST 410) não tem base nem valor de IBS/CBS (spec 0013, R18).
     if imunes > 0 {
         let itens = if imunes == 1 {
             "1 item".to_owned()
@@ -509,7 +519,12 @@ pub fn montar(
     // Os mesmos valores do XML: a revisão nunca diverge do que vai para a SEFAZ (spec 0004, CA8).
     let valores = calcular_valores(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
     let credito = if com_credito { empresa.p_cred_sn_e4 } else { None };
-    let tributos = tributos(empresa.crt, credito, &dados.tributacao, &valores);
+    let imunes = dados
+        .itens
+        .iter()
+        .filter(|it| it.ibs_cbs.cst == CstIbsCbs::Imunidade)
+        .count();
+    let tributos = tributos(empresa.crt, credito, imunes, &dados.tributacao, &valores);
     let mut avisos: Vec<String> = match dados.tributacao {
         TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
             .into_iter()
@@ -713,7 +728,7 @@ mod tests {
         };
         let simples = TributacaoIbsCbs::Simples(IbsCbsSimples::efetivas(5_000, 32_500));
         assert_eq!(
-            tributos(Crt::SimplesNacional, None, &simples, &valores),
+            tributos(Crt::SimplesNacional, None, 0, &simples, &valores),
             [
                 "ICMS: Simples Nacional, com o CSOSN de cada item",
                 "IBS no Simples (0,5%): R$ 0,50",
@@ -722,7 +737,7 @@ mod tests {
             ]
         );
         let ano_teste = TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026());
-        let linhas = tributos(Crt::SimplesNacional, None, &ano_teste, &valores);
+        let linhas = tributos(Crt::SimplesNacional, None, 0, &ano_teste, &valores);
         assert_eq!(linhas.len(), 5);
         assert!(linhas[1].starts_with("IBS estadual 0,1%") && linhas[3].starts_with("CBS 0,9%"));
 
@@ -732,7 +747,7 @@ mod tests {
             v_cred_sn: 125,
             ..valores.clone()
         };
-        let linhas = tributos(Crt::SimplesNacional, Some(12_500), &simples, &com_credito);
+        let linhas = tributos(Crt::SimplesNacional, Some(12_500), 0, &simples, &com_credito);
         assert_eq!(linhas[1], "Crédito do ICMS no Simples (1,25%): R$ 1,25");
         let item = |v_bc_ibs_cbs| ValoresItem {
             v_prod: 5_000,
@@ -754,7 +769,7 @@ mod tests {
             ..valores
         };
         let regular = TributacaoIbsCbs::Regular2027(AliquotasIbsCbs::regular_2027());
-        let linhas = tributos(Crt::RegimeNormal, None, &regular, &normal);
+        let linhas = tributos(Crt::RegimeNormal, None, 1, &regular, &normal);
         assert_eq!(linhas[0], "ICMS: base R$ 100,00; valor R$ 18,00");
         assert!(linhas.contains(&"IBS e CBS: 1 item com CST 410 (imune), fora da soma".to_owned()));
         assert!(
