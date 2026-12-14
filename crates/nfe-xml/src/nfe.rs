@@ -1,7 +1,9 @@
-//! Montagem da NF-e mínima da Fase 0 (spec 0001, R5): leiaute 4.00 com o grupo IBS/CBS,
-//! emitente do Simples Nacional (CRT 1), de 1 a 990 itens com CSOSN 102 (spec 0004), venda interna (`idDest` 1,
-//! CFOP 5102), sem transporte (`modFrete` 9), um pagamento, a menção do Simples Nacional em `infCpl`
-//! (spec 0007) e `infRespTec`. O `tpAmb` e o `xNome` do destinatário seguem o ambiente da nota
+//! Montagem da NF-e (spec 0001, R5): leiaute 4.00 com o grupo IBS/CBS, de 1 a 990 itens (spec 0004),
+//! sem transporte (`modFrete` 9), um pagamento e `infRespTec`. O emitente é do Simples Nacional
+//! (CRT 1) ou do Regime Normal (CRT 3), e cada item leva a tributação do produto: origem, CFOP,
+//! `cBenef` e o grupo do ICMS do regime (spec 0013). O `idDest` vem das UFs do emitente e do
+//! destinatário. Com CRT 1, `infCpl` leva a menção do Simples Nacional (spec 0007) e, com item de
+//! CSOSN 101, a frase do crédito. O `tpAmb` e o `xNome` do destinatário seguem o ambiente da nota
 //! (spec 0008): em homologação, o nome do destinatário é o exigido pela SEFAZ.
 //!
 //! A ordem dos elementos segue `xsd/nfe-v4.00/leiauteNFe_v4.00.xsd`; o teste
@@ -11,8 +13,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use nfe_core::{
-    Ambiente, AtividadeSimples, CamposChave, ChaveAcesso, ChaveInvalida, Cnpj, CodigoNumerico, Cpf, MODELO_NFE,
-    NumeroNf, Serie, TP_EMIS_NORMAL, Uf, texto_tstring_valido,
+    Ambiente, AtividadeSimples, CamposChave, Cfop, ChaveAcesso, ChaveInvalida, Cnpj, CodigoBeneficio, CodigoNumerico,
+    Cpf, Crt, Csosn, CstIcms, Exigencia, MODELO_NFE, NumeroNf, Origem, Serie, TP_EMIS_NORMAL, Uf, texto_tstring_valido,
 };
 use sha1::{Digest, Sha1};
 
@@ -26,10 +28,33 @@ pub const VERSAO_NFE: &str = "4.00";
 pub const XNOME_HOMOLOGACAO: &str = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
 
 /// Menção obrigatória da ME ou EPP optante pelo Simples Nacional nas informações complementares
-/// (Resolução CGSN 140/2018, art. 59, § 4º, II, "a" e "b"). A frase de crédito de ICMS (art. 60) não
-/// entra: o CSOSN 102 não permite crédito.
+/// (Resolução CGSN 140/2018, art. 59, § 4º, II, "a" e "b"). Só com CRT 1 (spec 0013, R13).
 pub const MENCAO_SIMPLES_NACIONAL: &str =
     "DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL; NÃO GERA DIREITO A CRÉDITO FISCAL DE IPI";
+
+/// Frase do crédito do ICMS do Simples (Resolução CGSN 140/2018, art. 60), com o crédito somado dos
+/// itens de CSOSN 101 e o `pCredSN`. Vai em `infCpl` depois da menção do Simples (spec 0013, R12).
+pub fn frase_do_credito_simples(credito_centavos: u64, p_cred_sn_e4: u32) -> String {
+    format!(
+        "PERMITE O APROVEITAMENTO DO CRÉDITO DE ICMS NO VALOR DE R$ {}; CORRESPONDENTE À ALÍQUOTA DE {}%, NOS \
+         TERMOS DO ART. 23 DA LEI COMPLEMENTAR Nº 123, DE 2006",
+        reais_br(credito_centavos),
+        decimal_2_a_4_casas(p_cred_sn_e4.into()).replace('.', ",")
+    )
+}
+
+/// Centavos em reais com separador de milhar e vírgula (123456 → "1.234,56").
+fn reais_br(v: u64) -> String {
+    let inteiro = (v / 100).to_string();
+    let mut com_pontos = String::with_capacity(inteiro.len() + inteiro.len() / 3);
+    for (i, c) in inteiro.chars().enumerate() {
+        if i > 0 && (inteiro.len() - i).is_multiple_of(3) {
+            com_pontos.push('.');
+        }
+        com_pontos.push(c);
+    }
+    format!("{com_pontos},{:02}", v % 100)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum NfeInvalida {
@@ -40,8 +65,25 @@ pub enum NfeInvalida {
         campo: &'static str,
         esperado: &'static str,
     },
-    #[error("o emitente precisa estar na UF da nota; a Fase 0 só emite venda interna")]
-    UfDiferente,
+    #[error("o app emite só como Simples Nacional (CRT 1) ou Regime Normal (CRT 3)")]
+    CrtSemEmissao,
+    #[error("item {item}: o grupo do ICMS do produto não é o do CRT {crt} do emitente")]
+    IcmsDoRegime { item: usize, crt: u8 },
+    #[error("item {item}: o CFOP {cfop} não casa com o destino (idDest {id_dest}: o CFOP começa com {prefixo})")]
+    CfopDoDestino {
+        item: usize,
+        cfop: String,
+        id_dest: u8,
+        prefixo: char,
+    },
+    #[error("item {item}: o CST {cst} do ICMS exige {campo}")]
+    CampoDoCst {
+        item: usize,
+        cst: &'static str,
+        campo: &'static str,
+    },
+    #[error("informe o percentual de crédito do ICMS no Simples (pCredSN): a nota tem item com CSOSN 101")]
+    SemCreditoSimples,
     #[error("valor do item resulta em zero")]
     ValorZero,
     #[error("a nota precisa ter de 1 a {MAX_ITENS} itens; tem {0}")]
@@ -76,6 +118,8 @@ pub struct Emitente {
     pub endereco: Endereco,
     /// Inscrição estadual, só dígitos.
     pub ie: String,
+    /// `CRT`: o app emite com 1 e 3; 2 e 4 são recusados (spec 0013, R13).
+    pub crt: Crt,
 }
 
 #[derive(Debug, Clone)]
@@ -109,6 +153,82 @@ pub struct Item {
     pub valor_unitario_e4: u64,
     /// `cAtivSN`: só vai no XML com a tributação do Simples ([`TributacaoIbsCbs::Simples`]).
     pub atividade_simples: AtividadeSimples,
+    /// CFOP do item: começa com 5 na venda interna (`idDest` 1) e com 6 na interestadual (2).
+    pub cfop: Cfop,
+    /// `orig` do grupo do ICMS.
+    pub origem: Origem,
+    /// `cBenef` do `prod`, quando o produto tem.
+    pub c_benef: Option<CodigoBeneficio>,
+    /// Grupo do ICMS do item, do regime do emitente.
+    pub icms: IcmsItem,
+}
+
+/// ICMS do item (spec 0013, R12 e R17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IcmsItem {
+    /// Emitente do Simples (CRT 1): 101 sai em `ICMSSN101`, os outros em `ICMSSN102`.
+    Simples(Csosn),
+    /// Emitente do Regime Normal (CRT 3). A alíquota já vem a efetiva da operação (interna ou
+    /// interestadual); campo que o CST não usa é ignorado, e o obrigatório que falta é recusado.
+    Normal {
+        cst: CstIcms,
+        p_icms_e4: Option<u32>,
+        p_red_bc_e4: Option<u32>,
+        p_dif_e4: Option<u32>,
+    },
+}
+
+/// Percentuais do ICMS do Regime Normal que o CST usa, já conferidos.
+#[derive(Debug, Clone, Copy)]
+struct IcmsNormal {
+    cst: CstIcms,
+    p_icms_e4: Option<u32>,
+    p_red_bc_e4: Option<u32>,
+    p_dif_e4: Option<u32>,
+}
+
+/// Fica com o percentual que o CST usa; recusa o obrigatório que falta e o acima de 100%.
+fn percentual_do_cst(
+    item: usize,
+    cst: CstIcms,
+    exigencia: Exigencia,
+    campo: &'static str,
+    valor: Option<u32>,
+) -> Result<Option<u32>, NfeInvalida> {
+    let valor = match exigencia {
+        Exigencia::NaoUsa => None,
+        Exigencia::Opcional => valor,
+        Exigencia::Obrigatorio => Some(valor.ok_or(NfeInvalida::CampoDoCst {
+            item,
+            cst: cst.codigo(),
+            campo,
+        })?),
+    };
+    if valor.is_some_and(|v| v > MAX_ALIQUOTA_E4) {
+        return Err(NfeInvalida::ValorGrandeDemais(campo));
+    }
+    Ok(valor)
+}
+
+impl IcmsItem {
+    /// O ICMS do Regime Normal do item `item` (1, 2, …) com os percentuais que o CST usa.
+    fn normal(&self, item: usize) -> Result<Option<IcmsNormal>, NfeInvalida> {
+        let Self::Normal {
+            cst,
+            p_icms_e4,
+            p_red_bc_e4,
+            p_dif_e4,
+        } = *self
+        else {
+            return Ok(None);
+        };
+        Ok(Some(IcmsNormal {
+            cst,
+            p_icms_e4: percentual_do_cst(item, cst, cst.aliquota(), "pICMS", p_icms_e4)?,
+            p_red_bc_e4: percentual_do_cst(item, cst, cst.reducao(), "pRedBC", p_red_bc_e4)?,
+            p_dif_e4: percentual_do_cst(item, cst, cst.diferimento(), "pDif", p_dif_e4)?,
+        }))
+    }
 }
 
 /// Alíquotas do IBS e da CBS em décimos de milésimo de ponto percentual (0,9% = 9000).
@@ -224,6 +344,19 @@ pub struct DadosNfe {
     pub consumidor_final: bool,
     /// `verProc`.
     pub versao_aplicativo: String,
+    /// `pCredSN` do emitente do Simples, exigido quando algum item tem CSOSN 101 (spec 0013, R15).
+    pub p_cred_sn_e4: Option<u32>,
+}
+
+impl DadosNfe {
+    /// `idDest`: 1 com o destinatário na UF do emitente (venda interna), 2 fora dela.
+    pub fn id_dest(&self) -> u8 {
+        if self.destinatario.endereco.uf == self.emitente.endereco.uf {
+            1
+        } else {
+            2
+        }
+    }
 }
 
 /// NF-e montada, ainda sem assinatura.
@@ -284,6 +417,16 @@ pub const MAX_ITENS: usize = 990;
 pub struct ValoresItem {
     /// `vProd`, que também é o `vBC` do IBS/CBS.
     pub v_prod: u64,
+    /// `vBC` do ICMS (Regime Normal); zero sem base.
+    pub v_bc_icms: u64,
+    /// `vICMS`: no CST 51, o `vICMSOp` menos o `vICMSDif`.
+    pub v_icms: u64,
+    /// `vICMSOp` (CST 51).
+    pub v_icms_op: u64,
+    /// `vICMSDif` (CST 51).
+    pub v_icms_dif: u64,
+    /// `vCredICMSSN` (CSOSN 101).
+    pub v_cred_sn: u64,
     pub v_ibs_uf: u64,
     pub v_ibs_mun: u64,
     /// `vIBSUF` + `vIBSMun`, ou o `vIBSSN`.
@@ -298,6 +441,11 @@ pub struct Valores {
     pub itens: Vec<ValoresItem>,
     /// Soma dos `vProd`: o `vProd` e o `vNF` do `ICMSTot` e o `vBCIBSCBS`.
     pub v_prod: u64,
+    /// `vBC` e `vICMS` do `ICMSTot`.
+    pub v_bc_icms: u64,
+    pub v_icms: u64,
+    /// Crédito do Simples somado dos itens de CSOSN 101 (a frase de `infCpl`).
+    pub v_cred_sn: u64,
     pub v_ibs_uf: u64,
     pub v_ibs_mun: u64,
     pub v_ibs: u64,
@@ -320,32 +468,35 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
             return Err(NfeInvalida::ValorGrandeDemais(campo));
         }
     }
+    if d.p_cred_sn_e4.is_some_and(|p| p > MAX_ALIQUOTA_E4) {
+        return Err(NfeInvalida::ValorGrandeDemais("pCredSN"));
+    }
     let mut itens = Vec::with_capacity(d.itens.len());
-    for it in &d.itens {
+    for (n, it) in d.itens.iter().enumerate() {
         let v_prod = valor_do_item(it.quantidade_e4, it.valor_unitario_e4)?;
         if v_prod == 0 {
             return Err(NfeInvalida::ValorZero);
         }
-        itens.push(match &d.tributacao {
+        let icms = calcular_icms(n + 1, it, v_prod, d.p_cred_sn_e4)?;
+        let item = match &d.tributacao {
             TributacaoIbsCbs::AnoTeste2026(ib) => {
                 let v_ibs_uf = aplicar_aliquota(v_prod, ib.p_ibs_uf_e4);
                 let v_ibs_mun = aplicar_aliquota(v_prod, ib.p_ibs_mun_e4);
                 ValoresItem {
-                    v_prod,
                     v_ibs_uf,
                     v_ibs_mun,
                     v_ibs: v_ibs_uf + v_ibs_mun,
                     v_cbs: aplicar_aliquota(v_prod, ib.p_cbs_e4),
+                    ..icms
                 }
             }
             TributacaoIbsCbs::Simples(sn) => ValoresItem {
-                v_prod,
-                v_ibs_uf: 0,
-                v_ibs_mun: 0,
                 v_ibs: aplicar_aliquota(v_prod, sn.p_ibs_sn_e4),
                 v_cbs: aplicar_aliquota(v_prod, sn.p_cbs_sn_e4),
+                ..icms
             },
-        });
+        };
+        itens.push(item);
     }
     // Cada parcela é no máximo `MAX_VALOR_CENTAVOS` (< 10^15) e são no máximo 990: a soma em `u64`
     // não estoura. Os tributos não passam do `vProd`, então basta conferir o teto da soma dele.
@@ -356,12 +507,54 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
     }
     Ok(Valores {
         v_prod,
+        v_bc_icms: soma(|v| v.v_bc_icms),
+        v_icms: soma(|v| v.v_icms),
+        v_cred_sn: soma(|v| v.v_cred_sn),
         v_ibs_uf: soma(|v| v.v_ibs_uf),
         v_ibs_mun: soma(|v| v.v_ibs_mun),
         v_ibs: soma(|v| v.v_ibs),
         v_cbs: soma(|v| v.v_cbs),
         itens,
     })
+}
+
+/// ICMS do item `n` de valor `v_prod` (spec 0013, R12 e R17), cada valor arredondado meio para cima:
+/// `vBC` = `vProd` × (1 − `pRedBC`), `vICMS` = `vBC` × `pICMS`; no CST 51, `vICMSOp` = `vBC` ×
+/// `pICMS`, `vICMSDif` = `vICMSOp` × `pDif` e `vICMS` a diferença; no CSOSN 101, `vCredICMSSN` =
+/// `vProd` × `pCredSN`. Os valores do IBS/CBS ficam zerados, para quem chama.
+fn calcular_icms(n: usize, it: &Item, v_prod: u64, p_cred_sn_e4: Option<u32>) -> Result<ValoresItem, NfeInvalida> {
+    let mut v = ValoresItem {
+        v_prod,
+        v_bc_icms: 0,
+        v_icms: 0,
+        v_icms_op: 0,
+        v_icms_dif: 0,
+        v_cred_sn: 0,
+        v_ibs_uf: 0,
+        v_ibs_mun: 0,
+        v_ibs: 0,
+        v_cbs: 0,
+    };
+    if it.icms == IcmsItem::Simples(Csosn::ComCredito) {
+        let p = p_cred_sn_e4.ok_or(NfeInvalida::SemCreditoSimples)?;
+        v.v_cred_sn = aplicar_aliquota(v_prod, p);
+    }
+    if let Some(normal) = it.icms.normal(n)?
+        && let Some(p_icms) = normal.p_icms_e4
+    {
+        // A alíquota só vem quando o CST tem base (00, 20, 51 e o 90 com alíquota).
+        let reducao = normal.p_red_bc_e4.unwrap_or(0);
+        v.v_bc_icms = aplicar_aliquota(v_prod, MAX_ALIQUOTA_E4 - reducao);
+        let imposto = aplicar_aliquota(v.v_bc_icms, p_icms);
+        if normal.cst == CstIcms::Diferimento {
+            v.v_icms_op = imposto;
+            v.v_icms_dif = aplicar_aliquota(imposto, normal.p_dif_e4.unwrap_or(0));
+            v.v_icms = imposto - v.v_icms_dif;
+        } else {
+            v.v_icms = imposto;
+        }
+    }
+    Ok(v)
 }
 
 /// Quantidade × valor unitário, arredondado meio para cima ao centavo; em `u128`, sem estouro.
@@ -448,8 +641,8 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
         "2 a 14 dígitos",
     )?;
     validar_endereco(&d.destinatario.endereco)?;
-    if d.destinatario.endereco.uf != d.emitente.endereco.uf {
-        return Err(NfeInvalida::UfDiferente);
+    if !d.emitente.crt.emite() {
+        return Err(NfeInvalida::CrtSemEmissao);
     }
     if ![1, 2, 9].contains(&d.destinatario.ind_ie_dest) {
         return Err(NfeInvalida::Formato {
@@ -478,11 +671,30 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     if d.itens.is_empty() || d.itens.len() > MAX_ITENS {
         return Err(NfeInvalida::QuantidadeDeItens(d.itens.len()));
     }
-    for item in &d.itens {
+    let id_dest = d.id_dest();
+    let prefixo = if id_dest == 1 { '5' } else { '6' };
+    for (n, item) in d.itens.iter().enumerate() {
+        let n = n + 1;
         texto("cProd", &item.codigo)?;
         texto("xProd", &item.descricao)?;
         digitos("NCM", &item.ncm, &[8], "8 dígitos")?;
         texto("uCom", &item.unidade)?;
+        digitos("CFOP", item.cfop.as_str(), &[4], "4 dígitos")?;
+        if !item.cfop.as_str().starts_with(prefixo) {
+            return Err(NfeInvalida::CfopDoDestino {
+                item: n,
+                cfop: item.cfop.as_str().to_owned(),
+                id_dest,
+                prefixo,
+            });
+        }
+        let simples = matches!(item.icms, IcmsItem::Simples(_));
+        if simples != (d.emitente.crt == Crt::SimplesNacional) {
+            return Err(NfeInvalida::IcmsDoRegime {
+                item: n,
+                crt: d.emitente.crt.codigo(),
+            });
+        }
     }
     digitos("CST do IBS/CBS", d.tributacao.cst(), &[3], "3 dígitos")?;
     digitos("cClassTrib", d.tributacao.c_class_trib(), &[6], "6 dígitos")?;
@@ -524,6 +736,75 @@ fn nome_do_destinatario(d: &DadosNfe) -> &str {
         Ambiente::Homologacao => XNOME_HOMOLOGACAO,
         Ambiente::Producao => &d.destinatario.nome,
     }
+}
+
+/// Grupo do ICMS do item (spec 0013, R12 e R17), na ordem do XSD; `modBC` 3 é o valor da operação.
+fn escrever_icms(
+    x: &mut Xml,
+    n: usize,
+    it: &Item,
+    v: &ValoresItem,
+    p_cred_sn_e4: Option<u32>,
+) -> Result<(), NfeInvalida> {
+    let orig = it.origem.codigo();
+    x.abrir("ICMS");
+    match &it.icms {
+        IcmsItem::Simples(Csosn::ComCredito) => {
+            x.abrir("ICMSSN101");
+            x.campo("orig", orig);
+            x.campo("CSOSN", Csosn::ComCredito.codigo());
+            x.campo(
+                "pCredSN",
+                decimal_e4(p_cred_sn_e4.ok_or(NfeInvalida::SemCreditoSimples)?.into()),
+            );
+            x.campo("vCredICMSSN", centavos(v.v_cred_sn));
+            x.fechar("ICMSSN101");
+        }
+        IcmsItem::Simples(csosn) => {
+            x.abrir("ICMSSN102");
+            x.campo("orig", orig);
+            x.campo("CSOSN", csosn.codigo());
+            x.fechar("ICMSSN102");
+        }
+        IcmsItem::Normal { .. } => {
+            let Some(normal) = it.icms.normal(n)? else {
+                unreachable!("o item é do Regime Normal");
+            };
+            let grupo = match normal.cst {
+                CstIcms::Integral => "ICMS00",
+                CstIcms::ReducaoBase => "ICMS20",
+                CstIcms::Isenta | CstIcms::NaoTributada | CstIcms::Suspensao => "ICMS40",
+                CstIcms::Diferimento => "ICMS51",
+                CstIcms::Outras => "ICMS90",
+            };
+            x.abrir(grupo);
+            x.campo("orig", orig);
+            x.campo("CST", normal.cst.codigo());
+            if let Some(p_icms) = normal.p_icms_e4 {
+                let p_icms = decimal_e4(p_icms.into());
+                let p_red_bc = normal.p_red_bc_e4.map(|p| decimal_e4(p.into()));
+                x.campo("modBC", "3");
+                // No ICMS20 e no ICMS51, `pRedBC` vem antes de `vBC`; no ICMS90, depois.
+                if normal.cst != CstIcms::Outras {
+                    x.opcional("pRedBC", p_red_bc.as_deref());
+                }
+                x.campo("vBC", centavos(v.v_bc_icms));
+                if normal.cst == CstIcms::Outras {
+                    x.opcional("pRedBC", p_red_bc.as_deref());
+                }
+                x.campo("pICMS", p_icms);
+                if normal.cst == CstIcms::Diferimento {
+                    x.campo("vICMSOp", centavos(v.v_icms_op));
+                    x.campo("pDif", decimal_e4(normal.p_dif_e4.unwrap_or(0).into()));
+                    x.campo("vICMSDif", centavos(v.v_icms_dif));
+                }
+                x.campo("vICMS", centavos(v.v_icms));
+            }
+            x.fechar(grupo);
+        }
+    }
+    x.fechar("ICMS");
+    Ok(())
 }
 
 /// `gIBSCBS` do item, com as alíquotas do ano-teste.
@@ -617,7 +898,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.campo("nNF", d.numero.to_string());
     x.campo("dhEmi", d.emissao.format("%Y-%m-%dT%H:%M:%S%:z").to_string());
     x.campo("tpNF", "1");
-    x.campo("idDest", "1");
+    x.campo("idDest", d.id_dest().to_string());
     x.campo("cMunFG", &d.emitente.endereco.codigo_municipio);
     x.campo("tpImp", "1");
     x.campo("tpEmis", TP_EMIS_NORMAL.to_string());
@@ -637,7 +918,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.opcional("xFant", em.nome_fantasia.as_deref());
     escrever_endereco(&mut x, "enderEmit", &em.endereco);
     x.campo("IE", &em.ie);
-    x.campo("CRT", "1");
+    x.campo("CRT", em.crt.codigo().to_string());
     x.fechar("emit");
 
     let de = &d.destinatario;
@@ -661,7 +942,8 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("cEAN", "SEM GTIN");
         x.campo("xProd", &it.descricao);
         x.campo("NCM", &it.ncm);
-        x.campo("CFOP", "5102");
+        x.opcional("cBenef", it.c_benef.as_ref().map(CodigoBeneficio::as_str));
+        x.campo("CFOP", it.cfop.as_str());
         x.campo("uCom", &it.unidade);
         x.campo("qCom", decimal_e4(it.quantidade_e4));
         x.campo("vUnCom", decimal_2_a_4_casas(it.valor_unitario_e4));
@@ -678,13 +960,9 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.fechar("prod");
 
         x.abrir("imposto");
-        x.abrir("ICMS");
-        x.abrir("ICMSSN102");
-        x.campo("orig", "0");
-        x.campo("CSOSN", "102");
-        x.fechar("ICMSSN102");
-        x.fechar("ICMS");
-        // Simples Nacional: PIS e COFINS recolhidos no DAS, sem incidência própria na nota (CST 49).
+        escrever_icms(&mut x, n + 1, it, v, d.p_cred_sn_e4)?;
+        // PIS e COFINS com CST 49 para os dois regimes: no Simples, recolhidos no DAS; o Regime
+        // Normal só emite com as regras de 2027, sem PIS nem COFINS (spec 0013).
         x.abrir("PIS");
         x.abrir("PISOutr");
         x.campo("CST", "49");
@@ -715,16 +993,9 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
 
     x.abrir("total");
     x.abrir("ICMSTot");
-    for campo in [
-        "vBC",
-        "vICMS",
-        "vICMSDeson",
-        "vFCP",
-        "vBCST",
-        "vST",
-        "vFCPST",
-        "vFCPSTRet",
-    ] {
+    x.campo("vBC", centavos(valores.v_bc_icms));
+    x.campo("vICMS", centavos(valores.v_icms));
+    for campo in ["vICMSDeson", "vFCP", "vBCST", "vST", "vFCPST", "vFCPSTRet"] {
         x.campo(campo, &zero);
     }
     x.campo("vProd", centavos(valores.v_prod));
@@ -782,10 +1053,20 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.fechar("detPag");
     x.fechar("pag");
 
-    // Só CRT 1 nesta fase: toda nota leva a menção do Simples Nacional (spec 0007, R10).
-    x.abrir("infAdic");
-    x.campo("infCpl", MENCAO_SIMPLES_NACIONAL);
-    x.fechar("infAdic");
+    // A menção do Simples só com CRT 1 (spec 0007, R10; spec 0013, R13), mais a frase do crédito
+    // com item de CSOSN 101 (R12).
+    if em.crt == Crt::SimplesNacional {
+        let mut info = MENCAO_SIMPLES_NACIONAL.to_owned();
+        if let Some(p) = d.p_cred_sn_e4
+            && d.itens.iter().any(|it| it.icms == IcmsItem::Simples(Csosn::ComCredito))
+        {
+            info.push_str("; ");
+            info.push_str(&frase_do_credito_simples(valores.v_cred_sn, p));
+        }
+        x.abrir("infAdic");
+        x.campo("infCpl", info);
+        x.fechar("infAdic");
+    }
 
     let rt = &d.responsavel_tecnico;
     x.abrir("infRespTec");
@@ -826,6 +1107,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
             nome_fantasia: None,
             endereco: endereco("Centro"),
             ie: "111111111119".into(),
+            crt: Crt::SimplesNacional,
         },
         destinatario: Destinatario {
             documento: DocumentoDestinatario::Cnpj(Cnpj::parse("12ABC34501DE35").expect("CNPJ de exemplo")),
@@ -843,6 +1125,10 @@ pub fn dados_de_exemplo() -> DadosNfe {
             quantidade_e4: 20_000,
             valor_unitario_e4: 500_000,
             atividade_simples: AtividadeSimples::Revenda,
+            cfop: Cfop::parse("CFOP", "5102", '5').expect("CFOP de exemplo"),
+            origem: Origem::Nacional,
+            c_benef: None,
+            icms: IcmsItem::Simples(Csosn::SemCredito),
         }],
         tributacao: TributacaoIbsCbs::AnoTeste2026(IbsCbs::ano_teste_2026()),
         responsavel_tecnico: ResponsavelTecnico {
@@ -860,6 +1146,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
         forma_pagamento: "01".into(),
         consumidor_final: true,
         versao_aplicativo: "nfe-poc 0.1.0".into(),
+        p_cred_sn_e4: None,
     }
 }
 
@@ -1024,7 +1311,7 @@ mod tests {
             unidade: "UN".into(),
             quantidade_e4,
             valor_unitario_e4,
-            atividade_simples: AtividadeSimples::Revenda,
+            ..dados_de_exemplo().itens.remove(0)
         }
     }
 
@@ -1300,6 +1587,327 @@ mod tests {
         assert!(xml.contains("<vNF>100.00</vNF>"));
     }
 
+    fn cfop(codigo: &str) -> Cfop {
+        Cfop::parse("CFOP", codigo, codigo.chars().next().unwrap()).unwrap()
+    }
+
+    /// Nota de exemplo (1 item de R$ 100,00) de emitente do Regime Normal com o ICMS do item.
+    fn normal(cst: CstIcms, p_icms_e4: Option<u32>, p_red_bc_e4: Option<u32>, p_dif_e4: Option<u32>) -> DadosNfe {
+        let mut d = dados_de_exemplo();
+        d.emitente.crt = Crt::RegimeNormal;
+        d.itens[0].icms = IcmsItem::Normal {
+            cst,
+            p_icms_e4,
+            p_red_bc_e4,
+            p_dif_e4,
+        };
+        d
+    }
+
+    /// O grupo do ICMS do primeiro item.
+    fn grupo_icms(xml: &str) -> &str {
+        let inicio = xml.find("<ICMS>").unwrap();
+        let fim = xml.find("</ICMS>").unwrap();
+        &xml[inicio..fim + "</ICMS>".len()]
+    }
+
+    /// Destinatário de Belo Horizonte (MG): venda interestadual.
+    fn para_mg(d: &mut DadosNfe) {
+        d.destinatario.endereco.uf = Uf::parse("MG").unwrap();
+        d.destinatario.endereco.codigo_municipio = "3106200".into();
+        d.destinatario.endereco.municipio = "Belo Horizonte".into();
+        for it in &mut d.itens {
+            it.cfop = cfop("6102");
+        }
+    }
+
+    /// Spec 0013, CA9: item 101 com `pCredSN` 1,25% e a frase do crédito em `infCpl`.
+    #[test]
+    fn simples_101_com_credito() {
+        let mut d = dados_de_exemplo();
+        d.itens[0].icms = IcmsItem::Simples(Csosn::ComCredito);
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::SemCreditoSimples)));
+        d.p_cred_sn_e4 = Some(12_500);
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            concat!(
+                "<ICMS><ICMSSN101><orig>0</orig><CSOSN>101</CSOSN><pCredSN>1.2500</pCredSN>",
+                "<vCredICMSSN>1.25</vCredICMSSN></ICMSSN101></ICMS>"
+            )
+        );
+        let frase = frase_do_credito_simples(125, 12_500);
+        assert_eq!(
+            frase,
+            "PERMITE O APROVEITAMENTO DO CRÉDITO DE ICMS NO VALOR DE R$ 1,25; CORRESPONDENTE À ALÍQUOTA DE 1,25%, \
+             NOS TERMOS DO ART. 23 DA LEI COMPLEMENTAR Nº 123, DE 2006"
+        );
+        assert!(
+            xml.contains(&format!("<infCpl>{MENCAO_SIMPLES_NACIONAL}; {frase}</infCpl>")),
+            "{xml}"
+        );
+        // O crédito é a soma dos itens 101, cada um arredondado; o item 102 não entra.
+        d.itens = vec![
+            item("1", 10_000, 3_300),
+            item("2", 10_000, 3_300),
+            item("3", 10_000, 10_000),
+        ];
+        d.itens[0].icms = IcmsItem::Simples(Csosn::ComCredito);
+        d.itens[1].icms = IcmsItem::Simples(Csosn::ComCredito);
+        let v = calcular_valores(&d).unwrap();
+        // 0,33 × 1,25% = 0,004125 → 0,00 em cada; o 102 fica sem crédito.
+        assert_eq!(v.itens.iter().map(|i| i.v_cred_sn).collect::<Vec<_>>(), [0, 0, 0]);
+        d.p_cred_sn_e4 = Some(1_000_000);
+        let v = calcular_valores(&d).unwrap();
+        assert_eq!(v.v_cred_sn, 66);
+        assert!(
+            gerar_nfe(&d)
+                .unwrap()
+                .xml
+                .contains("R$ 0,66; CORRESPONDENTE À ALÍQUOTA DE 100,00%")
+        );
+        // Sem item 101, nem o `pCredSN` informado muda o XML.
+        let mut sem = dados_de_exemplo();
+        sem.p_cred_sn_e4 = Some(12_500);
+        assert_eq!(
+            gerar_nfe(&sem).unwrap().xml,
+            gerar_nfe(&dados_de_exemplo()).unwrap().xml
+        );
+        assert_eq!(reais_br(123_456_789), "1.234.567,89");
+        assert_eq!(reais_br(5), "0,05");
+    }
+
+    /// Spec 0013, CA10: CSOSN 103, 300 e 400 saem em `ICMSSN102` com a origem do produto.
+    #[test]
+    fn simples_csosn_103_300_400_com_origem() {
+        for csosn in [Csosn::IsencaoFaixa, Csosn::Imune, Csosn::NaoTributada] {
+            let mut d = dados_de_exemplo();
+            d.itens[0].icms = IcmsItem::Simples(csosn);
+            d.itens[0].origem = Origem::EstrangeiraMercadoInterno;
+            let xml = gerar_nfe(&d).unwrap().xml;
+            assert_eq!(
+                grupo_icms(&xml),
+                format!(
+                    "<ICMS><ICMSSN102><orig>{}</orig><CSOSN>{}</CSOSN></ICMSSN102></ICMS>",
+                    Origem::EstrangeiraMercadoInterno.codigo(),
+                    csosn.codigo()
+                )
+            );
+            assert!(!xml.contains("PERMITE O APROVEITAMENTO"));
+        }
+    }
+
+    /// Spec 0013, CA12: CST 00 com 18% de R$ 100,00, CRT 3 sem a menção do Simples.
+    #[test]
+    fn regime_normal_icms00() {
+        let xml = gerar_nfe(&normal(CstIcms::Integral, Some(180_000), None, None))
+            .unwrap()
+            .xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            concat!(
+                "<ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>100.00</vBC>",
+                "<pICMS>18.0000</pICMS><vICMS>18.00</vICMS></ICMS00></ICMS>"
+            )
+        );
+        assert!(
+            xml.contains("<ICMSTot><vBC>100.00</vBC><vICMS>18.00</vICMS><vICMSDeson>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<vNF>100.00</vNF>"));
+        assert!(xml.contains("<IE>111111111119</IE><CRT>3</CRT></emit>"));
+        assert!(!xml.contains("<infAdic>") && !xml.contains(MENCAO_SIMPLES_NACIONAL));
+        // Alíquota 0 é aceita e sai com ICMS zero; sem alíquota, recusa.
+        let xml = gerar_nfe(&normal(CstIcms::Integral, Some(0), None, None)).unwrap().xml;
+        assert!(xml.contains("<pICMS>0.0000</pICMS><vICMS>0.00</vICMS>"));
+        assert!(matches!(
+            gerar_nfe(&normal(CstIcms::Integral, None, None, None)),
+            Err(NfeInvalida::CampoDoCst {
+                item: 1,
+                cst: "00",
+                campo: "pICMS"
+            })
+        ));
+        assert!(matches!(
+            gerar_nfe(&normal(CstIcms::Integral, Some(1_000_001), None, None)),
+            Err(NfeInvalida::ValorGrandeDemais("pICMS"))
+        ));
+    }
+
+    /// Spec 0013, CA14: CST 20, 51, 40 e 90, com os valores arredondados no item.
+    #[test]
+    fn regime_normal_20_51_40_90() {
+        let xml = gerar_nfe(&normal(CstIcms::ReducaoBase, Some(180_000), Some(333_300), None))
+            .unwrap()
+            .xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            concat!(
+                "<ICMS><ICMS20><orig>0</orig><CST>20</CST><modBC>3</modBC><pRedBC>33.3300</pRedBC>",
+                "<vBC>66.67</vBC><pICMS>18.0000</pICMS><vICMS>12.00</vICMS></ICMS20></ICMS>"
+            )
+        );
+        assert!(xml.contains("<ICMSTot><vBC>66.67</vBC><vICMS>12.00</vICMS>"));
+        // Redução de 100%: base e imposto zerados.
+        let xml = gerar_nfe(&normal(CstIcms::ReducaoBase, Some(180_000), Some(1_000_000), None))
+            .unwrap()
+            .xml;
+        assert!(xml.contains("<vBC>0.00</vBC><pICMS>18.0000</pICMS><vICMS>0.00</vICMS></ICMS20>"));
+        assert!(matches!(
+            gerar_nfe(&normal(CstIcms::ReducaoBase, Some(180_000), None, None)),
+            Err(NfeInvalida::CampoDoCst { campo: "pRedBC", .. })
+        ));
+
+        let xml = gerar_nfe(&normal(CstIcms::Diferimento, Some(180_000), None, Some(333_333)))
+            .unwrap()
+            .xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            concat!(
+                "<ICMS><ICMS51><orig>0</orig><CST>51</CST><modBC>3</modBC><vBC>100.00</vBC>",
+                "<pICMS>18.0000</pICMS><vICMSOp>18.00</vICMSOp><pDif>33.3333</pDif>",
+                "<vICMSDif>6.00</vICMSDif><vICMS>12.00</vICMS></ICMS51></ICMS>"
+            )
+        );
+        assert!(xml.contains("<ICMSTot><vBC>100.00</vBC><vICMS>12.00</vICMS>"));
+        let xml = gerar_nfe(&normal(
+            CstIcms::Diferimento,
+            Some(180_000),
+            Some(500_000),
+            Some(1_000_000),
+        ))
+        .unwrap()
+        .xml;
+        assert!(xml.contains("<pRedBC>50.0000</pRedBC><vBC>50.00</vBC>"), "{xml}");
+        assert!(xml.contains("<pDif>100.0000</pDif><vICMSDif>9.00</vICMSDif><vICMS>0.00</vICMS>"));
+        assert!(matches!(
+            gerar_nfe(&normal(CstIcms::Diferimento, Some(180_000), None, None)),
+            Err(NfeInvalida::CampoDoCst { campo: "pDif", .. })
+        ));
+
+        for cst in [CstIcms::Isenta, CstIcms::NaoTributada, CstIcms::Suspensao] {
+            // A alíquota que o CST não usa é ignorada.
+            let xml = gerar_nfe(&normal(cst, Some(180_000), Some(100_000), Some(100_000)))
+                .unwrap()
+                .xml;
+            assert_eq!(
+                grupo_icms(&xml),
+                format!(
+                    "<ICMS><ICMS40><orig>0</orig><CST>{}</CST></ICMS40></ICMS>",
+                    cst.codigo()
+                )
+            );
+            assert!(xml.contains("<ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS>"));
+        }
+
+        let xml = gerar_nfe(&normal(CstIcms::Outras, None, None, None)).unwrap().xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            "<ICMS><ICMS90><orig>0</orig><CST>90</CST></ICMS90></ICMS>"
+        );
+        let xml = gerar_nfe(&normal(CstIcms::Outras, Some(120_000), Some(100_000), None))
+            .unwrap()
+            .xml;
+        assert_eq!(
+            grupo_icms(&xml),
+            concat!(
+                "<ICMS><ICMS90><orig>0</orig><CST>90</CST><modBC>3</modBC><vBC>90.00</vBC>",
+                "<pRedBC>10.0000</pRedBC><pICMS>12.0000</pICMS><vICMS>10.80</vICMS></ICMS90></ICMS>"
+            )
+        );
+        // Totais: soma dos itens, cada um arredondado (00 de 18% + 40).
+        let mut d = normal(CstIcms::Integral, Some(180_000), None, None);
+        d.itens = vec![
+            item("1", 10_000, 3_300),
+            item("2", 10_000, 3_300),
+            item("3", 10_000, 3_300),
+        ];
+        for (i, it) in d.itens.iter_mut().enumerate() {
+            it.icms = IcmsItem::Normal {
+                cst: if i == 2 { CstIcms::Isenta } else { CstIcms::Integral },
+                p_icms_e4: Some(180_000),
+                p_red_bc_e4: None,
+                p_dif_e4: None,
+            };
+        }
+        // 0,33 × 18% = 0,0594 → 0,06 por item: 0,12, e não 0,66 × 18% = 0,1188.
+        let v = calcular_valores(&d).unwrap();
+        assert_eq!((v.v_bc_icms, v.v_icms), (66, 12));
+    }
+
+    /// Spec 0013, CA15: `cBenef` no `prod`, entre o `NCM` e o `CFOP`; sem ele, a tag não aparece.
+    #[test]
+    fn cbenef_no_prod() {
+        let mut d = normal(CstIcms::Isenta, None, None, None);
+        d.itens[0].c_benef = Some(CodigoBeneficio::parse("sem cbenef").unwrap());
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(
+            xml.contains("<NCM>61091000</NCM><cBenef>SEM CBENEF</cBenef><CFOP>5102</CFOP>"),
+            "{xml}"
+        );
+        d.itens[0].c_benef = Some(CodigoBeneficio::parse("SP123456").unwrap());
+        assert!(gerar_nfe(&d).unwrap().xml.contains("<cBenef>SP123456</cBenef>"));
+        assert!(!gerar_nfe(&dados_de_exemplo()).unwrap().xml.contains("cBenef"));
+    }
+
+    /// Spec 0013, R13: CRT 2 e 4 não emitem; o grupo do ICMS tem de ser o do CRT.
+    #[test]
+    fn crt_2_e_4_recusados() {
+        for crt in [Crt::SimplesExcessoSublimite, Crt::Mei] {
+            let mut d = dados_de_exemplo();
+            d.emitente.crt = crt;
+            assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::CrtSemEmissao)));
+        }
+        let mut d = dados_de_exemplo();
+        d.emitente.crt = Crt::RegimeNormal;
+        assert!(matches!(
+            gerar_nfe(&d),
+            Err(NfeInvalida::IcmsDoRegime { item: 1, crt: 3 })
+        ));
+        let mut d = normal(CstIcms::Isenta, None, None, None);
+        d.emitente.crt = Crt::SimplesNacional;
+        assert!(matches!(
+            gerar_nfe(&d),
+            Err(NfeInvalida::IcmsDoRegime { item: 1, crt: 1 })
+        ));
+    }
+
+    /// Spec 0013, R11: `idDest` 1 com o destinatário em SP e 2 fora; o CFOP de cada item casa.
+    #[test]
+    fn cfop_casa_com_id_dest() {
+        let xml = gerar_nfe(&dados_de_exemplo()).unwrap().xml;
+        assert!(xml.contains("<idDest>1</idDest>") && xml.contains("<CFOP>5102</CFOP>"));
+        let mut d = com_itens(2);
+        para_mg(&mut d);
+        d.itens[1].cfop = cfop("6108");
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(xml.contains("<idDest>2</idDest>"));
+        assert!(xml.contains("<CFOP>6102</CFOP>") && xml.contains("<CFOP>6108</CFOP>"));
+        assert!(xml.contains("<enderDest><xLgr>Rua de Teste</xLgr>"));
+        assert!(xml.contains("<UF>MG</UF>"));
+        d.itens[1].cfop = cfop("5102");
+        assert!(matches!(
+            gerar_nfe(&d),
+            Err(NfeInvalida::CfopDoDestino {
+                item: 2,
+                id_dest: 2,
+                prefixo: '6',
+                ..
+            })
+        ));
+        let mut d = dados_de_exemplo();
+        d.itens[0].cfop = cfop("6102");
+        assert!(matches!(
+            gerar_nfe(&d),
+            Err(NfeInvalida::CfopDoDestino {
+                item: 1,
+                id_dest: 1,
+                prefixo: '5',
+                ..
+            })
+        ));
+    }
+
     #[test]
     fn chave_e_ids_conferem() {
         let nfe = gerar_nfe(&dados_de_exemplo()).unwrap();
@@ -1377,6 +1985,57 @@ mod tests {
         ] {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
+        }
+    }
+
+    /// Spec 0013, CA9, CA10, CA12, CA14 e CA15: os grupos do ICMS por item, o `cBenef` e a venda
+    /// interestadual validam no XSD do PL_010h.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_icms_por_item() {
+        let mut casos = Vec::new();
+        let mut credito = dados_de_exemplo();
+        credito.itens[0].icms = IcmsItem::Simples(Csosn::ComCredito);
+        credito.p_cred_sn_e4 = Some(12_500);
+        casos.push(credito);
+        for csosn in [Csosn::IsencaoFaixa, Csosn::Imune, Csosn::NaoTributada] {
+            let mut d = dados_de_exemplo();
+            d.itens[0].icms = IcmsItem::Simples(csosn);
+            d.itens[0].origem = Origem::EstrangeiraMercadoInterno;
+            casos.push(d);
+        }
+        casos.extend([
+            normal(CstIcms::Integral, Some(180_000), None, None),
+            normal(CstIcms::ReducaoBase, Some(180_000), Some(333_300), None),
+            normal(CstIcms::ReducaoBase, Some(180_000), Some(1_000_000), None),
+            normal(CstIcms::Isenta, None, None, None),
+            normal(CstIcms::NaoTributada, None, None, None),
+            normal(CstIcms::Suspensao, None, None, None),
+            normal(CstIcms::Diferimento, Some(180_000), None, Some(333_333)),
+            normal(CstIcms::Diferimento, Some(180_000), Some(500_000), Some(1_000_000)),
+            normal(CstIcms::Outras, None, None, None),
+            normal(CstIcms::Outras, Some(120_000), Some(100_000), None),
+            normal(CstIcms::Outras, Some(120_000), None, None),
+        ]);
+        for c_benef in ["SEM CBENEF", "SP123456", "SP12345678"] {
+            let mut d = normal(CstIcms::Isenta, None, None, None);
+            d.itens[0].c_benef = Some(CodigoBeneficio::parse(c_benef).unwrap());
+            casos.push(d);
+        }
+        let mut interestadual = normal(CstIcms::Integral, Some(120_000), None, None);
+        para_mg(&mut interestadual);
+        interestadual.destinatario.ind_ie_dest = 1;
+        interestadual.destinatario.ie = Some("0623079040081".into());
+        interestadual.consumidor_final = false;
+        casos.push(interestadual);
+        let mut simples_mg = com_itens(3);
+        para_mg(&mut simples_mg);
+        casos.push(simples_mg);
+        for dados in casos {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao()
+                .validar(&assinado, Esquema::NFe)
+                .unwrap_or_else(|e| panic!("{e}: {assinado}"));
         }
     }
 

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use chrono::{DateTime, FixedOffset};
-use nfe_core::{AtividadeSimples, Cnpj, CodigoNumerico, Cpf, NumeroNf, Serie, Uf};
+use nfe_core::{AtividadeSimples, Cfop, Cnpj, CodigoNumerico, Cpf, Crt, Csosn, NumeroNf, Origem, Serie, Uf};
 use nfe_xml::nfe::{
-    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, Item, ResponsavelTecnico,
-    TributacaoIbsCbs,
+    Csrt, DadosNfe, Destinatario, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IcmsItem, Item,
+    ResponsavelTecnico, TributacaoIbsCbs,
 };
 use serde::Deserialize;
 
@@ -229,6 +229,8 @@ impl Config {
             nome_fantasia: e.nome_fantasia.clone(),
             endereco: e.endereco.endereco(),
             ie: e.ie.clone(),
+            // A CLI continua emitindo só como Simples Nacional.
+            crt: Crt::SimplesNacional,
         }
     }
 
@@ -264,6 +266,11 @@ impl Config {
                 .context("item.valor_unitario: valor grande demais")?,
             // Sem efeito no XML da CLI, que sai sempre com as alíquotas do ano-teste.
             atividade_simples: AtividadeSimples::Revenda,
+            // A tributação de sempre da CLI: venda interna, origem 0 e CSOSN 102 (spec 0013).
+            cfop: Cfop::parse("CFOP", "5102", '5')?,
+            origem: Origem::Nacional,
+            c_benef: None,
+            icms: IcmsItem::Simples(Csosn::SemCredito),
         })
     }
 
@@ -308,6 +315,7 @@ impl Config {
             forma_pagamento: self.forma_pagamento.clone(),
             consumidor_final: self.consumidor_final,
             versao_aplicativo: concat!("nfe-poc ", env!("CARGO_PKG_VERSION")).to_string(),
+            p_cred_sn_e4: None,
         })
     }
 

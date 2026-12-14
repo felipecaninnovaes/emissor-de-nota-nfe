@@ -33,11 +33,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just test -p nfe-db` e `just test -p nfe-core`
   - Desvio: os 9 municípios da tabela do IBGE com o verificador fora da regra (PI, PE, MG, RS, GO) passam a ser aceitos pela tabela em `CodigoMunicipio::parse` (teste `codigo_do_municipio_de_outras_ufs`); "Não sei o CEP" só aparece com SP.
 
-- [ ] **T6** — ICMS, CFOP, `cBenef`, CRT e `idDest` por item no gerador
+- [x] **T6** — ICMS, CFOP, `cBenef`, CRT e `idDest` por item no gerador
   - Requisitos: R5, R12, R13 (XML), R17
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-xml/src/lib.rs`, `crates/nfe-poc/src/config.rs`, `crates/app/src/emissao/montagem.rs` (só monta os itens com a tributação do produto; as recusas vêm na T8)
   - Teste: golden `nfe::tests::xml_da_fase_0_nao_muda` sem edição (CA1), `nfe::tests::simples_101_com_credito` (CA9), `nfe::tests::simples_csosn_103_300_400_com_origem` (CA10), `nfe::tests::regime_normal_icms00` (CA12), `nfe::tests::regime_normal_20_51_40_90` (CA14), `nfe::tests::cbenef_no_prod` (CA15), `nfe::tests::crt_2_e_4_recusados`, `nfe::tests::cfop_casa_com_id_dest`, `nfe::tests::valida_no_xsd_oficial_icms_por_item` (`#[ignore]`)
   - Verificar: `just test -p nfe-xml` e `just test-xml`
+  - Desvio: a montagem do app já recusa o produto sem o grupo do CRT (mensagem de R8) e escolhe o CFOP do produto pelo destino; os testes dessas recusas e do CFOP da linha ficam na T8 e na T9. `just test-xml` rodou sem os testes do `xmlsec1`, que não está instalado nesta máquina (o CI roda).
 
 - [ ] **T7** — IBS/CBS por item, regime regular de 2027 e `gRed`
   - Requisitos: R18 (XML), R19

@@ -5,7 +5,7 @@
 use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
-use nfe_core::{Ambiente, CodigoNumerico, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
+use nfe_core::{Ambiente, CodigoNumerico, Crt, DocumentoPessoa, NumeroNf, Serie, decimal_e4, texto_tstring_valido};
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
 use nfe_db::produtos::Produto;
@@ -13,7 +13,7 @@ use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
     Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario, Emitente, Endereco, IbsCbs, IbsCbsSimples,
-    Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores, calcular_valores,
+    IcmsItem, Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores, calcular_valores,
 };
 
 use crate::emissao::regras::{self, Regras};
@@ -152,9 +152,31 @@ fn natureza(texto: &str) -> Result<String, String> {
     Ok(t.to_owned())
 }
 
+/// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal.
+/// `None` quando o produto não tem o grupo do regime.
+fn icms_do_produto(empresa: &Empresa, produto: &Produto) -> Option<IcmsItem> {
+    let t = &produto.tributacao;
+    if empresa.crt == Crt::RegimeNormal {
+        t.icms_normal.as_ref().map(|n| IcmsItem::Normal {
+            cst: n.cst,
+            p_icms_e4: n.p_icms_e4,
+            p_red_bc_e4: n.p_red_bc_e4,
+            p_dif_e4: n.p_dif_e4,
+        })
+    } else {
+        t.csosn.map(IcmsItem::Simples)
+    }
+}
+
 /// Confere as linhas do formulário contra os produtos (na mesma ordem) e devolve os itens do
-/// gerador. Erro é o texto para o usuário, com o número da linha.
-fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Result<Vec<Item>, String> {
+/// gerador, com a tributação do produto e o CFOP do destino (`interestadual`). Erro é o texto
+/// para o usuário, com o número da linha.
+fn itens(
+    empresa: &Empresa,
+    linhas: &[LinhaEmissao],
+    produtos: &[Produto],
+    interestadual: bool,
+) -> Result<Vec<Item>, String> {
     if linhas.is_empty() {
         return Err("adicione pelo menos um item".into());
     }
@@ -196,6 +218,19 @@ fn itens(empresa: &Empresa, linhas: &[LinhaEmissao], produtos: &[Produto]) -> Re
             quantidade_e4,
             valor_unitario_e4: preco_e4,
             atividade_simples: produto.atividade_simples,
+            cfop: if interestadual {
+                produto.tributacao.cfop_interestadual.clone()
+            } else {
+                produto.tributacao.cfop_interno.clone()
+            },
+            origem: produto.tributacao.origem,
+            c_benef: produto.tributacao.c_benef.clone(),
+            icms: icms_do_produto(empresa, produto).ok_or_else(|| {
+                format!(
+                    "linha {n}: complete a tributação do produto {} no cadastro",
+                    produto.codigo
+                )
+            })?,
         });
     }
     Ok(itens)
@@ -289,7 +324,8 @@ pub fn montar(
     if destinatario.empresa_id != empresa.id || !destinatario.ativo {
         return Err("escolha um destinatário ativo deste emitente".into());
     }
-    let itens = itens(empresa, &formulario.itens, produtos)?;
+    let interestadual = destinatario.endereco.uf != empresa.endereco.uf;
+    let itens = itens(empresa, &formulario.itens, produtos, interestadual)?;
     let natureza_operacao = natureza(&formulario.natureza_operacao)?;
     let (_, forma) = FORMAS_DE_PAGAMENTO
         .iter()
@@ -312,6 +348,7 @@ pub fn montar(
             nome_fantasia: empresa.nome_fantasia.clone(),
             endereco: endereco(&empresa.endereco, empresa.telefone.as_ref()),
             ie: empresa.ie.as_str().to_owned(),
+            crt: empresa.crt,
         },
         destinatario: DestinatarioXml {
             documento: documento_xml,
@@ -341,6 +378,7 @@ pub fn montar(
         forma_pagamento: formulario.forma_pagamento.clone(),
         consumidor_final: formulario.consumidor_final,
         versao_aplicativo: format!("emissor-nfe {}", env!("CARGO_PKG_VERSION")),
+        p_cred_sn_e4: empresa.p_cred_sn_e4,
     };
     // O gerador confere o resto do leiaute; erro aqui não reserva número.
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
@@ -487,6 +525,9 @@ mod tests {
         let valores = Valores {
             itens: Vec::new(),
             v_prod: 10_000,
+            v_bc_icms: 0,
+            v_icms: 0,
+            v_cred_sn: 0,
             v_ibs_uf: 0,
             v_ibs_mun: 0,
             v_ibs: 50,
