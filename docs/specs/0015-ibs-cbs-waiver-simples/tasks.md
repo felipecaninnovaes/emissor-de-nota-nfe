@@ -38,7 +38,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `leitura::tests::le_nota_sem_ibs_cbs` e `danfe::tests::quadro_sem_ibs_cbs` (CA8)
   - Verificar: `just test -p nfe-pdf`
 
-- [ ] **T7** — Documentação
+- [x] **T7** — Documentação
   - Requisitos: R8 (CA10 no roteiro)
   - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`
   - Teste: —
