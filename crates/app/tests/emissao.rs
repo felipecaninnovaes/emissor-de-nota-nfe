@@ -1174,18 +1174,18 @@ fn inf_cpl(lote: &str) -> &str {
     &lote[inicio..lote.find("</infCpl>").unwrap()]
 }
 
-/// Spec 0014, CA6: o texto normalizado de 4.501 caracteres é recusado em revisar e em confirmar, com
-/// o tamanho, e a numeração não anda; o de 4.500 com acentos é montado.
+/// Spec 0014, CA6: o texto normalizado de 4.501 caracteres é recusado em revisar, em confirmar e no
+/// reenvio, com o tamanho, e a numeração não anda; o de 4.500 com acentos é montado.
 #[tokio::test]
 async fn ca6_informacoes_longas_recusadas_sem_reservar() {
     let c = cenario("emissao-0014-ca6").await;
     let limite = format!("{}Ação5", "Ação ".repeat(899));
-    recusada_sem_reservar(
-        &c,
-        &com_informacoes(&c, &format!("{limite}x")),
-        "informacoesComplementares: o texto tem 4.501 caracteres; o limite é 4.500",
-    )
-    .await;
+    let longo = com_informacoes(&c, &format!("{limite}x"));
+    let mensagem = "informacoesComplementares: o texto tem 4.501 caracteres; o limite é 4.500";
+    recusada_sem_reservar(&c, &longo, mensagem).await;
+    // R3: o reenvio da rejeitada também recusa, sem tentativa nova nem número reservado.
+    let nota = rejeitada(&c, &com_informacoes(&c, "Pedido 1")).await;
+    reenvio_recusado(&c, &nota, &longo, mensagem).await;
     // As quebras das pontas saem antes de contar.
     let r = notas::preparar(&c.estado, c.empresa, com_informacoes(&c, &format!("\r\n{limite}\n")))
         .await
