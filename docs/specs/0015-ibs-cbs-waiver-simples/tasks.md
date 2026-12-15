@@ -1,0 +1,48 @@
+# 0015 — Tarefas
+
+Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
+
+- [x] **T1** — Plano e tarefas
+  - Requisitos: —
+  - Arquivos: `docs/specs/0015-ibs-cbs-waiver-simples/plan.md`, `tasks.md`
+  - Teste: —
+  - Verificar: `just check`
+
+- [ ] **T2** — Variante sem o grupo no gerador
+  - Requisitos: R4, R5 (gerador)
+  - Arquivos: `crates/nfe-xml/src/nfe.rs`
+  - Teste: `nfe::tests::dispensa_simples_sem_o_grupo` (CA5: dois itens, sem `IBSCBS`, `IBSCBSTot` e `cAtivSN`; CRT 1 sem `tpRegimeIBSCBS`; `vNF` = soma; `infCpl`), `nfe::tests::dispensa_simples_so_com_crt_1`, `nfe::tests::dispensa_simples_ignora_cst_200`, `nfe::tests::valida_no_xsd_oficial_dispensa_simples` (`#[ignore]`)
+  - Verificar: `just test -p nfe-xml dispensa` e `just test-xml`
+
+- [ ] **T3** — Opção no emitente (migração 0014)
+  - Requisitos: R1 (banco)
+  - Arquivos: `crates/nfe-db/migrations/0014_dispensa_simples.sql`, `crates/nfe-db/src/empresas.rs`, `crates/nfe-db/tests/empresas.rs`, `crates/nfe-db/tests/migracao_dispensa.rs` (novo)
+  - Teste: `migracao_dispensa::emitentes_gravados_ficam_desligados` (CA1), `empresas::dispensa_comeca_desligada_e_persiste` (CA1)
+  - Verificar: `just test -p nfe-db dispensa`
+
+- [ ] **T4** — Regra da dispensa e montagem da nota
+  - Requisitos: R2, R3, R5, R6
+  - Arquivos: `crates/app/src/emissao/regras.rs`, `crates/app/src/emissao/montagem.rs`, `crates/app/tests/emissao.rs`, `crates/app/tests/producao.rs`
+  - Teste: `regras::testes::dispensa_ate_a_meia_noite_de_brasilia` (CA2, CA4), `montagem::testes::revisao_da_dispensa` (CA7), `producao::ca2_dispensa_ate_31_12` (CA2), `emissao::dispensa_em_homologacao` (CA3), `emissao::dispensa_dispensa_aliquotas_e_cst_200` (CA6), `producao::ca9_dispensa_conferida_na_confirmacao` (CA9)
+  - Verificar: `just test -p emissor-nfe dispensa`
+
+- [ ] **T5** — Interface: caixa, dica, detalhe e revisão
+  - Requisitos: R1, R6
+  - Arquivos: `crates/app/src/comandos.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/empresas.js`, `crates/app/ui/js/detalhe.js`, `crates/app/ui/js/emitir.js`
+  - Teste: `comandos::tests::opcoes_trazem_o_fim_da_dispensa`; a tela entra em CA10 (manual)
+  - Verificar: `just test -p emissor-nfe comandos`
+
+- [ ] **T6** — DANFE sem o grupo
+  - Requisitos: R7
+  - Arquivos: `crates/nfe-pdf/src/leitura.rs`, `crates/nfe-pdf/src/danfe.rs` (só se o teste falhar)
+  - Teste: `leitura::tests::nota_sem_ibs_cbs` e o quadro gerado sem erro (CA8)
+  - Verificar: `just test -p nfe-pdf`
+
+- [ ] **T7** — Documentação
+  - Requisitos: R8 (CA10 no roteiro)
+  - Arquivos: `CHANGELOG.md`, `docs/architecture.md`, `docs/roteiro-app-homologacao-sp.md`
+  - Teste: —
+  - Verificar: `just check`
+
+## Notas de desvio
+<!-- T#: o que mudou em relação ao plano e por quê -->
