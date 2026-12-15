@@ -20,6 +20,19 @@ use nfe_xml::{ErroXsd, Esquema, ValidadorXsd};
 
 pub const SENHA: &str = "café com notas fiscais";
 pub const CSRT: &str = "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO";
+/// Senha do certificado autoassinado de `crates/nfe-cert/tests/fixtures/`.
+pub const SENHA_PFX: &str = "1234";
+
+/// A senha do .pfx como valor próprio: os dígitos não podem estar colados a outra letra ou dígito.
+/// Dentro de um número ou de um hexadecimal maior (a chave de acesso, com o cNF sorteado, o
+/// thumbprint ou os microssegundos do horário) eles são outro valor, e a busca simples falhava de
+/// vez em quando por isso.
+pub fn contem_senha_pfx(texto: &str) -> bool {
+    let colado = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    texto
+        .match_indices(SENHA_PFX)
+        .any(|(i, s)| !colado(texto[..i].chars().next_back()) && !colado(texto[i + s.len()..].chars().next()))
+}
 
 /// Devolve as respostas na ordem e guarda os pedidos.
 #[derive(Default)]

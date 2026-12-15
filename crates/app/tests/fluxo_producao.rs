@@ -17,7 +17,6 @@ use nfe_db::notas::Situacao;
 use nfe_db::numeracao::Numeracao;
 use nfe_xml::retornos::exemplos::*;
 
-const SENHA_PFX: &str = "1234";
 /// CNPJ digitado errado na primeira tentativa: não pode aparecer na auditoria nem no log.
 const CNPJ_ERRADO: &str = "98.765.432/0001-98";
 const CNPJ_ERRADO_SEM_PONTUACAO: &str = "98765432000198";
@@ -41,9 +40,6 @@ async fn producao_com_ambiente_e_sem_segredo_em_auditoria_ou_log() {
     certificados::importar(&estado, empresa, arquivo.id, SENHA_PFX.into())
         .await
         .unwrap();
-    let thumbprint = empresas::detalhe(&estado, empresa).await.unwrap().certificados[0]
-        .thumbprint
-        .clone();
     cadastros::salvar_responsavel_tecnico(&estado, formulario_responsavel())
         .await
         .unwrap();
@@ -204,8 +200,9 @@ async fn producao_com_ambiente_e_sem_segredo_em_auditoria_ou_log() {
         assert!(!detalhes.contains(cnpj), "CNPJ digitado na auditoria");
     }
     assert!(
-        !detalhes.replace(&thumbprint, "").contains(SENHA_PFX),
-        "senha do .pfx na auditoria"
+        !contem_senha_pfx(&detalhes),
+        "senha do .pfx na auditoria:
+{detalhes}"
     );
 
     let mut log = String::new();
@@ -248,15 +245,14 @@ async fn producao_com_ambiente_e_sem_segredo_em_auditoria_ou_log() {
     }
     let log_sem_horario: String = log
         .lines()
-        .map(|linha| {
-            linha
-                .split_once(' ')
-                .map_or(linha, |(_, resto)| resto)
-                .replace(&thumbprint, "")
-        })
+        .map(|linha| linha.split_once(' ').map_or(linha, |(_, resto)| resto))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(!log_sem_horario.contains(SENHA_PFX), "senha do .pfx no log");
+    assert!(
+        !contem_senha_pfx(&log_sem_horario),
+        "senha do .pfx no log:
+{log_sem_horario}"
+    );
     let pfx = std::fs::read(pfx_de_teste()).unwrap();
     for (nome, texto) in [("auditoria", &detalhes), ("log", &log)] {
         assert!(!texto.contains(SENHA), "senha mestra no {nome}");

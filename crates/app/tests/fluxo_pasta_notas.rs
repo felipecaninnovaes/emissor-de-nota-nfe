@@ -15,7 +15,6 @@ use emissor_nfe::{Estado, registro};
 use nfe_db::notas::{Nota, Situacao};
 use nfe_xml::retornos::exemplos::*;
 
-const SENHA_PFX: &str = "1234";
 /// Ações de auditoria da pasta das notas.
 const ACOES: [&str; 3] = [
     "pasta_notas_alterada",

@@ -16,20 +16,8 @@ use nfe_pdf::{ErroFonte, Fontes};
 use nfe_sefaz::ErroSefaz;
 use nfe_xml::retornos::exemplos::*;
 
-const SENHA_PFX: &str = "1234";
-
 fn contem(palheiro: &[u8], agulha: &[u8]) -> bool {
     palheiro.windows(agulha.len()).any(|w| w == agulha)
-}
-
-/// A senha do .pfx como valor próprio: os dígitos não podem estar colados a outra letra ou dígito.
-/// Dentro de um número ou de um hexadecimal maior (a chave de acesso, com o cNF sorteado, ou o
-/// thumbprint) eles são outro valor, e a busca simples falhava de vez em quando por isso.
-fn contem_senha_pfx(texto: &str) -> bool {
-    let colado = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
-    texto
-        .match_indices(SENHA_PFX)
-        .any(|(i, s)| !colado(texto[..i].chars().next_back()) && !colado(texto[i + s.len()..].chars().next()))
 }
 
 #[test]
