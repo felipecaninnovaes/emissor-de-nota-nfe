@@ -6,6 +6,8 @@
 //! - Regime do emitente (spec 0013, R13 e R14): o app emite com CRT 1 e 3, e o Regime Normal só
 //!   com as regras de 2027.
 //! - Alíquota do ICMS do Regime Normal na venda interestadual (spec 0013, R16).
+//! - Dispensa do IBS/CBS no Simples (spec 0015, R2 e R3): com CRT 1 e a opção do emitente, a nota
+//!   sai sem o grupo enquanto o `dhEmi` for anterior ao fim da dispensa no app, nos dois ambientes.
 
 use chrono::{DateTime, FixedOffset, TimeZone};
 use nfe_core::{Ambiente, Crt, Origem, Uf};
@@ -71,6 +73,19 @@ pub fn inicio_do_ano(ano: i32) -> DateTime<FixedOffset> {
         .expect("data fixa válida")
 }
 
+/// Fim da dispensa do IBS/CBS no Simples no app (spec 0015, R2): a nota com `dhEmi` a partir deste
+/// instante não está mais na dispensa. 01/01/2027 00:00 de Brasília (só notas de 2026) até a
+/// contabilidade confirmar outra data: ver as Questões em aberto da spec 0015.
+pub fn fim_da_dispensa_do_simples() -> DateTime<FixedOffset> {
+    inicio_do_ano(2027)
+}
+
+/// Se a nota do emitente de `crt` com a opção da dispensa (`opcao`) e `dh_emi` sai sem o grupo
+/// IBS/CBS (spec 0015, R3). Compara o instante, em qualquer fuso; o ambiente não importa.
+pub fn na_dispensa_do_simples(crt: Crt, opcao: bool, dh_emi: DateTime<FixedOffset>) -> bool {
+    crt == Crt::SimplesNacional && opcao && dh_emi < fim_da_dispensa_do_simples()
+}
+
 /// As regras para uma nota de `ambiente` com `dh_emi` (compara o instante, em qualquer fuso).
 pub fn regras_ibs_cbs(ambiente: Ambiente, dh_emi: DateTime<FixedOffset>) -> Regras {
     match ambiente {
@@ -106,6 +121,26 @@ mod testes {
         let h = Ambiente::Homologacao;
         assert_eq!(regras_ibs_cbs(h, em("2026-12-11T10:00:00-03:00")), Regras::Ano2027);
         assert_eq!(regras_ibs_cbs(h, em("2027-06-01T10:00:00-03:00")), Regras::Ano2027);
+    }
+
+    /// Spec 0015, CA2 e CA4: a dispensa vale com CRT 1 e a opção ligada até o último segundo de
+    /// 2026 em Brasília, em qualquer fuso; com outro CRT ou a opção desligada, nunca.
+    #[test]
+    fn dispensa_ate_a_meia_noite_de_brasilia() {
+        let sn = Crt::SimplesNacional;
+        assert_eq!(fim_da_dispensa_do_simples(), em("2027-01-01T00:00:00-03:00"));
+        assert!(na_dispensa_do_simples(sn, true, em("2026-12-15T10:00:00-03:00")));
+        assert!(na_dispensa_do_simples(sn, true, em("2026-12-31T23:59:59-03:00")));
+        assert!(!na_dispensa_do_simples(sn, true, em("2027-01-01T00:00:00-03:00")));
+        assert!(na_dispensa_do_simples(sn, true, em("2027-01-01T02:59:59+00:00")));
+        assert!(!na_dispensa_do_simples(sn, true, em("2027-01-01T03:00:00+00:00")));
+        assert!(!na_dispensa_do_simples(sn, false, em("2026-12-15T10:00:00-03:00")));
+        for crt in [Crt::RegimeNormal, Crt::SimplesExcessoSublimite, Crt::Mei] {
+            assert!(
+                !na_dispensa_do_simples(crt, true, em("2026-12-15T10:00:00-03:00")),
+                "{crt:?}"
+            );
+        }
     }
 
     /// Spec 0013, CA13: 18% dentro de SP; para MG, 12%; para a BA, 7%; importada, 4% em qualquer

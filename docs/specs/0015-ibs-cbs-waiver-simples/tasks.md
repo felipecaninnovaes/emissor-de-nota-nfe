@@ -20,10 +20,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `migracao_dispensa::emitentes_gravados_ficam_desligados` (CA1), `empresas::dispensa_comeca_desligada_e_persiste` (CA1), `empresas::formulario_sem_o_campo_vale_desligado`
   - Verificar: `just test -p nfe-db dispensa`
 
-- [ ] **T4** — Regra da dispensa e montagem da nota
+- [x] **T4** — Regra da dispensa e montagem da nota
   - Requisitos: R2, R3, R5, R6
   - Arquivos: `crates/app/src/emissao/regras.rs`, `crates/app/src/emissao/montagem.rs`, `crates/app/tests/emissao.rs`, `crates/app/tests/producao.rs`
-  - Teste: `regras::testes::dispensa_ate_a_meia_noite_de_brasilia` (CA2, CA4), `montagem::testes::revisao_da_dispensa` (CA7), `producao::ca2_dispensa_ate_31_12` (CA2), `emissao::dispensa_em_homologacao` (CA3), `emissao::dispensa_dispensa_aliquotas_e_cst_200` (CA6), `producao::ca9_dispensa_conferida_na_confirmacao` (CA9)
+  - Teste: `regras::testes::dispensa_ate_a_meia_noite_de_brasilia` (CA2, CA4), `montagem::tests::linhas_de_tributos_na_dispensa` (CA7), `producao::ca2_dispensa_ate_31_12_em_producao` (CA2), `producao::ca4_dispensa_sem_efeito_no_crt_3` (CA4), `emissao::ca3_dispensa_em_homologacao` (CA3, CA7), `emissao::ca6_dispensa_sem_aliquotas_e_com_cst_200` (CA6), `producao::ca9_dispensa_conferida_na_confirmacao` (CA9), `producao::reenvio_da_dispensa_em_2027` (R3, reenvio)
   - Verificar: `just test -p emissor-nfe dispensa`
 
 - [ ] **T5** — Interface: caixa, dica, detalhe e revisão

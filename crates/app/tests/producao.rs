@@ -830,3 +830,144 @@ async fn consultas_de_evento_no_ambiente_da_nota() {
     assert_eq!(*sefaz.ambientes.borrow(), [Ambiente::Producao]);
     assert!(sefaz.pedido(0).contains("<tpAmb>1</tpAmb>"));
 }
+
+/// Liga a dispensa do Simples (spec 0015), com ou sem as alíquotas efetivas.
+async fn com_dispensa(c: &Cenario, com_aliquotas: bool) {
+    let f = nfe_db::empresas::FormularioEmpresa {
+        dispensa_ibs_cbs_simples: true,
+        ..formulario_empresa()
+    };
+    let f = if com_aliquotas {
+        f
+    } else {
+        nfe_db::empresas::FormularioEmpresa {
+            aliquota_ibs_simples: None,
+            aliquota_cbs_simples: None,
+            ..f
+        }
+    };
+    empresas::salvar(&c.estado, Some(c.empresa), f).await.unwrap();
+}
+
+/// Spec 0015, CA2: em Produção, com a opção ligada, a nota de 31/12/2026 23:59:59 de Brasília sai
+/// sem o grupo; a de 01/01/2027 00:00, com o `gTribSN` das regras de 2027.
+#[tokio::test]
+async fn ca2_dispensa_ate_31_12_em_producao() {
+    use emissor_nfe::emissao::montagem::IBS_CBS_NAO_INFORMADO;
+    let c = cenario("producao-0015-ca2").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    com_dispensa(&c, true).await;
+
+    let (tributos, _, lote) = emitir_em(&c, 1, ULTIMO_SEGUNDO_2026).await;
+    assert!(tributos.contains(&IBS_CBS_NAO_INFORMADO.to_owned()), "{tributos:?}");
+    assert!(!lote.contains("IBSCBS") && !lote.contains("cAtivSN"), "{lote}");
+    assert!(lote.contains("<tpAmb>1</tpAmb>") && lote.contains("<CRT>1</CRT>"));
+
+    let (tributos, _, lote) = emitir_em(&c, 2, MEIA_NOITE_2027).await;
+    assert!(!tributos.contains(&IBS_CBS_NAO_INFORMADO.to_owned()), "{tributos:?}");
+    assert!(lote.contains("<gTribSN>") && lote.contains("<cAtivSN>01</cAtivSN>"));
+}
+
+/// Spec 0015, CA4: o emitente que passou a CRT 3 com a opção ligada emite como o Regime Normal: em
+/// 2026 é recusado, e em 2027 sai com o `gIBSCBS` do regime regular.
+#[tokio::test]
+async fn ca4_dispensa_sem_efeito_no_crt_3() {
+    use emissor_nfe::emissao::montagem::REGIME_NORMAL_SO_EM_2027;
+    let c = cenario("producao-0015-ca4").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    regime_normal(&c).await;
+    let f = nfe_db::empresas::FormularioEmpresa {
+        crt: 3,
+        dispensa_ibs_cbs_simples: true,
+        ..formulario_empresa()
+    };
+    let e = empresas::salvar(&c.estado, Some(c.empresa), f).await.unwrap();
+    assert!(e.dispensa_ibs_cbs_sn);
+
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), instante(ULTIMO_SEGUNDO_2026))
+        .await
+        .unwrap_err();
+    assert_eq!(erro, REGIME_NORMAL_SO_EM_2027);
+    let (_, _, lote) = emitir_em(&c, 1, MEIA_NOITE_2027).await;
+    assert!(lote.contains("<CRT>3</CRT>") && lote.contains("<gIBSCBS><vBC>82.00</vBC>"));
+}
+
+/// Spec 0015, CA9: revisada na dispensa em 31/12/2026 23:59 e confirmada em 01/01/2027 00:00, a
+/// nota segue as regras de 2027 e exige as alíquotas efetivas, sem reservar nem enviar.
+#[tokio::test]
+async fn ca9_dispensa_conferida_na_confirmacao() {
+    let c = cenario("producao-0015-ca9").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    com_dispensa(&c, false).await;
+
+    let r = notas::preparar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        instante("2026-12-31T23:59:00-03:00"),
+    )
+    .await
+    .unwrap();
+    assert!(!r.ibs_cbs_informado);
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let erro = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(r.numero),
+        instante(MEIA_NOITE_2027),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
+    assert!(sefaz.pedidos.borrow().is_empty());
+    assert_eq!(
+        banco(&c).numeracao(c.empresa, Ambiente::Producao).await.unwrap(),
+        Numeracao::INICIAL
+    );
+}
+
+/// Spec 0015, R3 (casos de borda): a rejeitada sem o grupo em 2026, reenviada em 2027, volta com
+/// o `gTribSN`.
+#[tokio::test]
+async fn reenvio_da_dispensa_em_2027() {
+    let c = cenario("producao-0015-reenvio").await;
+    certificado_valido_ate(&c, "2027-01-02T00:00:00-03:00").await;
+    ativar(&c, Numeracao::INICIAL).await;
+    com_dispensa(&c, true).await;
+    let sefaz = SefazSimulada::com(vec![Ok(ret_envi_rejeicao("629", "Rejeicao: Valor do Produto difere"))]);
+    let rejeitada = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(&c),
+        producao(1),
+        instante(ULTIMO_SEGUNDO_2026),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rejeitada.situacao, Situacao::Rejeitada);
+    assert!(!sefaz.pedido(0).contains("IBSCBS"));
+
+    let sefaz = SefazSimulada::com(vec![autorizacao()]);
+    let nota = notas::reenviar_em(
+        &c.estado,
+        c.empresa,
+        rejeitada.id,
+        formulario(&c),
+        instante(MEIA_NOITE_2027),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!((nota.situacao, nota.numero), (Situacao::Autorizada, 1));
+    assert!(sefaz.pedido(0).contains("<gTribSN>"));
+}

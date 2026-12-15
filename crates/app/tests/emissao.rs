@@ -1279,3 +1279,138 @@ async fn ca11_auditoria_sem_o_texto() {
         assert!(!acao.contains("12345") && !detalhe.as_deref().unwrap_or("").contains("12345"));
     }
 }
+
+/// Liga ou desliga a dispensa do Simples (spec 0015) com o IBS do Simples em 0,6% (diferente do
+/// cenário, para gravar `momento` como a data da mudança), ou sem as alíquotas.
+async fn dispensa(c: &Cenario, ligada: bool, com_aliquotas: bool, momento: &str) {
+    use chrono::{DateTime, Utc};
+    let f = nfe_db::empresas::FormularioEmpresa {
+        dispensa_ibs_cbs_simples: ligada,
+        ..formulario_empresa()
+    };
+    let f = if com_aliquotas {
+        nfe_db::empresas::FormularioEmpresa {
+            aliquota_ibs_simples: Some("0,6".into()),
+            ..f
+        }
+    } else {
+        nfe_db::empresas::FormularioEmpresa {
+            aliquota_ibs_simples: None,
+            aliquota_cbs_simples: None,
+            ..f
+        }
+    };
+    let nova = nfe_db::empresas::NovaEmpresa::de_formulario(f).unwrap();
+    let momento = DateTime::parse_from_rfc3339(momento).unwrap().with_timezone(&Utc);
+    let banco = c.estado.sessao().unwrap().banco.clone();
+    banco.atualizar_empresa_em(c.empresa, &nova, momento).await.unwrap();
+}
+
+/// 15/12/2026, na dispensa do Simples no app (spec 0015).
+const EM_DEZEMBRO: &str = "2026-12-15T13:00:00Z";
+
+fn em(texto: &str) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(texto)
+        .unwrap()
+        .with_timezone(&chrono::Utc)
+}
+
+/// Revisa e confirma em Homologação no instante dado; devolve a revisão e o lote enviado.
+async fn emitir_em(c: &Cenario, momento: &str) -> (emissor_nfe::emissao::montagem::Revisao, String) {
+    let r = notas::preparar_em(&c.estado, c.empresa, formulario(c), em(momento))
+        .await
+        .unwrap();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let nota = notas::confirmar_em(
+        &c.estado,
+        c.empresa,
+        formulario(c),
+        comum::esperado(r.numero),
+        em(momento),
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(nota.situacao, Situacao::Autorizada);
+    (r, sefaz.pedido(0))
+}
+
+/// Spec 0015, CA3 e CA7: em Homologação, em 15/12/2026, com a opção ligada a nota sai sem o
+/// grupo e a revisão diz que o IBS/CBS não foi informado, sem o aviso de alíquota antiga; com a
+/// opção desligada, sai com o `gTribSN` e o aviso, como antes.
+#[tokio::test]
+async fn ca3_dispensa_em_homologacao() {
+    use emissor_nfe::emissao::montagem::IBS_CBS_NAO_INFORMADO;
+    let c = cenario("emissao-0015-ca3").await;
+    // Alíquotas de novembro: numa nota de dezembro com o grupo, a revisão avisa.
+    dispensa(&c, true, true, "2026-11-10T12:00:00Z").await;
+
+    let (r, lote) = emitir_em(&c, EM_DEZEMBRO).await;
+    assert!(
+        r.tributos.contains(&IBS_CBS_NAO_INFORMADO.to_owned()),
+        "{:?}",
+        r.tributos
+    );
+    assert!(
+        !r.tributos
+            .iter()
+            .any(|t| t.starts_with("IBS no") || t.starts_with("CBS")),
+        "{:?}",
+        r.tributos
+    );
+    assert!(r.avisos.is_empty(), "{:?}", r.avisos);
+    assert!(!r.ibs_cbs_informado);
+    assert_eq!((r.ibs_centavos, r.cbs_centavos), (0, 0));
+    assert!(!lote.contains("IBSCBS") && !lote.contains("cAtivSN") && !lote.contains("gTribSN"));
+    assert!(lote.contains("<CRT>1</CRT>") && lote.contains("<tpAmb>2</tpAmb>"));
+
+    dispensa(&c, false, true, "2026-11-10T12:00:00Z").await;
+    let (r, lote) = emitir_em(&c, EM_DEZEMBRO).await;
+    assert!(r.ibs_cbs_informado);
+    assert!(
+        r.tributos.contains(&"CBS no Simples (3,25%): R$ 3,25".to_owned()),
+        "{:?}",
+        r.tributos
+    );
+    assert_eq!(r.avisos.len(), 1, "{:?}", r.avisos);
+    assert!(lote.contains("<gTribSN>") && lote.contains("<cAtivSN>01</cAtivSN>"));
+}
+
+/// Spec 0015, CA6: com a opção ligada, o emitente sem as alíquotas efetivas e o produto de CST 200
+/// emitem; com a opção desligada, a nota é recusada como antes.
+#[tokio::test]
+async fn ca6_dispensa_sem_aliquotas_e_com_cst_200() {
+    use emissor_nfe::emissao::montagem::SEM_ALIQUOTAS_DO_SIMPLES;
+    let c = cenario("emissao-0015-ca6").await;
+    dispensa(&c, true, false, EM_DEZEMBRO).await;
+    let cst_200 = nfe_db::produtos::FormularioProduto {
+        cst_ibs_cbs: Some("200".into()),
+        c_class_trib: Some("200003".into()),
+        reducao_aliquota_ibs_cbs: Some("60".into()),
+        ..formulario_produto()
+    };
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), cst_200)
+        .await
+        .unwrap();
+    let (_, lote) = emitir_em(&c, EM_DEZEMBRO).await;
+    assert!(!lote.contains("IBSCBS") && !lote.contains("200003"));
+
+    dispensa(&c, false, false, EM_DEZEMBRO).await;
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), em(EM_DEZEMBRO))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        erro,
+        "linha 1: o produto 001 tem IBS/CBS com CST 200 (alíquota reduzida), que o app ainda não emite no Simples \
+         Nacional"
+    );
+    cadastros::salvar_produto(&c.estado, c.empresa, Some(c.produto), formulario_produto())
+        .await
+        .unwrap();
+    let erro = notas::preparar_em(&c.estado, c.empresa, formulario(&c), em(EM_DEZEMBRO))
+        .await
+        .unwrap_err();
+    assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
+}

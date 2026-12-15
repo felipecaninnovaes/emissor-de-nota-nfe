@@ -135,6 +135,8 @@ pub struct Revisao {
     pub avisos: Vec<String>,
     /// O `infCpl` como vai no XML: a parte automática mais o texto (spec 0014, R5). `None` sem `infAdic`.
     pub informacoes_complementares: Option<String>,
+    /// Falso na nota sem o grupo IBS/CBS (spec 0015, R6): a tela não mostra os totais de IBS e CBS.
+    pub ibs_cbs_informado: bool,
 }
 
 /// O que a revisão mostrou e a confirmação confere: revisada num ambiente, numa série ou com um
@@ -269,13 +271,15 @@ fn icms_do_produto(empresa: &Empresa, produto: &Produto, uf_destino: Uf) -> Opti
 }
 
 /// Confere as linhas do formulário contra os produtos (na mesma ordem) e devolve os itens do
-/// gerador, com a tributação do produto e o CFOP do destino (`uf_destino`). Erro é o texto para o
-/// usuário, com o número da linha.
+/// gerador, com a tributação do produto e o CFOP do destino (`uf_destino`). Na `dispensa` do
+/// Simples (spec 0015, R5), o IBS/CBS do produto não vai na nota e não recusa. Erro é o texto para
+/// o usuário, com o número da linha.
 fn itens(
     empresa: &Empresa,
     linhas: &[LinhaEmissao],
     produtos: &[Produto],
     uf_destino: Uf,
+    dispensa: bool,
 ) -> Result<Vec<Item>, String> {
     let interestadual = uf_destino != empresa.endereco.uf;
     if linhas.is_empty() {
@@ -340,7 +344,10 @@ fn itens(
             },
         });
         // R18: não está claro como a redução entra no grupo do Simples (questões em aberto).
-        if empresa.crt == Crt::SimplesNacional && produto.tributacao.cst_ibs_cbs == CstIbsCbs::AliquotaReduzida {
+        if !dispensa
+            && empresa.crt == Crt::SimplesNacional
+            && produto.tributacao.cst_ibs_cbs == CstIbsCbs::AliquotaReduzida
+        {
             return Err(format!(
                 "linha {n}: o produto {} tem IBS/CBS com CST 200 (alíquota reduzida), que o app ainda não emite no \
                  Simples Nacional",
@@ -351,10 +358,14 @@ fn itens(
     Ok(itens)
 }
 
-/// IBS e CBS da nota pelas `regras` do ambiente e do `dhEmi` (spec 0012, R1). Com as de 2027, o
-/// emitente do Simples precisa das duas alíquotas efetivas (R6), e o do Regime Normal usa o grupo
+/// IBS e CBS da nota pelas `regras` do ambiente e do `dhEmi` (spec 0012, R1). Na `dispensa` do
+/// Simples, a nota sai sem o grupo e sem exigir as alíquotas (spec 0015, R3 e R5). Com as de 2027,
+/// o emitente do Simples precisa das duas alíquotas efetivas (R6), e o do Regime Normal usa o grupo
 /// do regime regular (spec 0013, R19); [`regras::conferir_regime`] já recusou o resto.
-fn tributacao(empresa: &Empresa, regras: Regras) -> Result<TributacaoIbsCbs, String> {
+fn tributacao(empresa: &Empresa, regras: Regras, dispensa: bool) -> Result<TributacaoIbsCbs, String> {
+    if dispensa {
+        return Ok(TributacaoIbsCbs::DispensaSimples);
+    }
     match regras {
         Regras::AnoTeste2026 => Ok(TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026())),
         Regras::Ano2027 if empresa.crt == Crt::RegimeNormal => {
@@ -419,8 +430,10 @@ fn tributos(
         ]),
         TributacaoIbsCbs::DispensaSimples => linhas.push(IBS_CBS_NAO_INFORMADO.to_owned()),
     }
-    // O item imune (CST 410) não tem base nem valor de IBS/CBS (spec 0013, R18).
-    if imunes > 0 {
+    // O item imune (CST 410) não tem base nem valor de IBS/CBS (spec 0013, R18); sem o grupo, não
+    // há o que separar.
+    let sem_grupo = matches!(tributacao, TributacaoIbsCbs::DispensaSimples);
+    if imunes > 0 && !sem_grupo {
         let itens = if imunes == 1 {
             "1 item".to_owned()
         } else {
@@ -514,9 +527,10 @@ pub fn montar(
     // R13 e R14 (spec 0013) antes de tudo: nada mais vale com o regime recusado.
     let regras = regras::regras_ibs_cbs(ambiente, emissao);
     regras::conferir_regime(empresa.crt, regras)?;
+    let dispensa = regras::na_dispensa_do_simples(empresa.crt, empresa.dispensa_ibs_cbs_sn, emissao);
     let uf_destino = destinatario.endereco.uf;
     let interestadual = uf_destino != empresa.endereco.uf;
-    let itens = itens(empresa, &formulario.itens, produtos, uf_destino)?;
+    let itens = itens(empresa, &formulario.itens, produtos, uf_destino, dispensa)?;
     let com_credito = itens.iter().any(|it| it.icms == IcmsItem::Simples(Csosn::ComCredito));
     if com_credito && empresa.p_cred_sn_e4.is_none() {
         return Err(SEM_CREDITO_DO_SIMPLES.into());
@@ -540,7 +554,7 @@ pub fn montar(
         DocumentoPessoa::Cnpj(c) => DocumentoDestinatario::Cnpj(c.clone()),
         DocumentoPessoa::Cpf(c) => DocumentoDestinatario::Cpf(c.clone()),
     };
-    let tributacao = tributacao(empresa, regras)?;
+    let tributacao = tributacao(empresa, regras, dispensa)?;
     let dados = DadosNfe {
         ambiente,
         emitente: Emitente {
@@ -647,6 +661,7 @@ pub fn montar(
             tributos,
             avisos,
             informacoes_complementares: inf_cpl,
+            ibs_cbs_informado: !matches!(dados.tributacao, TributacaoIbsCbs::DispensaSimples),
         },
         dados,
     })
@@ -904,6 +919,34 @@ mod tests {
         assert!(
             !linhas.iter().any(|l| l.contains("CSOSN") || l.contains("CFOP")),
             "{linhas:?}"
+        );
+    }
+
+    /// Spec 0015, CA7: sem o grupo, a linha da dispensa no lugar das de IBS e CBS, sem a dos
+    /// imunes; ICMS, crédito e PIS/COFINS como hoje.
+    #[test]
+    fn linhas_de_tributos_na_dispensa() {
+        let valores = Valores {
+            itens: Vec::new(),
+            v_prod: 10_000,
+            v_bc_icms: 0,
+            v_icms: 0,
+            v_cred_sn: 125,
+            v_bc_ibs_cbs: 0,
+            v_ibs_uf: 0,
+            v_ibs_mun: 0,
+            v_ibs: 0,
+            v_cbs: 0,
+        };
+        let dispensa = TributacaoIbsCbs::DispensaSimples;
+        assert_eq!(
+            tributos(Crt::SimplesNacional, Some(12_500), 1, &dispensa, &valores),
+            [
+                "ICMS: Simples Nacional, com o CSOSN de cada item",
+                "Crédito do ICMS no Simples (1,25%): R$ 1,25",
+                "IBS/CBS: não informado (dispensa do Simples Nacional)",
+                "PIS e COFINS: CST 49",
+            ]
         );
     }
 
