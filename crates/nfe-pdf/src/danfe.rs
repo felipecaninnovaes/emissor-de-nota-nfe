@@ -1537,6 +1537,34 @@ mod tests {
         assert!(largura < LARGURA / 4.0 - 2.0 * MARGEM_CELULA, "{largura} cm");
     }
 
+    /// Spec 0015, CA8: sem o grupo IBS/CBS, o item e os totais ficam com os rótulos e os valores
+    /// vazios, e o PDF sai numa folha.
+    #[test]
+    fn quadro_sem_ibs_cbs() {
+        let proc = crate::leitura::tests::proc_sem_ibs_cbs();
+        let c = celulas(&proc);
+        assert_eq!(c[0], ["001 - Produto de teste", "[NCM 61091000]"]);
+        assert_eq!(c[5], ["ICMS", "IBS / CBS", "IS", "IPI"]);
+        assert_eq!(c[6], ["ICMS / CBS", "IBS UF / IPI", "IBS MUN / IS"]);
+        assert_eq!(c[7], c[6]);
+        let Some(folhas) = registro(&proc) else {
+            return;
+        };
+        assert_eq!(folhas.len(), 1);
+        let f = &folhas[0];
+        for rotulo in [
+            "VALOR DA CBS",
+            "VALOR DO IBS UF",
+            "VALOR DO IBS MUNICÍPIO",
+            "VALOR DO IMPOSTO SELETIVO",
+        ] {
+            assert_eq!(f.valor(rotulo), "", "{rotulo}");
+        }
+        assert_eq!(f.valor("VALOR TOTAL DA NOTA"), "100,00");
+        let pdf = gerar_danfe(&proc, &fontes_ou_pula().unwrap()).unwrap();
+        assert_eq!(paginas(&pdf), 1);
+    }
+
     /// Linhas de campos sempre ocupam a largura toda, mesmo sem os campos condicionados.
     #[test]
     fn linha_de_campos_sem_buraco() {

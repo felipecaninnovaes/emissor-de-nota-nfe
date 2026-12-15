@@ -32,10 +32,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `comandos::tests::opcoes_trazem_o_fim_da_dispensa`; a tela entra em CA10 (manual)
   - Verificar: `just test -p emissor-nfe comandos`
 
-- [ ] **T6** — DANFE sem o grupo
+- [x] **T6** — DANFE sem o grupo
   - Requisitos: R7
   - Arquivos: `crates/nfe-pdf/src/leitura.rs`, `crates/nfe-pdf/src/danfe.rs` (só se o teste falhar)
-  - Teste: `leitura::tests::nota_sem_ibs_cbs` e o quadro gerado sem erro (CA8)
+  - Teste: `leitura::tests::le_nota_sem_ibs_cbs` e `danfe::tests::quadro_sem_ibs_cbs` (CA8)
   - Verificar: `just test -p nfe-pdf`
 
 - [ ] **T7** — Documentação
@@ -48,3 +48,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: o `match` exaustivo de `montagem.rs` já ganhou o braço da variante nova (a linha `IBS_CBS_NAO_INFORMADO` de R6), para o commit compilar; os testes dela ficam na T4.
 - T3: a mudança da opção entra no detalhe da auditoria ("dispensa do IBS/CBS no Simples ligada/desligada"), por mudar o conteúdo fiscal das notas.
+- T6: os testes passaram sem mudar `leitura.rs` nem `danfe.rs`: a leitura já deixa vazio o que falta no XML.

@@ -491,6 +491,45 @@ pub(crate) mod tests {
         .replace("<vProd>100.00</vProd></prod>", "<vProd>100.00</vProd><indTot>1</indTot><cAtivSN>01</cAtivSN></prod>")
     }
 
+    /// [`PROC`] como sai na dispensa do Simples (spec 0015, CA5): sem `IBSCBS` no item e sem
+    /// `IBSCBSTot` nos totais.
+    pub(crate) fn proc_sem_ibs_cbs() -> String {
+        let item_de = PROC.find("<IBSCBS>").unwrap();
+        let item_ate = PROC.find("</IBSCBS>").unwrap() + "</IBSCBS>".len();
+        let tot_de = PROC.find("<IBSCBSTot>").unwrap();
+        let tot_ate = PROC.find("</IBSCBSTot>").unwrap() + "</IBSCBSTot>".len();
+        format!("{}{}{}", &PROC[..item_de], &PROC[item_ate..tot_de], &PROC[tot_ate..])
+    }
+
+    /// Spec 0015, CA8: sem o grupo, os campos de IBS, CBS e IS do item e dos totais ficam vazios,
+    /// sem dedução.
+    #[test]
+    fn le_nota_sem_ibs_cbs() {
+        let proc = proc_sem_ibs_cbs();
+        assert!(!proc.contains("IBSCBS"));
+        let d = ler(&proc).unwrap();
+        let it = &d.itens[0];
+        for v in [
+            &it.c_class_trib,
+            &it.ibs_cbs_bc,
+            &it.ibs_uf_aliquota,
+            &it.ibs_uf_valor,
+            &it.ibs_mun_aliquota,
+            &it.ibs_mun_valor,
+            &it.cbs_aliquota,
+            &it.cbs_valor,
+        ] {
+            assert!(v.is_empty(), "{v}");
+        }
+        assert_eq!(it.ibs_sn, None);
+        let t = &d.totais;
+        for v in [&t.v_cbs, &t.v_ibs_uf, &t.v_ibs_mun, &t.v_is] {
+            assert!(v.is_empty(), "{v}");
+        }
+        assert_eq!(t.v_ibs_sn, None);
+        assert_eq!((t.v_prod.as_str(), t.v_nf.as_str()), ("100.00", "100.00"));
+    }
+
     /// Spec 0012, CA13: o item e os totais do Simples de 2027 vêm do `gTribSN`; IBS UF e MUN ficam
     /// vazios, sem dedução. A nota de 2026 não traz o `gTribSN`.
     #[test]
