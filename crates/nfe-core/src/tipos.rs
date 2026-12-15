@@ -22,10 +22,20 @@ pub enum ValorInvalido {
     Uf(String),
 }
 
+/// Caractere aceito no meio de um `TString`: espaço ou imprimível de `!` a `ÿ`, fora a faixa de 0x7F a 0xA0.
+fn caractere_tstring(c: char) -> bool {
+    c == ' ' || (('!'..='\u{FF}').contains(&c) && !('\u{7F}'..='\u{A0}').contains(&c))
+}
+
 /// Confere o padrão `TString` do leiaute: caracteres imprimíveis até `ÿ`, espaço só no meio, nada de controle.
 pub fn texto_tstring_valido(s: &str) -> bool {
-    let imprimivel = |c: char| ('!'..='\u{FF}').contains(&c) && !('\u{7F}'..='\u{A0}').contains(&c);
-    !s.is_empty() && s.chars().all(|c| c == ' ' || imprimivel(c)) && !s.starts_with(' ') && !s.ends_with(' ')
+    !s.is_empty() && s.chars().all(caractere_tstring) && !s.starts_with(' ') && !s.ends_with(' ')
+}
+
+/// O primeiro caractere que o `TString` não aceita em lugar nenhum do texto (spec 0014, R3), para a
+/// mensagem nomeá-lo. Não confere os espaços das pontas nem o texto vazio.
+pub fn primeiro_fora_do_tstring(s: &str) -> Option<char> {
+    s.chars().find(|&c| !caractere_tstring(c))
 }
 
 /// Unidade federativa com o código do IBGE (`cUF`).
@@ -246,6 +256,17 @@ impl FaixaInutilizacao {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 0014, R3: aspas curvas, euro, tabulação e NBSP ficam fora; acentos até `ÿ` passam.
+    #[test]
+    fn primeiro_fora_do_tstring_nomeia_o_caractere() {
+        assert_eq!(primeiro_fora_do_tstring("Pedido 123; ação é ÿ"), None);
+        assert_eq!(primeiro_fora_do_tstring("A \u{201C}B\u{201D} €"), Some('\u{201C}'));
+        assert_eq!(primeiro_fora_do_tstring("preço 10 €"), Some('€'));
+        assert_eq!(primeiro_fora_do_tstring("a\tb"), Some('\t'));
+        assert_eq!(primeiro_fora_do_tstring("a\u{A0}b"), Some('\u{A0}'));
+        assert_eq!(primeiro_fora_do_tstring("a\u{7F}"), Some('\u{7F}'));
+    }
 
     #[test]
     fn uf_sp_tem_codigo_35() {

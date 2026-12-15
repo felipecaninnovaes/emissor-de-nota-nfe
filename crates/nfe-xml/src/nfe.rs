@@ -44,6 +44,28 @@ pub fn frase_do_credito_simples(credito_centavos: u64, p_cred_sn_e4: u32) -> Str
     )
 }
 
+/// Tamanho máximo, em caracteres, do texto digitado em `infCpl` (spec 0014, R3). A parte automática
+/// (menção e frase do crédito) não passa de 300, então o `infCpl` cabe nos 5.000 do XSD.
+pub const MAX_INFORMACOES_COMPLEMENTARES: usize = 4_500;
+
+/// O `infCpl` da nota (spec 0014, R4): as partes que existirem, nesta ordem e separadas por `"; "`.
+/// São a menção do Simples (só com CRT 1; spec 0007, R10; spec 0013, R13), a frase do crédito (com
+/// item de CSOSN 101 e o `pCredSN`; spec 0013, R12) e o texto digitado. `None` sem nenhuma parte.
+/// A revisão do app usa esta função, então mostra o mesmo texto do XML.
+pub fn texto_inf_cpl(d: &DadosNfe, valores: &Valores) -> Option<String> {
+    let mut partes: Vec<String> = Vec::new();
+    if d.emitente.crt == Crt::SimplesNacional {
+        partes.push(MENCAO_SIMPLES_NACIONAL.to_owned());
+        if let Some(p) = d.p_cred_sn_e4
+            && d.itens.iter().any(|it| it.icms == IcmsItem::Simples(Csosn::ComCredito))
+        {
+            partes.push(frase_do_credito_simples(valores.v_cred_sn, p));
+        }
+    }
+    partes.extend(d.informacoes_complementares.clone());
+    (!partes.is_empty()).then(|| partes.join("; "))
+}
+
 /// Centavos em reais com separador de milhar e vírgula (123456 → "1.234,56").
 fn reais_br(v: u64) -> String {
     let inteiro = (v / 100).to_string();
@@ -367,6 +389,8 @@ pub struct DadosNfe {
     pub versao_aplicativo: String,
     /// `pCredSN` do emitente do Simples, exigido quando algum item tem CSOSN 101 (spec 0013, R15).
     pub p_cred_sn_e4: Option<u32>,
+    /// Texto digitado pela pessoa, já normalizado (spec 0014, R2): vai no fim do `infCpl`.
+    pub informacoes_complementares: Option<String>,
 }
 
 impl DadosNfe {
@@ -680,6 +704,16 @@ fn validar_endereco(e: &Endereco) -> Result<(), NfeInvalida> {
 
 fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     texto("natOp", &d.natureza_operacao)?;
+    // O app já normalizou e validou (spec 0014, R3); aqui é a defesa do leiaute.
+    if let Some(t) = &d.informacoes_complementares {
+        texto("infCpl", t)?;
+        if t.chars().count() > MAX_INFORMACOES_COMPLEMENTARES {
+            return Err(NfeInvalida::Formato {
+                campo: "infCpl",
+                esperado: "texto digitado com até 4.500 caracteres",
+            });
+        }
+    }
     if d.ambiente == Ambiente::Producao {
         // Em homologação o nome não vai na nota; em Produção é o `xNome` (TString de 2 a 60).
         texto("xNome do destinatário", &d.destinatario.nome)?;
@@ -1167,16 +1201,8 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     x.fechar("detPag");
     x.fechar("pag");
 
-    // A menção do Simples só com CRT 1 (spec 0007, R10; spec 0013, R13), mais a frase do crédito
-    // com item de CSOSN 101 (R12).
-    if em.crt == Crt::SimplesNacional {
-        let mut info = MENCAO_SIMPLES_NACIONAL.to_owned();
-        if let Some(p) = d.p_cred_sn_e4
-            && d.itens.iter().any(|it| it.icms == IcmsItem::Simples(Csosn::ComCredito))
-        {
-            info.push_str("; ");
-            info.push_str(&frase_do_credito_simples(valores.v_cred_sn, p));
-        }
+    // Menção do Simples, frase do crédito e texto digitado (spec 0014, R4); sem nenhum, sem `infAdic`.
+    if let Some(info) = texto_inf_cpl(d, &valores) {
         x.abrir("infAdic");
         x.campo("infCpl", info);
         x.fechar("infAdic");
@@ -1262,6 +1288,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
         consumidor_final: true,
         versao_aplicativo: "nfe-poc 0.1.0".into(),
         p_cred_sn_e4: None,
+        informacoes_complementares: None,
     }
 }
 
@@ -2359,5 +2386,147 @@ mod tests {
             let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
             Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
         }
+    }
+
+    /// O `infCpl` do XML, sem as tags.
+    fn inf_cpl(xml: &str) -> Option<&str> {
+        let inicio = xml.find("<infCpl>")? + "<infCpl>".len();
+        let fim = xml.find("</infCpl>")?;
+        Some(&xml[inicio..fim])
+    }
+
+    fn com_texto(mut d: DadosNfe, texto: &str) -> DadosNfe {
+        d.informacoes_complementares = Some(texto.into());
+        d
+    }
+
+    /// CRT 1 com item 101, `pCredSN` 1,25% e o texto.
+    fn credito_com_texto(texto: &str) -> DadosNfe {
+        let mut d = com_texto(dados_de_exemplo(), texto);
+        d.itens[0].icms = IcmsItem::Simples(Csosn::ComCredito);
+        d.p_cred_sn_e4 = Some(12_500);
+        d
+    }
+
+    /// Texto de 4.500 caracteres com acentos (spec 0014, CA6).
+    fn texto_no_limite() -> String {
+        let t = format!("{}Ação5", "Ação ".repeat(899));
+        assert_eq!(t.chars().count(), MAX_INFORMACOES_COMPLEMENTARES);
+        t
+    }
+
+    /// Spec 0014, CA1: CRT 1, sem item 101: a menção e o texto.
+    #[test]
+    fn ca1_inf_cpl_mencao_e_texto() {
+        let d = com_texto(dados_de_exemplo(), "Pedido 123");
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert_eq!(
+            inf_cpl(&xml),
+            Some(format!("{MENCAO_SIMPLES_NACIONAL}; Pedido 123").as_str())
+        );
+        let valores = calcular_valores(&d).unwrap();
+        assert_eq!(texto_inf_cpl(&d, &valores).as_deref(), inf_cpl(&xml));
+    }
+
+    /// Spec 0014, CA2: CRT 1 com item 101: menção, frase do crédito e texto.
+    #[test]
+    fn ca2_inf_cpl_mencao_credito_e_texto() {
+        let xml = gerar_nfe(&credito_com_texto("Entrega em 10 dias")).unwrap().xml;
+        let frase = frase_do_credito_simples(125, 12_500);
+        assert_eq!(
+            inf_cpl(&xml),
+            Some(format!("{MENCAO_SIMPLES_NACIONAL}; {frase}; Entrega em 10 dias").as_str())
+        );
+    }
+
+    /// Spec 0014, CA3: CRT 3 com texto: `infAdic` só com ele, entre `pag` e `infRespTec`; sem
+    /// texto, sem `infAdic`.
+    #[test]
+    fn ca3_inf_cpl_regime_normal_so_com_texto() {
+        let d = com_texto(normal(CstIcms::Integral, Some(180_000), None, None), "Contrato 7/2026");
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert_eq!(
+            xml.matches("</pag><infAdic><infCpl>Contrato 7/2026</infCpl></infAdic><infRespTec>")
+                .count(),
+            1,
+            "{xml}"
+        );
+        assert!(!xml.contains(MENCAO_SIMPLES_NACIONAL));
+        let sem = normal(CstIcms::Integral, Some(180_000), None, None);
+        let valores = calcular_valores(&sem).unwrap();
+        assert_eq!(texto_inf_cpl(&sem, &valores), None);
+        assert!(!gerar_nfe(&sem).unwrap().xml.contains("<infAdic>"));
+    }
+
+    /// Spec 0014, CA8: o texto sai pelo escape do gerador.
+    #[test]
+    fn ca8_inf_cpl_com_escape() {
+        let xml = gerar_nfe(&com_texto(dados_de_exemplo(), "A & B <C>")).unwrap().xml;
+        assert_eq!(
+            inf_cpl(&xml),
+            Some(format!("{MENCAO_SIMPLES_NACIONAL}; A &amp; B &lt;C&gt;").as_str())
+        );
+    }
+
+    /// Spec 0014, R3: o gerador também recusa texto fora do `TString` ou longo demais.
+    #[test]
+    fn inf_cpl_fora_do_leiaute_recusado() {
+        for ruim in ["", " A", "preço 10 €", "linha 1\nlinha 2"] {
+            assert!(
+                matches!(
+                    gerar_nfe(&com_texto(dados_de_exemplo(), ruim)),
+                    Err(NfeInvalida::Texto("infCpl"))
+                ),
+                "{ruim:?}"
+            );
+        }
+        let longo = format!("{}x", texto_no_limite());
+        assert!(matches!(
+            gerar_nfe(&com_texto(dados_de_exemplo(), &longo)),
+            Err(NfeInvalida::Formato { campo: "infCpl", .. })
+        ));
+        assert!(gerar_nfe(&credito_com_texto(&texto_no_limite())).is_ok());
+    }
+
+    /// Spec 0014, CA1, CA2, CA3, CA6 e CA8: o `infCpl` com o texto valida no XSD do PL_010h.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_inf_cpl() {
+        for dados in [
+            com_texto(dados_de_exemplo(), "Pedido 123"),
+            credito_com_texto("Entrega em 10 dias"),
+            com_texto(normal(CstIcms::Integral, Some(180_000), None, None), "Contrato 7/2026"),
+            credito_com_texto(&texto_no_limite()),
+            com_texto(dados_de_exemplo(), "A & B <C>"),
+        ] {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao().validar(&assinado, Esquema::NFe).unwrap();
+        }
+    }
+
+    /// Spec 0014, CA8: a NF-e com `&`, `<` e `>` no `infCpl` tem a assinatura conferida por uma
+    /// implementação independente (xmlsec1).
+    #[test]
+    #[ignore = "requer xmlsec1 no PATH"]
+    fn assinatura_do_inf_cpl_confere_com_xmlsec1() {
+        let dir = std::env::temp_dir().join("nfe-xml-xmlsec1-infcpl");
+        std::fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join("nfe-assinada.xml");
+        let assinado = gerar_nfe(&com_texto(dados_de_exemplo(), "A & B <C>"))
+            .unwrap()
+            .assinar(&certificado())
+            .unwrap();
+        std::fs::write(&arquivo, assinado).unwrap();
+        let saida = std::process::Command::new("xmlsec1")
+            .args([
+                "--verify",
+                "--insecure",
+                "--id-attr:Id",
+                "http://www.portalfiscal.inf.br/nfe:infNFe",
+            ])
+            .arg(&arquivo)
+            .output()
+            .unwrap();
+        assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
     }
 }

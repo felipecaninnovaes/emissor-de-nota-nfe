@@ -330,6 +330,8 @@ impl Config {
             consumidor_final: self.consumidor_final,
             versao_aplicativo: concat!("nfe-poc ", env!("CARGO_PKG_VERSION")).to_string(),
             p_cred_sn_e4: None,
+            // A CLI continua só com a parte automática do `infCpl` (spec 0014).
+            informacoes_complementares: None,
         })
     }
 

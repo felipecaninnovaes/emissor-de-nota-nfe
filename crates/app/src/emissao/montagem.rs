@@ -513,6 +513,7 @@ pub fn montar(
         consumidor_final: formulario.consumidor_final,
         versao_aplicativo: format!("emissor-nfe {}", env!("CARGO_PKG_VERSION")),
         p_cred_sn_e4: empresa.p_cred_sn_e4,
+        informacoes_complementares: None,
     };
     // O gerador confere o resto do leiaute; erro aqui não reserva número.
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
