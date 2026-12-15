@@ -78,6 +78,10 @@ pub struct FormularioEmpresa {
     /// R15).
     #[serde(default)]
     pub credito_icms_simples: Option<String>,
+    /// Emitir sem o grupo IBS/CBS durante a dispensa do Simples (spec 0015, R1); desligada no
+    /// formulário antigo, sem o campo.
+    #[serde(default)]
+    pub dispensa_ibs_cbs_simples: bool,
 }
 
 /// Campo do `pCredSN` nos erros.
@@ -99,6 +103,9 @@ pub struct NovaEmpresa {
     pub p_cbs_sn_e4: Option<u32>,
     /// `pCredSN`, em décimos de milésimo de ponto percentual (1,25% = 12500).
     pub p_cred_sn_e4: Option<u32>,
+    /// Emitir sem o grupo IBS/CBS durante a dispensa do Simples (spec 0015). Gravada como veio,
+    /// mesmo com outro CRT: a emissão só a usa com CRT 1.
+    pub dispensa_ibs_cbs_sn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -124,6 +131,8 @@ pub struct Empresa {
     pub p_cred_sn_e4: Option<u32>,
     /// Última mudança do `pCredSN` (RFC 3339 em UTC).
     pub p_cred_sn_alterado_em: Option<String>,
+    /// Emitir sem o grupo IBS/CBS durante a dispensa do Simples (spec 0015, R1).
+    pub dispensa_ibs_cbs_sn: bool,
 }
 
 pub(crate) fn erro(campo: &'static str, motivo: impl Into<String>) -> ErroCadastro {
@@ -224,6 +233,7 @@ impl NovaEmpresa {
                 f.aliquota_cbs_simples.as_deref().unwrap_or(""),
             )?,
             p_cred_sn_e4: aliquota_e4_opcional(CAMPO_PCREDSN, f.credito_icms_simples.as_deref().unwrap_or(""))?,
+            dispensa_ibs_cbs_sn: f.dispensa_ibs_cbs_simples,
         })
     }
 }
@@ -231,7 +241,7 @@ impl NovaEmpresa {
 const SELECT_EMPRESA: &str = "SELECT e.id, p.documento, p.nome, p.nome_fantasia, p.logradouro, p.numero,
     p.complemento, p.bairro, p.codigo_municipio, p.municipio, p.uf, p.cep, p.telefone, p.email, e.ie, e.crt,
     e.ambiente, e.ativa, e.p_ibs_sn_e4, e.p_cbs_sn_e4, e.aliquotas_sn_alteradas_em, e.p_cred_sn_e4,
-    e.p_cred_sn_alterado_em
+    e.p_cred_sn_alterado_em, e.dispensa_ibs_cbs_sn
     FROM empresa e JOIN pessoa p ON p.id = e.pessoa_id";
 
 pub(crate) fn invalido(campo: &str, e: impl std::fmt::Display) -> ErroBanco {
@@ -275,6 +285,7 @@ fn empresa_de(r: &SqliteRow) -> Resultado<Empresa> {
         aliquotas_sn_alteradas_em: r.get(20),
         p_cred_sn_e4: aliquota_de(r, 21, "p_cred_sn_e4")?,
         p_cred_sn_alterado_em: r.get(22),
+        dispensa_ibs_cbs_sn: r.get(23),
     })
 }
 
@@ -337,8 +348,8 @@ impl Banco {
         let pessoa_id = gravar_pessoa(&mut tx, nova).await?;
         let id: i64 = sqlx::query(
             "INSERT INTO empresa (pessoa_id, ie, crt, ambiente, criado_em, p_ibs_sn_e4, p_cbs_sn_e4,
-                 aliquotas_sn_alteradas_em, p_cred_sn_e4, p_cred_sn_alterado_em)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                 aliquotas_sn_alteradas_em, p_cred_sn_e4, p_cred_sn_alterado_em, dispensa_ibs_cbs_sn)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(pessoa_id)
         .bind(nova.ie.as_str())
@@ -350,6 +361,7 @@ impl Banco {
         .bind((nova.p_ibs_sn_e4.is_some() || nova.p_cbs_sn_e4.is_some()).then(|| data_gravada(momento)))
         .bind(nova.p_cred_sn_e4)
         .bind(nova.p_cred_sn_e4.is_some().then(|| data_gravada(momento)))
+        .bind(nova.dispensa_ibs_cbs_sn)
         .fetch_one(&mut *tx)
         .await?
         .get(0);
@@ -413,7 +425,7 @@ impl Banco {
         };
         sqlx::query(
             "UPDATE empresa SET ie = ?, crt = ?, p_ibs_sn_e4 = ?, p_cbs_sn_e4 = ?, aliquotas_sn_alteradas_em = ?,
-                 p_cred_sn_e4 = ?, p_cred_sn_alterado_em = ?
+                 p_cred_sn_e4 = ?, p_cred_sn_alterado_em = ?, dispensa_ibs_cbs_sn = ?
              WHERE id = ?",
         )
         .bind(dados.ie.as_str())
@@ -423,6 +435,7 @@ impl Banco {
         .bind(alteradas_em)
         .bind(dados.p_cred_sn_e4)
         .bind(credito_alterado_em)
+        .bind(dados.dispensa_ibs_cbs_sn)
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -432,7 +445,12 @@ impl Banco {
             (false, true) => "dados cadastrais e crédito do ICMS no Simples",
             (true, true) => "dados cadastrais, alíquotas e crédito do ICMS no Simples",
         };
-        auditar_em(&mut tx, "empresa_atualizada", id, detalhe).await?;
+        let detalhe = match (atual.dispensa_ibs_cbs_sn, dados.dispensa_ibs_cbs_sn) {
+            (false, true) => format!("{detalhe}; dispensa do IBS/CBS no Simples ligada"),
+            (true, false) => format!("{detalhe}; dispensa do IBS/CBS no Simples desligada"),
+            _ => detalhe.to_owned(),
+        };
+        auditar_em(&mut tx, "empresa_atualizada", id, &detalhe).await?;
         tx.commit().await?;
         self.empresa(id).await
     }

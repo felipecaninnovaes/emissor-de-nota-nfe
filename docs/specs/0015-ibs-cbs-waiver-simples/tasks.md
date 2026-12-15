@@ -14,10 +14,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `nfe::tests::dispensa_simples_sem_o_grupo` (CA5: dois itens, sem `IBSCBS`, `IBSCBSTot` e `cAtivSN`; CRT 1 sem `tpRegimeIBSCBS`; `vNF` = soma; `infCpl`), `nfe::tests::dispensa_simples_so_com_crt_1`, `nfe::tests::dispensa_simples_ignora_a_classificacao`, `nfe::tests::dispensa_simples_com_informacoes_complementares` (R4 com o `infCpl` da spec 0014), `nfe::tests::valida_no_xsd_oficial_dispensa_simples` (`#[ignore]`)
   - Verificar: `just test -p nfe-xml dispensa` e `just test-xml`
 
-- [ ] **T3** — Opção no emitente (migração 0014)
+- [x] **T3** — Opção no emitente (migração 0014)
   - Requisitos: R1 (banco)
   - Arquivos: `crates/nfe-db/migrations/0014_dispensa_simples.sql`, `crates/nfe-db/src/empresas.rs`, `crates/nfe-db/tests/empresas.rs`, `crates/nfe-db/tests/migracao_dispensa.rs` (novo)
-  - Teste: `migracao_dispensa::emitentes_gravados_ficam_desligados` (CA1), `empresas::dispensa_comeca_desligada_e_persiste` (CA1)
+  - Teste: `migracao_dispensa::emitentes_gravados_ficam_desligados` (CA1), `empresas::dispensa_comeca_desligada_e_persiste` (CA1), `empresas::formulario_sem_o_campo_vale_desligado`
   - Verificar: `just test -p nfe-db dispensa`
 
 - [ ] **T4** — Regra da dispensa e montagem da nota
@@ -47,3 +47,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: o `match` exaustivo de `montagem.rs` já ganhou o braço da variante nova (a linha `IBS_CBS_NAO_INFORMADO` de R6), para o commit compilar; os testes dela ficam na T4.
+- T3: a mudança da opção entra no detalhe da auditoria ("dispensa do IBS/CBS no Simples ligada/desligada"), por mudar o conteúdo fiscal das notas.

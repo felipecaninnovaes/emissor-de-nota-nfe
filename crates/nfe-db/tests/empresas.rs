@@ -406,3 +406,51 @@ async fn crt_2_e_4_salvam() {
         assert_eq!(e.crt.codigo(), crt);
     }
 }
+
+/// Spec 0015, CA1: o emitente novo começa sem a dispensa; ligada e salva, continua ligada ao
+/// reabrir, e fica gravada mesmo com outro CRT (sem efeito na emissão).
+#[tokio::test]
+async fn dispensa_comeca_desligada_e_persiste() {
+    let banco = Banco::em_memoria().await.unwrap();
+    let e = banco.cadastrar_empresa(&nova(formulario())).await.unwrap();
+    assert!(!e.dispensa_ibs_cbs_sn);
+    let ligada = FormularioEmpresa {
+        dispensa_ibs_cbs_simples: true,
+        ..formulario()
+    };
+    let e = banco.atualizar_empresa(e.id, &nova(ligada.clone())).await.unwrap();
+    assert!(e.dispensa_ibs_cbs_sn);
+    let ultima = banco.auditoria(1).await.unwrap().remove(0);
+    assert_eq!(
+        ultima.3.as_deref(),
+        Some("dados cadastrais; dispensa do IBS/CBS no Simples ligada")
+    );
+    assert!(banco.empresa(e.id).await.unwrap().dispensa_ibs_cbs_sn);
+    let crt3 = banco
+        .atualizar_empresa(e.id, &nova(FormularioEmpresa { crt: 3, ..ligada }))
+        .await
+        .unwrap();
+    assert!(crt3.dispensa_ibs_cbs_sn);
+    let desligada = banco.atualizar_empresa(e.id, &nova(formulario())).await.unwrap();
+    assert!(!desligada.dispensa_ibs_cbs_sn);
+    // Cadastrada já ligada.
+    let outra = banco
+        .cadastrar_empresa(&nova(FormularioEmpresa {
+            cnpj: "12.abc.345/01de-35".into(),
+            dispensa_ibs_cbs_simples: true,
+            ..formulario()
+        }))
+        .await
+        .unwrap();
+    assert!(outra.dispensa_ibs_cbs_sn);
+}
+
+/// Spec 0015, R1: o formulário antigo (sem o campo) vale como desligado.
+#[test]
+fn formulario_sem_o_campo_vale_desligado() {
+    let json = serde_json::to_value(formulario()).unwrap();
+    let mut objeto = json.as_object().unwrap().clone();
+    objeto.remove("dispensaIbsCbsSimples");
+    let f: FormularioEmpresa = serde_json::from_value(objeto.into()).unwrap();
+    assert!(!f.dispensa_ibs_cbs_simples);
+}
