@@ -8,10 +8,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — Variante sem o grupo no gerador
+- [x] **T2** — Variante sem o grupo no gerador
   - Requisitos: R4, R5 (gerador)
   - Arquivos: `crates/nfe-xml/src/nfe.rs`
-  - Teste: `nfe::tests::dispensa_simples_sem_o_grupo` (CA5: dois itens, sem `IBSCBS`, `IBSCBSTot` e `cAtivSN`; CRT 1 sem `tpRegimeIBSCBS`; `vNF` = soma; `infCpl`), `nfe::tests::dispensa_simples_so_com_crt_1`, `nfe::tests::dispensa_simples_ignora_cst_200`, `nfe::tests::valida_no_xsd_oficial_dispensa_simples` (`#[ignore]`)
+  - Teste: `nfe::tests::dispensa_simples_sem_o_grupo` (CA5: dois itens, sem `IBSCBS`, `IBSCBSTot` e `cAtivSN`; CRT 1 sem `tpRegimeIBSCBS`; `vNF` = soma; `infCpl`), `nfe::tests::dispensa_simples_so_com_crt_1`, `nfe::tests::dispensa_simples_ignora_a_classificacao`, `nfe::tests::dispensa_simples_com_informacoes_complementares` (R4 com o `infCpl` da spec 0014), `nfe::tests::valida_no_xsd_oficial_dispensa_simples` (`#[ignore]`)
   - Verificar: `just test -p nfe-xml dispensa` e `just test-xml`
 
 - [ ] **T3** — Opção no emitente (migração 0014)
@@ -46,3 +46,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: o `match` exaustivo de `montagem.rs` já ganhou o braço da variante nova (a linha `IBS_CBS_NAO_INFORMADO` de R6), para o commit compilar; os testes dela ficam na T4.

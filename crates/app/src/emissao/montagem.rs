@@ -45,6 +45,9 @@ pub const SEM_CREDITO_DO_SIMPLES: &str = "informe o percentual de crédito do IC
 pub const SEM_DIFAL: &str =
     "venda para consumidor final não contribuinte de outra UF exige DIFAL, que o app ainda não tem";
 
+/// Linha da revisão da nota sem o grupo IBS/CBS (spec 0015, R6).
+pub const IBS_CBS_NAO_INFORMADO: &str = "IBS/CBS: não informado (dispensa do Simples Nacional)";
+
 pub use crate::emissao::regras::{CRT_SEM_EMISSAO, REGIME_NORMAL_SO_EM_2027};
 
 /// Uma linha de item da emissão (spec 0004, R3).
@@ -414,6 +417,7 @@ fn tributos(
                 reais(valores.v_cbs)
             ),
         ]),
+        TributacaoIbsCbs::DispensaSimples => linhas.push(IBS_CBS_NAO_INFORMADO.to_owned()),
     }
     // O item imune (CST 410) não tem base nem valor de IBS/CBS (spec 0013, R18).
     if imunes > 0 {
@@ -594,7 +598,9 @@ pub fn montar(
         TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
             .into_iter()
             .collect(),
-        TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => Vec::new(),
+        TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) | TributacaoIbsCbs::DispensaSimples => {
+            Vec::new()
+        }
     };
     if com_credito {
         avisos.extend(aviso_de_pcredsn_antigo(

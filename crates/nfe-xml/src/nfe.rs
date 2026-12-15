@@ -347,6 +347,9 @@ pub enum TributacaoIbsCbs {
     /// Grupo `gIBSCBS` do regime regular de 2027, com a base sem o ICMS (spec 0013, R19). Só com
     /// CRT 3.
     Regular2027(AliquotasIbsCbs),
+    /// Sem o grupo: nem `IBSCBS` nos itens, nem `IBSCBSTot`, nem `cAtivSN`, durante a dispensa do
+    /// Simples (spec 0015). Só com CRT 1; a classificação do IBS/CBS dos itens é ignorada.
+    DispensaSimples,
 }
 
 /// Código de Segurança do Responsável Técnico, para as UFs que exigem.
@@ -511,6 +514,7 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
             ("pCBS", ib.p_cbs_e4),
         ],
         TributacaoIbsCbs::Simples(sn) => &[("pIBSSN", sn.p_ibs_sn_e4), ("pCBSSN", sn.p_cbs_sn_e4)],
+        TributacaoIbsCbs::DispensaSimples => &[],
     };
     for &(campo, aliquota) in aliquotas {
         if aliquota > MAX_ALIQUOTA_E4 {
@@ -527,6 +531,11 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
             return Err(NfeInvalida::ValorZero);
         }
         let icms = calcular_icms(n + 1, it, v_prod, d.p_cred_sn_e4)?;
+        // Sem o grupo (spec 0015), o item não tem base nem valores de IBS/CBS.
+        if matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
+            itens.push(icms);
+            continue;
+        }
         let reducao = reducao_ibs_cbs(n + 1, &it.ibs_cbs)?;
         // O item imune (410) não tem base nem valores, e fica fora dos totais (R18).
         if it.ibs_cbs.cst == CstIbsCbs::Imunidade {
@@ -555,6 +564,7 @@ pub fn calcular_valores(d: &DadosNfe) -> Result<Valores, NfeInvalida> {
                 v_cbs: aplicar_aliquota(base, sn.p_cbs_sn_e4),
                 ..icms
             },
+            TributacaoIbsCbs::DispensaSimples => icms,
         };
         itens.push(item);
     }
@@ -741,7 +751,7 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
     }
     let regime_ok = match d.tributacao {
         TributacaoIbsCbs::AnoTeste2026(_) => true,
-        TributacaoIbsCbs::Simples(_) => d.emitente.crt == Crt::SimplesNacional,
+        TributacaoIbsCbs::Simples(_) | TributacaoIbsCbs::DispensaSimples => d.emitente.crt == Crt::SimplesNacional,
         TributacaoIbsCbs::Regular2027(_) => d.emitente.crt == Crt::RegimeNormal,
     };
     if !regime_ok {
@@ -797,6 +807,10 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
                 item: n,
                 crt: d.emitente.crt.codigo(),
             });
+        }
+        // Sem o grupo (spec 0015, R5), a classificação do item não vai no XML.
+        if matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
+            continue;
         }
         let c = &item.ibs_cbs;
         let class_trib = c.c_class_trib.as_str();
@@ -1119,6 +1133,12 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.campo("vCOFINS", &zero);
         x.fechar("COFINSOutr");
         x.fechar("COFINS");
+        // Sem o grupo na dispensa do Simples (spec 0015, R4).
+        if matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
+            x.fechar("imposto");
+            x.fechar("det");
+            continue;
+        }
         let c = &it.ibs_cbs;
         x.abrir("IBSCBS");
         x.campo("CST", c.cst.codigo());
@@ -1130,6 +1150,7 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
                     escrever_gibscbs(&mut x, ib, reducao_ibs_cbs(n + 1, c)?, v);
                 }
                 TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
+                TributacaoIbsCbs::DispensaSimples => unreachable!("o item da dispensa sai antes do IBSCBS"),
             }
         }
         x.fechar("IBSCBS");
@@ -1161,21 +1182,25 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
     // Em 2026 o IBS e a CBS são informativos e não somam ao vNF.
     x.campo("vNF", centavos(valores.v_prod));
     x.fechar("ICMSTot");
-    x.abrir("IBSCBSTot");
-    x.campo("vBCIBSCBS", centavos(valores.v_bc_ibs_cbs));
-    match &d.tributacao {
-        TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => {
-            escrever_totais_ibs_cbs(&mut x, &valores)
+    // Sem o grupo na dispensa do Simples (spec 0015, R4); o `IBSCBSTot` é opcional no XSD.
+    if !matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
+        x.abrir("IBSCBSTot");
+        x.campo("vBCIBSCBS", centavos(valores.v_bc_ibs_cbs));
+        match &d.tributacao {
+            TributacaoIbsCbs::AnoTeste2026(_) | TributacaoIbsCbs::Regular2027(_) => {
+                escrever_totais_ibs_cbs(&mut x, &valores)
+            }
+            // Só o total do Simples, soma dos itens (rejeições 1275, 1276, 1277 e 1284).
+            TributacaoIbsCbs::Simples(_) => {
+                x.abrir("gTribSN");
+                x.campo("vIBSSN", centavos(valores.v_ibs));
+                x.campo("vCBSSN", centavos(valores.v_cbs));
+                x.fechar("gTribSN");
+            }
+            TributacaoIbsCbs::DispensaSimples => {}
         }
-        // Só o total do Simples, soma dos itens (rejeições 1275, 1276, 1277 e 1284).
-        TributacaoIbsCbs::Simples(_) => {
-            x.abrir("gTribSN");
-            x.campo("vIBSSN", centavos(valores.v_ibs));
-            x.campo("vCBSSN", centavos(valores.v_cbs));
-            x.fechar("gTribSN");
-        }
+        x.fechar("IBSCBSTot");
     }
-    x.fechar("IBSCBSTot");
     x.fechar("total");
 
     x.abrir("transp");
@@ -1473,6 +1498,13 @@ mod tests {
         d
     }
 
+    /// Nota de exemplo sem o grupo IBS/CBS, na dispensa do Simples (spec 0015).
+    fn dispensa() -> DadosNfe {
+        let mut d = dados_de_exemplo();
+        d.tributacao = TributacaoIbsCbs::DispensaSimples;
+        d
+    }
+
     /// Nota com `n` itens de 1 × R$ 1,00 (códigos 1 a n).
     fn com_itens(n: usize) -> DadosNfe {
         let mut d = dados_de_exemplo();
@@ -1674,6 +1706,51 @@ mod tests {
         assert!(gerar_nfe(&d).unwrap().xml.contains("<cAtivSN>90</cAtivSN>"));
         // Sem o Simples, não há `cAtivSN`.
         assert!(!gerar_nfe(&dados_de_exemplo()).unwrap().xml.contains("cAtivSN"));
+    }
+
+    /// Spec 0015, CA5: dois itens sem `IBSCBS`, `IBSCBSTot` e `cAtivSN`; o resto como hoje.
+    #[test]
+    fn dispensa_simples_sem_o_grupo() {
+        let mut d = dispensa();
+        d.itens = vec![item("1", 20_000, 500_000), item("2", 10_000, 123_456)];
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(!xml.contains("IBSCBS"), "{xml}");
+        assert!(!xml.contains("cAtivSN"));
+        assert!(!xml.contains("gTribSN"));
+        assert!(xml.contains("<IE>111111111119</IE><CRT>1</CRT></emit>"));
+        assert!(!xml.contains("tpRegimeIBSCBS"));
+        assert_eq!(xml.matches("<CSOSN>102</CSOSN>").count(), 2);
+        assert_eq!(xml.matches("<PISOutr><CST>49</CST>").count(), 2);
+        assert_eq!(xml.matches("<COFINSOutr><CST>49</CST>").count(), 2);
+        assert!(xml.contains("<indTot>1</indTot></prod><imposto>"));
+        assert!(xml.contains("<vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det>"));
+        // 2 × 50,00 + 1 × 12,3456 → 100,00 + 12,35.
+        assert!(xml.contains("<vNF>112.35</vNF></ICMSTot></total>"), "{xml}");
+        assert!(xml.contains(&format!("<infCpl>{MENCAO_SIMPLES_NACIONAL}</infCpl>")));
+        let valores = calcular_valores(&d).unwrap();
+        assert_eq!(valores.v_prod, 11_235);
+        assert_eq!((valores.v_bc_ibs_cbs, valores.v_ibs, valores.v_cbs), (0, 0, 0));
+    }
+
+    /// Spec 0015, R4: a nota sem o grupo é só do CRT 1.
+    #[test]
+    fn dispensa_simples_so_com_crt_1() {
+        let mut d = regular_2027();
+        d.tributacao = TributacaoIbsCbs::DispensaSimples;
+        assert!(matches!(gerar_nfe(&d), Err(NfeInvalida::TributacaoDoRegime(3))));
+    }
+
+    /// Spec 0015, R5: sem o grupo, a classificação do produto não entra nem recusa a nota.
+    #[test]
+    fn dispensa_simples_ignora_a_classificacao() {
+        let mut d = dispensa();
+        // CST 200 sem a redução e com o `cClassTrib` de outro CST: com o grupo, seria recusado.
+        d.itens[0].ibs_cbs = ClassificacaoIbsCbs {
+            cst: CstIbsCbs::AliquotaReduzida,
+            ..classificacao(CstIbsCbs::Integral, "000001", None)
+        };
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(!xml.contains("IBSCBS") && !xml.contains("cClassTrib"));
     }
 
     /// Spec 0012, CA5: o valor é arredondado no item e o total é a soma dos itens.
@@ -2528,5 +2605,43 @@ mod tests {
             .output()
             .unwrap();
         assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
+    }
+
+    /// Spec 0015, R4, com a spec 0014: a nota sem o grupo continua com o `infCpl` completo, com a
+    /// menção do Simples, a frase do crédito e o texto digitado.
+    #[test]
+    fn dispensa_simples_com_informacoes_complementares() {
+        let mut d = credito_com_texto("Pedido 123");
+        d.tributacao = TributacaoIbsCbs::DispensaSimples;
+        let xml = gerar_nfe(&d).unwrap().xml;
+        assert!(!xml.contains("IBSCBS"));
+        let frase = frase_do_credito_simples(125, 12_500);
+        assert_eq!(
+            inf_cpl(&xml),
+            Some(format!("{MENCAO_SIMPLES_NACIONAL}; {frase}; Pedido 123").as_str())
+        );
+    }
+
+    /// Spec 0015, CA5: a nota sem o grupo IBS/CBS valida no XSD do PL_010h.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_dispensa_simples() {
+        let mut dois = dispensa();
+        dois.itens = vec![item("1", 20_000, 500_000), item("2", 10_000, 123_456)];
+        let mut producao = dispensa();
+        producao.ambiente = Ambiente::Producao;
+        let mut credito = dispensa();
+        credito.itens[0].icms = IcmsItem::Simples(Csosn::ComCredito);
+        credito.p_cred_sn_e4 = Some(12_500);
+        let mut muitos = com_itens(MAX_ITENS);
+        muitos.tributacao = TributacaoIbsCbs::DispensaSimples;
+        let mut com_texto = credito_com_texto(&texto_no_limite());
+        com_texto.tributacao = TributacaoIbsCbs::DispensaSimples;
+        for dados in [dispensa(), dois, producao, credito, muitos, com_texto] {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao()
+                .validar(&assinado, Esquema::NFe)
+                .unwrap_or_else(|e| panic!("{e}: {assinado}"));
+        }
     }
 }
