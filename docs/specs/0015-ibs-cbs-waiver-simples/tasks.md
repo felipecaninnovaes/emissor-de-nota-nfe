@@ -26,7 +26,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `regras::testes::dispensa_ate_a_meia_noite_de_brasilia` (CA2, CA4), `montagem::tests::linhas_de_tributos_na_dispensa` (CA7), `producao::ca2_dispensa_ate_31_12_em_producao` (CA2), `producao::ca4_dispensa_sem_efeito_no_crt_3` (CA4), `emissao::ca3_dispensa_em_homologacao` (CA3, CA7), `emissao::ca6_dispensa_sem_aliquotas_e_com_cst_200` (CA6), `producao::ca9_dispensa_conferida_na_confirmacao` (CA9), `producao::reenvio_da_dispensa_em_2027` (R3, reenvio)
   - Verificar: `just test -p emissor-nfe dispensa`
 
-- [ ] **T5** — Interface: caixa, dica, detalhe e revisão
+- [x] **T5** — Interface: caixa, dica, detalhe e revisão
   - Requisitos: R1, R6
   - Arquivos: `crates/app/src/comandos.rs`, `crates/app/ui/index.html`, `crates/app/ui/js/empresas.js`, `crates/app/ui/js/detalhe.js`, `crates/app/ui/js/emitir.js`
   - Teste: `comandos::tests::opcoes_trazem_o_fim_da_dispensa`; a tela entra em CA10 (manual)

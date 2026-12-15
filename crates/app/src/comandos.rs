@@ -315,10 +315,11 @@ pub async fn status_sefaz(estado: State<'_, Estado>, empresa_id: i64) -> R<Resul
     status::consultar(&estado, empresa_id, cliente_sefaz).await
 }
 
-/// Formas de pagamento oferecidas na emissão, a natureza sugerida e os códigos de atividade do
-/// Simples do produto (spec 0012, R3).
+/// Formas de pagamento oferecidas na emissão, a natureza sugerida, os códigos de atividade do
+/// Simples do produto (spec 0012, R3) e o fim da dispensa do Simples (spec 0015).
 #[tauri::command]
 pub fn opcoes_emissao() -> serde_json::Value {
+    let fim_dispensa = emissor_nfe::emissao::regras::fim_da_dispensa_do_simples();
     serde_json::json!({
         "formasPagamento": montagem::FORMAS_DE_PAGAMENTO
             .iter()
@@ -330,6 +331,11 @@ pub fn opcoes_emissao() -> serde_json::Value {
             .map(|a| serde_json::json!({ "codigo": a.codigo(), "texto": a.descricao() }))
             .collect::<Vec<_>>(),
         "tributacao": opcoes_tributacao(),
+        // Spec 0015, R1 e R2: o fim da dispensa do Simples no app, para a dica da opção.
+        "dispensaSimples": {
+            "fim": fim_dispensa.to_rfc3339(),
+            "ultimoDia": (fim_dispensa - chrono::TimeDelta::seconds(1)).format("%d/%m/%Y").to_string(),
+        },
         // Spec 0013, R13: com CRT 2 ou 4, o cadastro do emitente mostra o aviso junto do campo.
         "crts": (1..=4u8)
             .filter_map(|c| nfe_core::Crt::parse(c).ok())
@@ -676,5 +682,13 @@ mod tests {
             .collect();
         let aviso = Some("o app ainda não emite com este CRT");
         assert_eq!(avisos, [(1, None), (2, aviso), (3, None), (4, aviso)]);
+    }
+
+    /// Spec 0015, R1: a dica da opção mostra o fim da dispensa no app, lido da constante.
+    #[test]
+    fn opcoes_trazem_o_fim_da_dispensa() {
+        let d = &opcoes_emissao()["dispensaSimples"];
+        assert_eq!(d["fim"], "2027-01-01T00:00:00-03:00");
+        assert_eq!(d["ultimoDia"], "31/12/2026");
     }
 }

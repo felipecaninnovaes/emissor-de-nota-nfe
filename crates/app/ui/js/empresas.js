@@ -118,10 +118,12 @@ export function abrirFormulario(e) {
       creditoIcmsSimples: aliquotaEmTexto(e.p_cred_sn_e4),
     };
     for (const [k, v] of Object.entries(valores)) campo(k).value = v;
+    campo("dispensaIbsCbsSimples").checked = !!e.dispensa_ibs_cbs_sn;
     for (const nome of ["cep", "telefone"]) aplicarMascara(campo(nome));
   }
   mostrarMunicipio(e?.endereco.municipio);
   avisarCrt();
+  mostrarDispensa();
   abrirDialogo($("#dlg-empresa"), { erro: $("#erro-empresa"), mapa: CAMPOS_EMPRESA, salvar: salvarEmpresa });
 }
 
@@ -153,12 +155,32 @@ const CAMPOS_EMPRESA = {
 
 /** Avisos do CRT vindos do Rust (spec 0013, R13); sem a lista, os de 2 e 4. */
 let avisosCrt = { 2: "o app ainda não emite com este CRT", 4: "o app ainda não emite com este CRT" };
+/** Fim da dispensa do Simples no app, vindo do Rust (spec 0015, R2). */
+let dispensaSimples = null;
 invoke("opcoes_emissao")
   .then((o) => {
     avisosCrt = Object.fromEntries(o.crts.filter((c) => c.aviso).map((c) => [c.codigo, c.aviso]));
+    dispensaSimples = o.dispensaSimples;
     avisarCrt();
+    mostrarDispensa();
   })
   .catch(() => {});
+
+/**
+ * A opção da dispensa só aparece com CRT 1; escondida, continua gravada como está (spec 0015, R1).
+ * A dica diz até quando a dispensa vale no app ou que ela terminou.
+ */
+function mostrarDispensa() {
+  $("#empresa-dispensa-bloco").hidden = campo("crt").value !== "1";
+  const ajuda = $("#empresa-dispensa-ajuda");
+  if (!dispensaSimples) {
+    ajuda.textContent = "Sem o grupo IBS/CBS na nota. A decisão é da contabilidade.";
+  } else if (Date.now() >= Date.parse(dispensaSimples.fim)) {
+    ajuda.textContent = `A dispensa no app terminou em ${dispensaSimples.ultimoDia}: a opção não tem mais efeito, e a nota sai com o IBS/CBS.`;
+  } else {
+    ajuda.textContent = `Vale no app para as notas emitidas até ${dispensaSimples.ultimoDia}; depois, a nota volta a sair com o IBS/CBS. A decisão de usar a dispensa é da contabilidade.`;
+  }
+}
 
 /** Com CRT 2 ou 4, o aviso junto do campo; salvar continua permitido (spec 0013, R13). */
 function avisarCrt() {
@@ -168,6 +190,7 @@ function avisarCrt() {
   el.textContent = aviso ? `${aviso.charAt(0).toUpperCase()}${aviso.slice(1)}.` : "";
 }
 campo("crt").addEventListener("change", avisarCrt);
+campo("crt").addEventListener("change", mostrarDispensa);
 
 function lerFormulario() {
   const texto = (n) => campo(n).value.trim();
@@ -190,6 +213,7 @@ function lerFormulario() {
     aliquotaIbsSimples: opcional("aliquotaIbsSimples"),
     aliquotaCbsSimples: opcional("aliquotaCbsSimples"),
     creditoIcmsSimples: opcional("creditoIcmsSimples"),
+    dispensaIbsCbsSimples: campo("dispensaIbsCbsSimples").checked,
   };
 }
 

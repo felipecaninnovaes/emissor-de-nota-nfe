@@ -549,8 +549,10 @@ function mostrarRevisao(r) {
       ${caixa("Forma de pagamento", esc(r.formaPagamento), 4)}
       ${caixa("Consumidor final", r.consumidorFinal ? "Sim" : "Não", 2)}
       ${caixa("Valor total", `R$ ${esc(reais(r.valorTotalCentavos))}`, 6, "total")}
-      ${caixa("IBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.ibsCentavos))}</span>`, 6)}
-      ${caixa("CBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.cbsCentavos))}</span>`, 6)}
+      ${r.ibsCbsInformado
+        ? caixa("IBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.ibsCentavos))}</span>`, 6) +
+          caixa("CBS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.cbsCentavos))}</span>`, 6)
+        : ""}
       ${crtAtual() === 3
         ? caixa("Base do ICMS (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.icmsBaseCentavos))}</span>`, 6) +
           caixa("ICMS total (soma dos itens)", `<span class="dado">R$ ${esc(reais(r.icmsCentavos))}</span>`, 6)

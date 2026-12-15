@@ -32,7 +32,7 @@ function renderizar() {
     e.aliquotas_sn_alteradas_em ? ` · alteradas em ${data(e.aliquotas_sn_alteradas_em)}` : ""
   } · Crédito do ICMS: ${aliquota(e.p_cred_sn_e4)}${
     e.p_cred_sn_alterado_em ? ` (alterado em ${data(e.p_cred_sn_alterado_em)})` : ""
-  }`;
+  }${e.crt === 1 ? ` · Sem IBS/CBS na dispensa do Simples: ${e.dispensa_ibs_cbs_sn ? "sim" : "não"}` : ""}`;
   const c = e.certificado;
   $("#detalhe-certificado").innerHTML = c
     ? `Ativo: <strong>${esc(c.titular)}</strong>, válido até ${celulaCertificado(c)}`
