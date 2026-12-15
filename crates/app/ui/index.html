@@ -115,6 +115,10 @@
             <div class="c6"><label for="emitir-pagamento">Forma de pagamento</label><select id="emitir-pagamento" name="formaPagamento"></select></div>
             <div class="c6"><label class="linha-check"><input type="checkbox" id="emitir-consumidor" name="consumidorFinal" checked> Venda a consumidor final</label>
               <p class="ajuda" id="emitir-consumidor-ajuda"></p></div>
+            <div class="c12"><label for="emitir-complementares">Informações complementares (opcional)</label>
+              <textarea id="emitir-complementares" name="informacoesComplementares" rows="3" aria-describedby="emitir-complementares-contador emitir-complementares-ajuda"></textarea>
+              <span class="contador" id="emitir-complementares-contador" aria-live="polite"></span>
+              <p class="ajuda" id="emitir-complementares-ajuda">Pedido, entrega, dados bancários ou outra observação. Vai na nota e no DANFE depois do texto automático (como a menção do Simples Nacional), e as quebras de linha viram espaço.</p></div>
           </div>
           <div id="erro-emitir" class="aviso erro" role="alert" hidden></div>
           <div class="acoes"><button type="button" class="botao" id="emitir-limpar">Limpar</button><button class="botao primario" id="emitir-revisar">Revisar</button></div>

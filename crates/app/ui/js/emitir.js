@@ -6,7 +6,7 @@ import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke
 import { crtAtual, emitenteAtual, irPara, ufAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 import { anunciar, ligarCombobox } from "./componentes.js";
-import { limparErro, marcarErro } from "./formularios.js";
+import { erroNoCampo, limparErro, marcarErro } from "./formularios.js";
 import { abrirDestinatario, abrirProduto } from "./cadastros.js";
 
 const form = $("#form-emitir");
@@ -26,6 +26,10 @@ let idDest = 1;
 
 /** Máximo de linhas (`nItem` de 1 a 990). */
 const MAX_ITENS = 990;
+/** Tamanho máximo do texto das informações complementares, depois de normalizado (spec 0014, R3). */
+const MAX_INFORMACOES = 4500;
+/** Erro do Rust com o prefixo do campo vai para junto dele (spec 0014, R3). */
+const CAMPOS_EMISSAO = { informacoesComplementares: "informacoesComplementares" };
 const corpoLinhas = $("#emitir-linhas");
 
 quandoEntrar(async () => {
@@ -357,8 +361,25 @@ function ajustarConsumidor() {
     : "";
 }
 
+/** A mesma normalização do Rust (spec 0014, R2): quebras de linha e tabulações viram espaço, sem espaços repetidos nem nas pontas. */
+const normalizarInformacoes = (texto) => texto.replace(/\r\n|[\r\n\t]/g, " ").split(" ").filter(Boolean).join(" ");
+
+/** Contador do campo das informações complementares, sobre o texto normalizado (spec 0014, R1). */
+function atualizarContadorInformacoes() {
+  const n = [...normalizarInformacoes(campo("informacoesComplementares").value)].length;
+  const restantes = MAX_INFORMACOES - n;
+  const contador = $("#emitir-complementares-contador");
+  contador.textContent = restantes >= 0
+    ? `${restantes.toLocaleString("pt-BR")} de 4.500 caracteres restantes`
+    : `${(-restantes).toLocaleString("pt-BR")} caracteres acima do limite de 4.500`;
+  contador.classList.toggle("alerta", restantes < 0);
+}
+campo("informacoesComplementares").addEventListener("input", atualizarContadorInformacoes);
+
 function limpar() {
   form.reset();
+  limparErro(campo("informacoesComplementares"));
+  atualizarContadorInformacoes();
   reenvio = null;
   escolherDestinatario(null);
   $("#erro-emitir").hidden = true;
@@ -400,6 +421,9 @@ export async function corrigirEReenviar(nota, formulario) {
     campo("naturezaOperacao").value = formulario.naturezaOperacao;
     campo("formaPagamento").value = formulario.formaPagamento;
     campo("consumidorFinal").checked = formulario.consumidorFinal;
+    // O texto guardado na nota, editável (spec 0014, R6); vazio nas notas de antes da spec.
+    campo("informacoesComplementares").value = formulario.informacoesComplementares ?? "";
+    atualizarContadorInformacoes();
   }
   ajustarConsumidor();
   mostrarReenvio();
@@ -446,6 +470,8 @@ function lerFormulario() {
     naturezaOperacao: campo("naturezaOperacao").value.trim(),
     formaPagamento: campo("formaPagamento").value,
     consumidorFinal: campo("consumidorFinal").checked,
+    // Vai como foi digitado: o Rust normaliza e valida (spec 0014, R2 e R3).
+    informacoesComplementares: campo("informacoesComplementares").value,
   };
 }
 
@@ -475,8 +501,10 @@ form.addEventListener("submit", async (ev) => {
     revisada = { empresaId: emitenteAtual(), formulario, ambiente: r.ambiente, serie: r.serie, numero: r.numero, reenvio };
     mostrarRevisao(r);
   } catch (e) {
-    mostrarErro(erro, e);
-    marcarLinhaDoErro(e);
+    if (!erroNoCampo(e, CAMPOS_EMISSAO, form)) {
+      mostrarErro(erro, e);
+      marcarLinhaDoErro(e);
+    }
   }
 });
 
@@ -530,6 +558,12 @@ function mostrarRevisao(r) {
         : ""}
       ${caixa("Tributos", `<ul>${r.tributos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`, 12)}
     </div>
+    ${r.informacoesComplementares
+      ? `<div class="quadro">
+          <div class="titulo-quadro">Informações complementares</div>
+          ${caixa("Como sai na nota e no DANFE", esc(r.informacoesComplementares), 12)}
+        </div>`
+      : ""}
     ${r.avisos.map((a) => `<div class="aviso atencao" role="status"><span>${esc(a)}</span></div>`).join("")}`;
   $("#erro-revisao").hidden = true;
   $("#revisao-confirmar").disabled = false;
