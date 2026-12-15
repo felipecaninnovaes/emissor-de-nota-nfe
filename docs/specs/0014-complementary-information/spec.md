@@ -1,6 +1,6 @@
 # 0014 — Informações complementares digitadas na emissão
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-14
 - **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md) (formulário guardado na nota)
@@ -74,3 +74,4 @@ Cada critério vira pelo menos um teste.
 | Data | Mudança | Motivo |
 |---|---|---|
 | 2026-12-14 | Criação | Pedido da pessoa responsável: informações complementares na emissão |
+| 2026-12-15 | Status → implementada. O caractere invisível (controle, espaço especial) é nomeado pelo código (`U+00A0`) na mensagem de R3 | `/implement`: T1–T5 |

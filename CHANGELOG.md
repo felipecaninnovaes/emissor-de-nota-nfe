@@ -52,6 +52,7 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Venda para fora de SP: o destinatário pode ser de qualquer UF, com a IE no formato da UF dele, e a nota sai com `idDest` 2 e o CFOP interestadual do produto. No Regime Normal, a alíquota do ICMS passa a ser 4% (importado), 7% ou 12% pela UF de destino.
 - CFOP em cada linha da emissão: vem do produto para o destino e pode ser trocado por outro de 5 (dentro de SP) ou 6 (fora). O CFOP fica guardado na nota e vale no "Corrigir e reenviar".
 - A revisão mostra o CFOP, o CST ou CSOSN e, no Regime Normal, a base e o ICMS de cada item, os totais do ICMS, o crédito do Simples e o item imune do IBS/CBS fora da soma.
+- "Informações complementares" na tela Emitir: um texto livre de até 4.500 caracteres (pedido, entrega, dados bancários) que vai no `infCpl` da nota, depois da menção do Simples e da frase do crédito, e aparece no DANFE e na revisão. As quebras de linha viram espaço, e o texto com caractere que a SEFAZ recusa (como aspas curvas ou €) é barrado junto do campo, antes de reservar o número. O "Corrigir e reenviar" abre o texto guardado na nota.
 
 ### Changed
 - O `CRT` do XML passa a ser o do emitente, no lugar do 1 fixo. Com CRT 2 ou 4, a emissão é recusada com "o app emite só como Simples Nacional (CRT 1) ou Regime Normal (CRT 3)", e o cadastro do emitente avisa junto do campo, sem impedir de salvar.
