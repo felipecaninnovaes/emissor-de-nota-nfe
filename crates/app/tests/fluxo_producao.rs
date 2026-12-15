@@ -61,6 +61,7 @@ async fn producao_com_ambiente_e_sem_segredo_em_auditoria_ou_log() {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     };
 
     // Ativação recusada: CNPJ errado (sem consultar) e status 108.

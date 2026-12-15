@@ -108,6 +108,7 @@ async fn pasta_das_notas_sem_xml_nem_destinatario_em_auditoria_ou_log() {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     };
 
     // CA14: a nota 1 vai para a raiz A; trocada a raiz, a nota 2 vai para a B e a 1 fica na A.

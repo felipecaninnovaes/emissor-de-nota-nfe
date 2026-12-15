@@ -23,6 +23,7 @@ async fn emitir(c: &Cenario, c_stat: &str, x_motivo: &str) -> Nota {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     };
     let prot = prot_nfe("{CHAVE}", c_stat, x_motivo, Some("135260000000001"));
     let sefaz = SefazSimulada::com(vec![Ok(ret_envi_protocolo(&prot))]);
@@ -143,6 +144,7 @@ async fn so_autorizada_ou_denegada_do_emitente() {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     };
     let rejeitada = notas::confirmar(&c.estado, c.empresa, f, comum::esperado(1), &ValidadorAceita, |_, _| {
         Ok(&sefaz)

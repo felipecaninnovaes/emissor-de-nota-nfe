@@ -18,6 +18,7 @@ fn formulario(c: &Cenario) -> FormularioEmissao {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     }
 }
 
@@ -1157,4 +1158,124 @@ async fn imune_so_pelo_cst_410() {
     let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
     assert_eq!(r.icms_centavos, 10_000);
     assert!(!r.tributos.iter().any(|t| t.contains("410")), "{:?}", r.tributos);
+}
+
+/// O formulário do cenário com as informações complementares.
+fn com_informacoes(c: &Cenario, texto: &str) -> FormularioEmissao {
+    FormularioEmissao {
+        informacoes_complementares: texto.into(),
+        ..formulario(c)
+    }
+}
+
+/// O `infCpl` do lote enviado, sem as tags.
+fn inf_cpl(lote: &str) -> &str {
+    let inicio = lote.find("<infCpl>").unwrap() + "<infCpl>".len();
+    &lote[inicio..lote.find("</infCpl>").unwrap()]
+}
+
+/// Spec 0014, CA6: o texto normalizado de 4.501 caracteres é recusado em revisar e em confirmar, com
+/// o tamanho, e a numeração não anda; o de 4.500 com acentos é montado.
+#[tokio::test]
+async fn ca6_informacoes_longas_recusadas_sem_reservar() {
+    let c = cenario("emissao-0014-ca6").await;
+    let limite = format!("{}Ação5", "Ação ".repeat(899));
+    recusada_sem_reservar(
+        &c,
+        &com_informacoes(&c, &format!("{limite}x")),
+        "informacoesComplementares: o texto tem 4.501 caracteres; o limite é 4.500",
+    )
+    .await;
+    // As quebras das pontas saem antes de contar.
+    let r = notas::preparar(&c.estado, c.empresa, com_informacoes(&c, &format!("\r\n{limite}\n")))
+        .await
+        .unwrap();
+    assert!(r.informacoes_complementares.unwrap().ends_with(&format!("; {limite}")));
+}
+
+/// Spec 0014, CA7: aspas curvas e euro são recusados com o caractere, sem reservar número.
+#[tokio::test]
+async fn ca7_informacoes_com_caractere_fora_do_leiaute() {
+    let c = cenario("emissao-0014-ca7").await;
+    for (texto, caractere) in [("Produto \u{201C}premium\u{201D}", "\u{201C}"), ("Frete 10 €", "€")] {
+        recusada_sem_reservar(
+            &c,
+            &com_informacoes(&c, texto),
+            &format!(
+                "informacoesComplementares: o caractere \"{caractere}\" não é aceito pela NF-e; troque-o e revise de novo"
+            ),
+        )
+        .await;
+    }
+}
+
+/// Spec 0014, CA10 e CA1: a revisão devolve o `infCpl` igual ao do XML enviado; no Regime Normal sem
+/// texto, a revisão não tem `infCpl` e o XML não tem `infAdic`.
+#[tokio::test]
+async fn ca10_revisao_com_o_inf_cpl_do_xml() {
+    let c = cenario("emissao-0014-ca10").await;
+    let f = com_informacoes(&c, "Pedido 123\r\nEntrega & frete <CIF>");
+    let r = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap();
+    let esperado = format!(
+        "{}; Pedido 123 Entrega & frete <CIF>",
+        nfe_xml::nfe::MENCAO_SIMPLES_NACIONAL
+    );
+    assert_eq!(r.informacoes_complementares.as_deref(), Some(esperado.as_str()));
+    let lote = lote_autorizado(&c, f).await;
+    assert_eq!(
+        inf_cpl(&lote),
+        esperado.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    );
+
+    regime_normal(&c).await;
+    let r = notas::preparar(&c.estado, c.empresa, formulario(&c)).await.unwrap();
+    assert_eq!(r.informacoes_complementares, None);
+    assert!(!lote_autorizado(&c, formulario(&c)).await.contains("<infAdic>"));
+    // CA3: CRT 3 com texto, só o texto.
+    let r = notas::preparar(&c.estado, c.empresa, com_informacoes(&c, "Contrato 7"))
+        .await
+        .unwrap();
+    assert_eq!(r.informacoes_complementares.as_deref(), Some("Contrato 7"));
+}
+
+/// Spec 0014, CA9 e R6: a rejeitada guarda o texto no formulário, e o reenvio sai com o texto do
+/// formulário enviado.
+#[tokio::test]
+async fn ca9_reenvio_com_o_texto_do_formulario() {
+    let c = cenario("emissao-0014-ca9").await;
+    let nota = rejeitada(&c, &com_informacoes(&c, "Pedido 1")).await;
+    let mut guardado = notas::detalhe(&c.estado, nota.id).await.unwrap().formulario.unwrap();
+    assert_eq!(guardado.informacoes_complementares, "Pedido 1");
+    guardado.informacoes_complementares = "Pedido 2".into();
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let reenviada = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        guardado,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(reenviada.situacao, Situacao::Autorizada);
+    let lote = sefaz.pedido(0);
+    assert!(inf_cpl(&lote).ends_with("; Pedido 2"), "{lote}");
+    assert!(!lote.contains("Pedido 1"));
+}
+
+/// Spec 0014, CA11 e R7: depois de uma rejeitada e de uma autorizada com texto, nenhum registro da
+/// auditoria leva o texto.
+#[tokio::test]
+async fn ca11_auditoria_sem_o_texto() {
+    let c = cenario("emissao-0014-ca11").await;
+    let texto = "Conta 12345-6 agencia 0001 segredo do cliente";
+    rejeitada(&c, &com_informacoes(&c, texto)).await;
+    lote_autorizado(&c, com_informacoes(&c, texto)).await;
+    let auditoria = c.estado.sessao().unwrap().banco.clone().auditoria(100).await.unwrap();
+    assert!(auditoria.iter().any(|(_, acao, _, _)| acao == "nfe_enviada"));
+    for (_, acao, _, detalhe) in &auditoria {
+        assert!(!acao.contains("12345") && !detalhe.as_deref().unwrap_or("").contains("12345"));
+    }
 }

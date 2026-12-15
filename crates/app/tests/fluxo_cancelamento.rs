@@ -91,6 +91,7 @@ async fn cancelamento_sem_justificativa_xml_nem_segredo_em_auditoria_ou_log() {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     };
     let nota = emitir(&estado, empresa, f).await;
 

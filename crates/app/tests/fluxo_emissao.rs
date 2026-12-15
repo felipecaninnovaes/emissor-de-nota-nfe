@@ -70,6 +70,7 @@ fn formulario(destinatario_id: i64, produto_id: i64) -> FormularioEmissao {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     }
 }
 

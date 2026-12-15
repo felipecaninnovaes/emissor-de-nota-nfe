@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use nfe_core::{
     Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, Uf, decimal_e4,
-    texto_tstring_valido,
+    primeiro_fora_do_tstring, texto_tstring_valido,
 };
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
@@ -16,8 +16,8 @@ use nfe_db::responsavel::ResponsavelTecnico as ResponsavelDb;
 use nfe_xml::nfe::valor_do_item;
 use nfe_xml::{
     AliquotasIbsCbs, ClassificacaoIbsCbs, Csrt, DadosNfe, Destinatario as DestinatarioXml, DocumentoDestinatario,
-    Emitente, Endereco, IbsCbsSimples, IcmsItem, Item, MAX_ITENS, ResponsavelTecnico, TributacaoIbsCbs, Valores,
-    ValoresItem, calcular_valores,
+    Emitente, Endereco, IbsCbsSimples, IcmsItem, Item, MAX_INFORMACOES_COMPLEMENTARES, MAX_ITENS, ResponsavelTecnico,
+    TributacaoIbsCbs, Valores, ValoresItem, calcular_valores, texto_inf_cpl,
 };
 
 use crate::emissao::regras::{self, Regras};
@@ -74,6 +74,10 @@ pub struct FormularioEmissao {
     /// `tPag`, um de [`FORMAS_DE_PAGAMENTO`].
     pub forma_pagamento: String,
     pub consumidor_final: bool,
+    /// Texto livre que vai no fim do `infCpl` (spec 0014, R1), como a pessoa digitou: a montagem
+    /// normaliza. Vazio no formulário guardado antes da spec 0014.
+    #[serde(default)]
+    pub informacoes_complementares: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,6 +130,8 @@ pub struct Revisao {
     pub tributos: Vec<String>,
     /// Avisos que não impedem a emissão (spec 0012, R7).
     pub avisos: Vec<String>,
+    /// O `infCpl` como vai no XML: a parte automática mais o texto (spec 0014, R5). `None` sem `infAdic`.
+    pub informacoes_complementares: Option<String>,
 }
 
 /// O que a revisão mostrou e a confirmação confere: revisada num ambiente, numa série ou com um
@@ -179,6 +185,62 @@ fn natureza(texto: &str) -> Result<String, String> {
         return Err("natureza da operação: tem caractere não aceito pela NF-e".into());
     }
     Ok(t.to_owned())
+}
+
+/// Prefixo dos erros do campo, que a tela usa para mostrá-los junto dele (spec 0014, R3).
+const CAMPO_INFORMACOES: &str = "informacoesComplementares";
+
+/// Normaliza o texto digitado (spec 0014, R2): quebras de linha e tabulações viram espaço, espaços
+/// seguidos viram um e os das pontas saem. Outros espaços (como o NBSP) ficam, para R3 recusá-los.
+fn normalizar_informacoes(texto: &str) -> String {
+    texto
+        .replace("\r\n", " ")
+        .replace(['\r', '\n', '\t'], " ")
+        .split(' ')
+        .filter(|parte| !parte.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// O texto das informações complementares normalizado e validado (spec 0014, R2 e R3); `None` sem
+/// texto. Erro é a mensagem com o prefixo do campo.
+fn informacoes_complementares(texto: &str) -> Result<Option<String>, String> {
+    let t = normalizar_informacoes(texto);
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let n = t.chars().count();
+    if n > MAX_INFORMACOES_COMPLEMENTARES {
+        return Err(format!(
+            "{CAMPO_INFORMACOES}: o texto tem {} caracteres; o limite é 4.500",
+            milhar(n)
+        ));
+    }
+    if let Some(c) = primeiro_fora_do_tstring(&t) {
+        // Caractere invisível (controle, espaço especial) é nomeado pelo código.
+        let nome = if c.is_control() || c.is_whitespace() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{FEFF}') {
+            format!("U+{:04X}", u32::from(c))
+        } else {
+            format!("\"{c}\"")
+        };
+        return Err(format!(
+            "{CAMPO_INFORMACOES}: o caractere {nome} não é aceito pela NF-e; troque-o e revise de novo"
+        ));
+    }
+    Ok(Some(t))
+}
+
+/// `4501` → `"4.501"`.
+fn milhar(n: usize) -> String {
+    let s = n.to_string();
+    let mut saida = String::with_capacity(s.len() + s.len() / 3);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            saida.push('.');
+        }
+        saida.push(c);
+    }
+    saida
 }
 
 /// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal,
@@ -461,6 +523,7 @@ pub fn montar(
         return Err(SEM_DIFAL.into());
     }
     let natureza_operacao = natureza(&formulario.natureza_operacao)?;
+    let informacoes = informacoes_complementares(&formulario.informacoes_complementares)?;
     let (_, forma) = FORMAS_DE_PAGAMENTO
         .iter()
         .find(|(codigo, _)| *codigo == formulario.forma_pagamento)
@@ -513,7 +576,7 @@ pub fn montar(
         consumidor_final: formulario.consumidor_final,
         versao_aplicativo: format!("emissor-nfe {}", env!("CARGO_PKG_VERSION")),
         p_cred_sn_e4: empresa.p_cred_sn_e4,
-        informacoes_complementares: None,
+        informacoes_complementares: informacoes,
     };
     // O gerador confere o resto do leiaute; erro aqui não reserva número.
     nfe_xml::gerar_nfe(&dados).map_err(|e| format!("NF-e inválida: {e}"))?;
@@ -526,6 +589,7 @@ pub fn montar(
         .filter(|it| it.ibs_cbs.cst == CstIbsCbs::Imunidade)
         .count();
     let tributos = tributos(empresa.crt, credito, imunes, &dados.tributacao, &valores);
+    let inf_cpl = texto_inf_cpl(&dados, &valores);
     let mut avisos: Vec<String> = match dados.tributacao {
         TributacaoIbsCbs::Simples(_) => aviso_de_aliquota_antiga(empresa.aliquotas_sn_alteradas_em.as_deref(), emissao)
             .into_iter()
@@ -576,6 +640,7 @@ pub fn montar(
             consumidor_final: formulario.consumidor_final,
             tributos,
             avisos,
+            informacoes_complementares: inf_cpl,
         },
         dados,
     })
@@ -635,11 +700,68 @@ mod tests {
                 natureza_operacao: "Venda de mercadoria".into(),
                 forma_pagamento: "17".into(),
                 consumidor_final: true,
+                informacoes_complementares: String::new(),
             }
         );
         // O formato antigo, sem `itens`, não é mais aceito: só a migração o converte.
         let antigo = include_str!("../../../nfe-db/tests/fixtures/formulario-1-item.json");
         assert!(serde_json::from_str::<FormularioEmissao>(antigo).is_err());
+    }
+
+    /// Spec 0014, CA5: quebras de linha e tabulações viram espaço, espaços seguidos viram um e os das
+    /// pontas saem; só espaços e quebras contam como sem texto.
+    #[test]
+    fn ca5_normaliza_quebras_e_espacos() {
+        assert_eq!(
+            informacoes_complementares("  Linha 1\r\nLinha 2\n\n\tLinha 3  "),
+            Ok(Some("Linha 1 Linha 2 Linha 3".into()))
+        );
+        assert_eq!(informacoes_complementares(" \n \t "), Ok(None));
+        assert_eq!(informacoes_complementares(""), Ok(None));
+        assert_eq!(informacoes_complementares("a\rb"), Ok(Some("a b".into())));
+    }
+
+    /// Spec 0014, R3: o limite vale sobre o texto normalizado, e o erro traz o prefixo do campo com o
+    /// tamanho ou o caractere.
+    #[test]
+    fn informacoes_recusadas_com_o_prefixo_do_campo() {
+        let limite = "é".repeat(4_500);
+        assert_eq!(informacoes_complementares(&limite), Ok(Some(limite.clone())));
+        // As quebras das pontas saem antes de contar.
+        assert!(informacoes_complementares(&format!("\n{limite}\n")).is_ok());
+        assert_eq!(
+            informacoes_complementares(&format!("{limite}x")),
+            Err("informacoesComplementares: o texto tem 4.501 caracteres; o limite é 4.500".into())
+        );
+        assert_eq!(
+            informacoes_complementares("preço 10 € à vista"),
+            Err(
+                "informacoesComplementares: o caractere \"€\" não é aceito pela NF-e; troque-o e revise de novo".into()
+            )
+        );
+        assert_eq!(
+            informacoes_complementares("a\u{A0}b"),
+            Err(
+                "informacoesComplementares: o caractere U+00A0 não é aceito pela NF-e; troque-o e revise de novo"
+                    .into()
+            )
+        );
+        assert_eq!(
+            informacoes_complementares("a\u{200B}b"),
+            Err(
+                "informacoesComplementares: o caractere U+200B não é aceito pela NF-e; troque-o e revise de novo"
+                    .into()
+            )
+        );
+    }
+
+    /// Spec 0014, CA9: o formulário guardado antes da spec 0014 (sem o campo) é lido com o texto vazio.
+    #[test]
+    fn ca9_formulario_sem_o_campo_le_vazio() {
+        let antigo = r#"{"destinatarioId":3,"itens":[{"produtoId":7,"quantidade":"1","precoUnitario":"10,00"}],
+            "naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true}"#;
+        let f: FormularioEmissao = serde_json::from_str(antigo).unwrap();
+        assert_eq!(f.informacoes_complementares, "");
     }
 
     /// Spec 0013, R11: o formulário guardado antes da spec 0013 (sem `cfop`) é lido com `None`, que

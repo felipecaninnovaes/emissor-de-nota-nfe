@@ -24,6 +24,7 @@ fn formulario(c: &Cenario) -> FormularioEmissao {
         natureza_operacao: "Venda de mercadoria".into(),
         forma_pagamento: "17".into(),
         consumidor_final: true,
+        informacoes_complementares: String::new(),
     }
 }
 
