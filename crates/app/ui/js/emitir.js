@@ -423,6 +423,8 @@ export async function corrigirEReenviar(nota, formulario) {
     campo("consumidorFinal").checked = formulario.consumidorFinal;
     // O texto guardado na nota, editável (spec 0014, R6); vazio nas notas de antes da spec.
     campo("informacoesComplementares").value = formulario.informacoesComplementares ?? "";
+    // Sem a marca de erro de uma revisão anterior: o texto guardado é outro.
+    limparErro(campo("informacoesComplementares"));
     atualizarContadorInformacoes();
   }
   ajustarConsumidor();
