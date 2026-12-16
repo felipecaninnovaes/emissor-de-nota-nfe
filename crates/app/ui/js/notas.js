@@ -1,4 +1,4 @@
-// Notas do emitente (spec 0003, R9 a R12): lista, detalhe com o histórico de tentativas e as ações
+// Notas do emitente (spec 0003, R9 a R12): lista com busca e mês (spec 0016), detalhe com o histórico de tentativas e as ações
 // "Corrigir e reenviar" (rejeitada), "Consultar na SEFAZ" (incerta) e "Exportar" (autorizada,
 // denegada ou cancelada). Cancelamento (spec 0005): "Cancelar nota" (autorizada), o histórico dos
 // pedidos e o "Consultar na SEFAZ" do cancelamento incerto. Carta de correção (spec 0006): "Carta
@@ -32,35 +32,67 @@ const SELO_CARTA = { ...SELO_CANCELAMENTO, registrado: "autorizada" };
 let notas = [];
 /** Detalhe aberto (resposta de `detalhe_nota`). */
 let atual = null;
+/** Só a resposta do último pedido aparece (spec 0016, digitação rápida na busca). */
+let sequencia = 0;
 
-// Trocado o emitente (ou o ambiente dele), a lista volta ao ambiente atual do emitente (spec 0008, R11).
+const avisar = (p) => p.catch((e) => toast(String(e), true));
+
+// Trocado o emitente (ou o ambiente dele), a lista volta ao ambiente atual do emitente (spec 0008,
+// R11) e o mês volta para "Todos"; o termo da busca fica (spec 0016, R9).
 document.addEventListener("emitente", () => {
   $("#notas-ambiente").value = ambienteAtual();
-  carregarNotas().catch((e) => toast(String(e), true));
+  avisar(recarregarComMeses(true));
 });
 document.addEventListener("tela", (ev) => {
-  if (ev.detail === "notas") carregarNotas().catch((e) => toast(String(e), true));
+  if (ev.detail === "notas") avisar(recarregarComMeses(false));
 });
 document.addEventListener("abrir-nota", (ev) => abrirNota(ev.detail).catch((e) => toast(String(e), true)));
 
 const selo = (s) => `<span class="selo ${esc(s)}">${esc(ROTULOS[s] ?? s)}</span>`;
 
+/**
+ * Os meses com nota no ambiente escolhido (spec 0016, R8) e depois a lista. `todos` volta o mês para
+ * "Todos"; sem ele, o mês escolhido fica se ainda tiver nota.
+ */
+async function recarregarComMeses(todos) {
+  const select = $("#notas-mes");
+  const escolhido = todos ? "" : select.value;
+  const empresaId = emitenteAtual();
+  const meses = empresaId ? await invoke("meses_notas", { empresaId, ambiente: $("#notas-ambiente").value }) : [];
+  select.innerHTML = `<option value="">Todos</option>${meses
+    .map((m) => `<option value="${esc(m.valor)}">${esc(m.rotulo)}</option>`)
+    .join("")}`;
+  select.value = meses.some((m) => m.valor === escolhido) ? escolhido : "";
+  await carregarNotas();
+}
+
 async function carregarNotas() {
+  const minha = ++sequencia;
   const empresaId = emitenteAtual();
   const corpo = $("#lista-notas");
   if (!empresaId) {
     notas = [];
     corpo.innerHTML = `<tr><td colspan="6" class="vazio">Cadastre um emitente e escolha-o no topo.</td></tr>`;
+    $("#notas-contagem").textContent = "";
     return;
   }
-  notas = await invoke("listar_notas", { empresaId, ambiente: $("#notas-ambiente").value });
+  // Busca e mês no Rust (spec 0016, R7, R8); a situação filtra aqui, sobre o resultado.
+  const lista = await invoke("listar_notas", {
+    empresaId,
+    ambiente: $("#notas-ambiente").value,
+    termo: $("#notas-busca").value.trim(),
+    mes: $("#notas-mes").value || null,
+  });
+  if (minha !== sequencia) return;
+  notas = lista;
   renderizarLista();
 }
 
-/** A lista com o filtro de situação (spec 0005, R8). */
+/** A lista com o filtro de situação (spec 0005, R8), junto da busca e do mês (spec 0016, R9). */
 function renderizarLista() {
   const corpo = $("#lista-notas");
   const filtro = $("#notas-filtro").value;
+  const comFiltros = Boolean(filtro || $("#notas-busca").value.trim() || $("#notas-mes").value);
   const visiveis = notas.map((n, i) => [n, i]).filter(([n]) => !filtro || n.situacao === filtro);
   corpo.innerHTML = visiveis.length
     ? visiveis
@@ -76,14 +108,23 @@ function renderizarLista() {
         )
         .join("")
     : `<tr><td colspan="6" class="vazio">${
-        notas.length
-          ? "Nenhuma nota nesta situação."
+        comFiltros
+          ? "Nenhuma nota com esses filtros."
           : `Nenhuma nota em ${nomeAmbiente($("#notas-ambiente").value)} deste emitente.`
       }</td></tr>`;
+  // Acessibilidade (spec 0016): o resultado anuncia a quantidade de notas.
+  const n = visiveis.length;
+  $("#notas-contagem").textContent = n === 1 ? "1 nota" : `${n} notas`;
 }
 
 $("#notas-filtro").addEventListener("change", renderizarLista);
-$("#notas-ambiente").addEventListener("change", () => carregarNotas().catch((e) => toast(String(e), true)));
+$("#notas-ambiente").addEventListener("change", () => avisar(recarregarComMeses(true)));
+$("#notas-mes").addEventListener("change", () => avisar(carregarNotas()));
+let espera = null;
+$("#notas-busca").addEventListener("input", () => {
+  clearTimeout(espera);
+  espera = setTimeout(() => avisar(carregarNotas()), 200);
+});
 
 $("#lista-notas").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-i]");

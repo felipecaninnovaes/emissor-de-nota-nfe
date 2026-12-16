@@ -129,6 +129,11 @@
       <section data-tela="notas" hidden>
         <h1 tabindex="-1">Notas</h1>
         <div class="cartao barra">
+          <div class="barra-filtros barra-busca">
+            <input id="notas-busca" type="search" placeholder="Buscar por destinatário, número ou chave…" aria-label="Buscar por destinatário, número ou chave" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="cartao barra">
           <p class="barra-texto ajuda">O XML e o DANFE de cada nota autorizada, denegada ou cancelada são gravados sozinhos na pasta
             das notas (veja Configurações).</p>
           <div class="barra-acoes">
@@ -141,6 +146,10 @@
             <option value="producao">Produção</option>
             <option value="homologacao">Homologação (testes)</option>
           </select></div>
+        <div class="linha-campo"><label for="notas-mes">Mês</label>
+          <select id="notas-mes">
+            <option value="">Todos</option>
+          </select></div>
         <div class="linha-campo"><label for="notas-filtro">Situação</label>
           <select id="notas-filtro">
             <option value="">Todas</option>
@@ -150,6 +159,7 @@
             <option value="rejeitada">Rejeitadas</option>
             <option value="incerta">Situação incerta</option>
           </select></div>
+        <p class="ajuda" id="notas-contagem" aria-live="polite"></p>
         <div class="cartao tabela">
           <div class="rolagem">
           <table>

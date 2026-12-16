@@ -20,7 +20,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `notas::ca1_pode_copiar_por_situacao`, `notas::ca1_incerta_nao_copia`, `notas::ca2_formulario_da_copia`, `notas::ca3_formulario_antigo`, `notas::ca5_busca_por_nome_numero_e_chave`, `notas::ca6_chave_de_tentativa_anterior`, `notas::ca7_digitos_demais`, `notas::ca8_meses_em_brasilia`, `notas::ca9_so_o_emitente`, `emissao::ca2_copia_emite_com_o_proximo_numero`
   - Verificar: `just test -p emissor-nfe notas`
 
-- [ ] **T4** — Tela Notas: busca, mês e contagem
+- [x] **T4** — Tela Notas: busca, mês e contagem
   - Requisitos: R8, R9
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/notas.js`
   - Teste: CA12 (manual)
