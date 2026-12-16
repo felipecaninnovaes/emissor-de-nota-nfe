@@ -49,3 +49,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - T2: o `match` exaustivo de `montagem.rs` já ganhou o braço da variante nova (a linha `IBS_CBS_NAO_INFORMADO` de R6), para o commit compilar; os testes dela ficam na T4.
 - T3: a mudança da opção entra no detalhe da auditoria ("dispensa do IBS/CBS no Simples ligada/desligada"), por mudar o conteúdo fiscal das notas.
 - T6: os testes passaram sem mudar `leitura.rs` nem `danfe.rs`: a leitura já deixa vazio o que falta no XML.
+- Depois do merge: a renumeração 0014 → 0015 trocou também o comentário da 1ª linha de `0014_dispensa_simples.sql`, e o banco que já tinha aplicado a migração recusou abrir ("migration 14 was previously applied but has been modified"). O arquivo voltou aos bytes originais (o comentário cita "spec 0014" para sempre), e `nfe-db/tests/migracoes_imutaveis.rs` passou a travar o checksum de toda migração publicada.
