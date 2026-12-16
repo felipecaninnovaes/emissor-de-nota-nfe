@@ -35,6 +35,8 @@ let notas = [];
 let atual = null;
 /** Só a resposta do último pedido aparece (spec 0016, digitação rápida na busca). */
 let sequencia = 0;
+/** O mesmo para os meses do filtro, que mudam com o ambiente e o emitente. */
+let sequenciaMeses = 0;
 
 const avisar = (p) => p.catch((e) => toast(String(e), true));
 
@@ -56,10 +58,13 @@ const selo = (s) => `<span class="selo ${esc(s)}">${esc(ROTULOS[s] ?? s)}</span>
  * "Todos"; sem ele, o mês escolhido fica se ainda tiver nota.
  */
 async function recarregarComMeses(todos) {
+  const minha = ++sequenciaMeses;
   const select = $("#notas-mes");
   const escolhido = todos ? "" : select.value;
   const empresaId = emitenteAtual();
   const meses = empresaId ? await invoke("meses_notas", { empresaId, ambiente: $("#notas-ambiente").value }) : [];
+  // Trocas seguidas de ambiente ou emitente: só a última resposta preenche o filtro.
+  if (minha !== sequenciaMeses) return;
   select.innerHTML = `<option value="">Todos</option>${meses
     .map((m) => `<option value="${esc(m.valor)}">${esc(m.rotulo)}</option>`)
     .join("")}`;

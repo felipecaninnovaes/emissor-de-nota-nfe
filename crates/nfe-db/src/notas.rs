@@ -688,7 +688,9 @@ mod tests {
                 .unwrap();
         }
         tx.commit().await.unwrap();
-        let limite = Duration::from_millis(200);
+        // O app roda compilado em release; o `just check` mede o build de depuração, várias vezes
+        // mais lento. A folga em depuração evita falha por máquina lenta sem regressão de verdade.
+        let limite = Duration::from_millis(if cfg!(debug_assertions) { 600 } else { 200 });
         let h = Ambiente::Homologacao;
 
         let inicio = Instant::now();
