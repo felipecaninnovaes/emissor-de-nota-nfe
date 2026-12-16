@@ -82,9 +82,10 @@ pub async fn procurar_atualizacao(app: AppHandle, ao_abrir: bool) -> R<Option<At
     }))
 }
 
-/// Baixa, confere a assinatura com a chave pública embutida e instala (spec 0017, R8). Só com a
-/// atualização reservada: sem operação na SEFAZ em andamento e nenhuma começando até o fim (R9).
-/// No Windows o instalador fecha o app e o abre de novo.
+/// Baixa, confere a assinatura com a chave pública embutida, instala e abre o app de novo (spec
+/// 0017, R8). Só com a atualização reservada: sem operação na SEFAZ em andamento e nenhuma
+/// começando até o fim (R9). No Windows, o plugin fecha o app e o instalador o abre de novo; no
+/// macOS e no Linux, ele só troca o pacote e volta, e o reinício é aqui, ainda com a reserva.
 #[tauri::command]
 pub async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Estado>) -> R<()> {
     use tauri::Emitter;
@@ -104,7 +105,8 @@ pub async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Estado>) -> 
         || {},
     )
     .await
-    .map_err(|e| format!("não foi possível atualizar: {e}"))
+    .map_err(|e| format!("não foi possível atualizar: {e}"))?;
+    app.restart()
 }
 
 #[tauri::command]

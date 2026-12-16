@@ -74,8 +74,9 @@ fn main() {
         .setup(|app| {
             let dados = pasta_dados::resolver(app.path().app_data_dir()?)?;
             std::fs::create_dir_all(&dados)?;
-            // Antes de tocar no banco ou no log: outra instância aberta segura a trava.
-            let Some(trava) = instancia::adquirir(&dados)? else {
+            // Antes de tocar no banco ou no log: outra instância aberta segura a trava. A espera
+            // cobre o reinício depois da atualização, em que a instância antiga ainda está saindo.
+            let Some(trava) = instancia::adquirir_esperando(&dados, std::time::Duration::from_secs(3))? else {
                 if let Some(janela) = app.get_webview_window("main") {
                     let _ = janela.hide();
                 }

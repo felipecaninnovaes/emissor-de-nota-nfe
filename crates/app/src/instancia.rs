@@ -5,6 +5,7 @@
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub const NOME_TRAVA: &str = "emissor-nfe.trava";
 
@@ -28,9 +29,47 @@ pub fn adquirir(dados: &Path) -> io::Result<Option<Trava>> {
     }
 }
 
+/// Como [`adquirir`], mas espera até `espera` pela trava. No reinício depois da atualização
+/// (spec 0017, R8), o processo novo começa antes de o antigo sair e soltar a trava; sem a espera,
+/// ele diria que o app já está aberto e fecharia.
+pub fn adquirir_esperando(dados: &Path, espera: Duration) -> io::Result<Option<Trava>> {
+    let limite = Instant::now() + espera;
+    loop {
+        if let Some(trava) = adquirir(dados)? {
+            return Ok(Some(trava));
+        }
+        if Instant::now() >= limite {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Spec 0017, R8: no reinício depois da atualização, o processo novo nasce antes de o antigo
+    /// sair; ele espera a trava ser solta em vez de dizer que o app já está aberto.
+    #[test]
+    fn espera_a_trava_ser_solta() {
+        let dir = std::env::temp_dir().join(format!("emissor-nfe-trava-espera-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let antiga = adquirir(&dir).unwrap().expect("a instância antiga pega a trava");
+        let soltar = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(antiga);
+        });
+        let nova = adquirir_esperando(&dir, Duration::from_secs(5)).unwrap();
+        soltar.join().unwrap();
+        assert!(nova.is_some(), "a nova pega a trava quando a antiga sai");
+        assert!(
+            adquirir_esperando(&dir, Duration::from_millis(200)).unwrap().is_none(),
+            "com a trava presa, desiste"
+        );
+        drop(nova);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn segunda_instancia_recusada() {
