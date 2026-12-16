@@ -101,6 +101,31 @@ pub fn pasta_xsd_do_repositorio() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xsd")
 }
 
+impl Xmllint {
+    /// O `xmllint` roda com a pasta dos XSD como diretório atual e recebe o esquema relativo, só
+    /// com ASCII: o `xmllint.exe` do instalador do Windows lê os argumentos na página de código
+    /// ANSI e não abre um caminho absoluto com acento (`C:\Users\José\...`; spec 0017). Um
+    /// programa em caminho relativo com pasta vira absoluto antes, para continuar valendo a partir
+    /// do diretório atual de quem chama; um nome só (`xmllint`) continua sendo buscado no PATH.
+    fn comando(&self, esquema: Esquema) -> Command {
+        let programa = if self.programa.is_relative() && self.programa.components().count() > 1 {
+            std::path::absolute(&self.programa).unwrap_or_else(|_| self.programa.clone())
+        } else {
+            self.programa.clone()
+        };
+        let mut comando = Command::new(programa);
+        sem_janela(&mut comando);
+        comando
+            .current_dir(&self.pasta_xsd)
+            .arg("--noout")
+            .arg("--nonet")
+            .arg("--schema")
+            .arg(esquema.caminho())
+            .arg("-");
+        comando
+    }
+}
+
 impl ValidadorXsd for Xmllint {
     fn validar(&self, xml: &str, esquema: Esquema) -> Result<(), ErroXsd> {
         let schema = self.pasta_xsd.join(esquema.caminho());
@@ -111,14 +136,8 @@ impl ValidadorXsd for Xmllint {
             programa: self.programa.display().to_string(),
             detalhe: e.to_string(),
         };
-        let mut comando = Command::new(&self.programa);
-        sem_janela(&mut comando);
-        let mut filho = comando
-            .arg("--noout")
-            .arg("--nonet")
-            .arg("--schema")
-            .arg(&schema)
-            .arg("-")
+        let mut filho = self
+            .comando(esquema)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -183,6 +202,56 @@ mod tests {
         let erro = v.validar(STATUS_VALIDO, Esquema::ConsStatServ).unwrap_err();
         assert!(matches!(erro, ErroXsd::XmllintAusente { .. }), "{erro}");
         assert!(erro.to_string().contains("Instale o xmllint"));
+    }
+
+    /// Spec 0017: o `xmllint.exe` compilado para o instalador do Windows recebe os argumentos na
+    /// página de código ANSI e não abre um XSD com acento no caminho (pasta de dados de
+    /// `C:\Users\José\...`). O esquema vai relativo e só com ASCII, com a pasta dos XSD como
+    /// diretório atual.
+    #[test]
+    fn esquema_vai_relativo_a_pasta_dos_xsd() {
+        let pasta = Path::new("C:/Users/José Conceição/dados/xsd");
+        let comando = Xmllint::new("xmllint", pasta).comando(Esquema::ConsStatServ);
+        assert_eq!(comando.get_current_dir(), Some(pasta));
+        let args: Vec<_> = comando.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "--noout",
+                "--nonet",
+                "--schema",
+                "nfe-v4.00/consStatServ_v4.00.xsd",
+                "-"
+            ]
+        );
+        assert!(Esquema::ConsStatServ.caminho().is_ascii());
+    }
+
+    /// Com o diretório atual trocado, um programa em caminho relativo continua valendo a partir do
+    /// diretório atual de quem chama (como antes).
+    #[test]
+    fn programa_em_caminho_relativo_vira_absoluto() {
+        let comando = Xmllint::new("ferramentas/xmllint", "xsd").comando(Esquema::ConsStatServ);
+        let programa = Path::new(comando.get_program());
+        assert!(programa.is_absolute(), "{}", programa.display());
+        assert!(programa.ends_with("ferramentas/xmllint"));
+        let do_path = Xmllint::new("xmllint", "xsd").comando(Esquema::ConsStatServ);
+        assert_eq!(do_path.get_program(), "xmllint");
+    }
+
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn xmllint_valida_com_acento_no_caminho_dos_xsd() {
+        let pasta = std::env::temp_dir().join(format!("nfe-xml José Conceição {}", std::process::id()));
+        let destino = pasta.join("nfe-v4.00");
+        std::fs::create_dir_all(&destino).unwrap();
+        for arquivo in std::fs::read_dir(pasta_xsd_do_repositorio().join("nfe-v4.00")).unwrap() {
+            let arquivo = arquivo.unwrap();
+            std::fs::copy(arquivo.path(), destino.join(arquivo.file_name())).unwrap();
+        }
+        let resultado = Xmllint::new("xmllint", &pasta).validar(STATUS_VALIDO, Esquema::ConsStatServ);
+        let _ = std::fs::remove_dir_all(&pasta);
+        resultado.unwrap();
     }
 
     #[test]
