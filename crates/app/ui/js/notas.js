@@ -7,7 +7,8 @@
 
 import { $, avisarPasta, chamar, dataHora, destinoSefaz, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { ambienteAtual, emitenteAtual } from "./navegacao.js";
-import { corrigirEReenviar, emitirPara } from "./emitir.js";
+import { copiarNota, corrigirEReenviar, emitirPara, emitirPreenchida } from "./emitir.js";
+import { confirmar } from "./formularios.js";
 
 const ROTULOS = {
   enviando: "Enviando",
@@ -176,9 +177,15 @@ function renderizar() {
   $("#titulo-nota").textContent = `NF-e série ${n.serie} número ${n.numero}`;
   $("#nota-resumo").textContent = `${n.destinatarioNome} · R$ ${reais(n.valorTotalCentavos)} · emitida em ${dataHora(n.emitidaEm)}`;
   $("#nota-situacao").innerHTML = `<p>${selo(n.situacao)}${seloHomologacao(n.ambiente)}</p>${orientacao(n)}`;
+  // Spec 0016, R10: chave e protocolo com o botão de copiar ao lado.
+  const copiar = (qual, rotulo) =>
+    ` <button type="button" class="botao pequeno" data-copiar="${qual}" aria-label="${rotulo}">Copiar</button>`;
   const linhas = [
-    ["Chave de acesso", `<span class="dado">${esc(n.chave)}</span>`],
-    ["Protocolo", n.protocolo ? `<span class="dado">${esc(n.protocolo)}</span>` : "—"],
+    ["Chave de acesso", `<span class="dado">${esc(n.chave)}</span>${copiar("chave", "Copiar chave de acesso")}`],
+    [
+      "Protocolo",
+      n.protocolo ? `<span class="dado">${esc(n.protocolo)}</span>${copiar("protocolo", "Copiar protocolo")}` : "—",
+    ],
     ["Itens", atual.quantidadeItens != null ? esc(atual.quantidadeItens) : "—"],
     ["Último retorno", n.cStat != null ? `cStat ${esc(n.cStat)} — ${esc(n.xMotivo ?? "")}` : esc(n.xMotivo ?? "—")],
   ];
@@ -223,6 +230,8 @@ function renderizar() {
   $("#nota-reenviar").hidden = !atual.podeReenviar;
   // Spec 0010, R17: a regra (autorizada, destinatário ativo do mesmo emitente) fica no Rust.
   $("#nota-emitir-outra").hidden = !atual.podeEmitirOutra;
+  // Spec 0016, R1: a regra de quando copiar fica no Rust.
+  $("#nota-copiar").hidden = !atual.podeCopiar;
   $("#nota-consultar").hidden = !atual.podeConsultar;
   $("#nota-consultar-cancelamento").hidden = !atual.podeConsultarCancelamento;
   $("#nota-cancelar").hidden = !atual.podeCancelar;
@@ -242,6 +251,33 @@ function renderizar() {
 $("#nota-reenviar").addEventListener("click", () => {
   $("#dlg-nota").close();
   corrigirEReenviar(atual.nota, atual.formulario).catch((e) => toast(String(e), true));
+});
+
+// Spec 0016, R4: com a tela Emitir preenchida, pergunta antes de substituir; "Cancelar" mantém o detalhe.
+$("#nota-copiar").addEventListener("click", async () => {
+  const { nota, formulario } = atual;
+  if (
+    emitirPreenchida() &&
+    !(await confirmar("Substituir o que está na tela Emitir pela cópia desta nota?", { ok: "Substituir" }))
+  ) {
+    return;
+  }
+  $("#dlg-nota").close();
+  copiarNota(nota, formulario).catch((e) => toast(String(e), true));
+});
+
+// Spec 0016, R10: só os dígitos vão para a área de transferência.
+$("#nota-dados").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-copiar]");
+  if (!b || !atual) return;
+  const chave = b.dataset.copiar === "chave";
+  const valor = String((chave ? atual.nota.chave : atual.nota.protocolo) ?? "").replace(/\D/g, "");
+  try {
+    await navigator.clipboard.writeText(valor);
+    toast(chave ? "Chave copiada" : "Protocolo copiado");
+  } catch {
+    toast("Não foi possível copiar; selecione o texto e copie à mão.", true);
+  }
 });
 
 $("#nota-emitir-outra").addEventListener("click", () => {

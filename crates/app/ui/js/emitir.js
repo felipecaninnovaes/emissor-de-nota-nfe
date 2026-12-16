@@ -1,9 +1,9 @@
 // Emissão (spec 0003, R5 a R9; spec 0004, R3 a R5): formulário com linhas de item, revisão sem
 // gravar nada e confirmação, que reserva o número e envia à SEFAZ-SP do ambiente do emitente. Também serve para
-// corrigir e reenviar a nota rejeitada.
+// corrigir e reenviar a nota rejeitada e para emitir uma cópia de outra nota (spec 0016).
 
 import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
-import { crtAtual, emitenteAtual, irPara, ufAtual } from "./navegacao.js";
+import { ambienteAtual, crtAtual, emitenteAtual, irPara, ufAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
 import { anunciar, ligarCombobox } from "./componentes.js";
 import { erroNoCampo, limparErro, marcarErro } from "./formularios.js";
@@ -21,6 +21,8 @@ let haProdutos = false;
 let revisada = null;
 /** Corrigindo uma rejeitada: `{ notaId, serie, numero }`; null numa emissão nova. */
 let reenvio = null;
+/** Cópia de outra nota (spec 0016, R5): `{ ambiente }` da nota copiada; null sem cópia. */
+let copia = null;
 /** `idDest` do destinatário escolhido (spec 0013, R11): 1 dentro da UF do emitente, 2 fora. */
 let idDest = 1;
 
@@ -42,6 +44,7 @@ quandoEntrar(async () => {
 
 document.addEventListener("emitente", () => {
   reenvio = null;
+  copia = null;
   // Destinatário e produtos de outro emitente não valem para este: as escolhas são descartadas.
   escolherDestinatario(null);
   corpoLinhas.replaceChildren();
@@ -381,6 +384,7 @@ function limpar() {
   limparErro(campo("informacoesComplementares"));
   atualizarContadorInformacoes();
   reenvio = null;
+  copia = null;
   escolherDestinatario(null);
   $("#erro-emitir").hidden = true;
   campo("naturezaOperacao").value = opcoes?.naturezaPadrao ?? "";
@@ -401,6 +405,18 @@ function mostrarReenvio() {
       a mesma série e o mesmo número, com uma chave nova.</span>`;
   }
   $("#emitir-revisar").textContent = reenvio ? "Revisar o reenvio" : "Revisar";
+  mostrarCopia();
+}
+
+/** Spec 0016, R5: a cópia de uma nota de outro ambiente avisa onde a nova será emitida. */
+function mostrarCopia() {
+  const aviso = $("#emitir-copia");
+  const atual = ambienteAtual();
+  const outro = Boolean(copia && emitenteAtual() && copia.ambiente !== atual);
+  aviso.hidden = !outro;
+  aviso.innerHTML = outro
+    ? `<span>Cópia de uma nota de ${esc(nomeAmbiente(copia.ambiente))}: esta nota será emitida em ${esc(nomeAmbiente(atual))}.</span>`
+    : "";
 }
 
 /** Chamado pelo detalhe da nota rejeitada: abre o formulário com os dados da última tentativa. */
@@ -409,26 +425,51 @@ export async function corrigirEReenviar(nota, formulario) {
   // As listas de escolha precisam estar carregadas antes de marcar o destinatário e os produtos.
   await carregar();
   reenvio = { notaId: nota.id, serie: nota.serie, numero: nota.numero, ambiente: nota.ambiente };
-  if (formulario) {
-    await escolherDestinatarioDaNota(nota, formulario.destinatarioId);
-    // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5). Produto
-    // desativado fica escolhido com o aviso; o de outro emitente, como indisponível (spec 0010, R7).
-    const ids = [...new Set(formulario.itens.map((l) => l.produtoId))];
-    const achados = await invoke("produtos_por_id", { empresaId: emitenteAtual(), ids });
-    const porId = new Map(achados.map((p) => [p.id, p]));
-    corpoLinhas.replaceChildren();
-    for (const l of formulario.itens) adicionarLinha({ ...l, produto: porId.get(l.produtoId) ?? { id: l.produtoId } });
-    campo("naturezaOperacao").value = formulario.naturezaOperacao;
-    campo("formaPagamento").value = formulario.formaPagamento;
-    campo("consumidorFinal").checked = formulario.consumidorFinal;
-    // O texto guardado na nota, editável (spec 0014, R6); vazio nas notas de antes da spec.
-    campo("informacoesComplementares").value = formulario.informacoesComplementares ?? "";
-    // Sem a marca de erro de uma revisão anterior: o texto guardado é outro.
-    limparErro(campo("informacoesComplementares"));
-    atualizarContadorInformacoes();
-  }
+  if (formulario) await preencherComNota(nota, formulario);
   ajustarConsumidor();
   mostrarReenvio();
+}
+
+/**
+ * A tela Emitir tem algo que a cópia substituiria (spec 0016, R4): destinatário escolhido, linha com
+ * produto ou a correção de uma rejeitada.
+ */
+export function emitirPreenchida() {
+  return Boolean(destinatario || reenvio || linhas().some((tr) => produtoDa(tr)));
+}
+
+/**
+ * "Copiar" do detalhe da nota (spec 0016, R2 a R5): a tela Emitir abre limpa, numa emissão nova (não
+ * é reenvio), com o destinatário, as linhas e o resto do formulário da nota.
+ */
+export async function copiarNota(nota, formulario) {
+  irPara("emitir");
+  await carregar();
+  limpar();
+  await preencherComNota(nota, formulario);
+  copia = { ambiente: nota.ambiente };
+  ajustarConsumidor();
+  mostrarReenvio();
+}
+
+/** Preenche a tela com o formulário guardado numa nota (reenvio da rejeitada e cópia). */
+async function preencherComNota(nota, formulario) {
+  await escolherDestinatarioDaNota(nota, formulario.destinatarioId);
+  // Descrição, NCM e unidade vêm do cadastro atual; quantidade e preço, da nota (R5). Produto
+  // desativado fica escolhido com o aviso; o de outro emitente, como indisponível (spec 0010, R7).
+  const ids = [...new Set(formulario.itens.map((l) => l.produtoId))];
+  const achados = await invoke("produtos_por_id", { empresaId: emitenteAtual(), ids });
+  const porId = new Map(achados.map((p) => [p.id, p]));
+  corpoLinhas.replaceChildren();
+  for (const l of formulario.itens) adicionarLinha({ ...l, produto: porId.get(l.produtoId) ?? { id: l.produtoId } });
+  campo("naturezaOperacao").value = formulario.naturezaOperacao;
+  campo("formaPagamento").value = formulario.formaPagamento;
+  campo("consumidorFinal").checked = formulario.consumidorFinal;
+  // O texto guardado na nota, editável (spec 0014, R6); vazio nas notas de antes da spec.
+  campo("informacoesComplementares").value = formulario.informacoesComplementares ?? "";
+  // Sem a marca de erro de uma revisão anterior: o texto guardado é outro.
+  limparErro(campo("informacoesComplementares"));
+  atualizarContadorInformacoes();
 }
 
 /**

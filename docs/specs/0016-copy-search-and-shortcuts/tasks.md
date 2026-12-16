@@ -26,7 +26,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA12 (manual)
   - Verificar: `just check`
 
-- [ ] **T5** — Copiar nota, chave e protocolo
+- [x] **T5** — Copiar nota, chave e protocolo
   - Requisitos: R1 a R5, R10
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/notas.js`, `crates/app/ui/js/emitir.js`
   - Teste: CA10 e CA13 (manuais); a regra é a de T3
