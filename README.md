@@ -41,7 +41,7 @@ O `just app` (ou `cargo run -p emissor-nfe`) abre o build de debug, que nunca us
 | `nfe-poc` | CLI da prova de conceito (só homologação) |
 | `app` (pacote `emissor-nfe`) | app desktop Tauri 2 |
 
-Arquitetura: [docs/architecture.md](docs/architecture.md). Decisões: [docs/adr/](docs/adr/).
+Arquitetura: [docs/architecture.md](docs/architecture.md). Decisões: [docs/adr/](docs/adr/). Instalador, publicação e atualização: [docs/distribuicao.md](docs/distribuicao.md).
 
 ## Fluxo de trabalho
 

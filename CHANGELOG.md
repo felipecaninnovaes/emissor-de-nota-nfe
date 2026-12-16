@@ -59,6 +59,8 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 - Busca na tela Notas por nome do destinatário (sem acento), número ou chave de acesso (também a de uma tentativa anterior), e filtro "Mês" pela data de emissão em Brasília, junto do filtro de situação.
 - Botões "Copiar" ao lado da chave de acesso e do protocolo no detalhe da nota.
 - Atalhos na tela Emitir: Ctrl+I (⌘+I no macOS) adiciona um item e Ctrl+Enter (⌘+Enter) revisa.
+- Instaladores do app: MSI no Windows (com o `xmllint` embutido, sem precisar instalar nada à parte), DMG no macOS (Apple Silicon e Intel) e AppImage e DEB no Linux, publicados nas Releases do GitHub a cada versão.
+- Atualização automática: ao abrir, o app avisa quando há versão nova; "Atualizar agora" baixa, confere a assinatura, instala e abre de novo, mantendo os dados. Configurações ganhou "Versão e atualizações". A atualização espera terminar a operação na SEFAZ em andamento, e nenhuma começa durante a instalação.
 
 ### Changed
 - O `CRT` do XML passa a ser o do emitente, no lugar do 1 fixo. Com CRT 2 ou 4, a emissão é recusada com "o app emite só como Simples Nacional (CRT 1) ou Regime Normal (CRT 3)", e o cadastro do emitente avisa junto do campo, sem impedir de salvar.

@@ -14,21 +14,23 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `estado::testes::atualizacao_espera_as_operacoes_em_andamento`, `estado::testes::atualizacao_reservada_recusa_operacoes_na_sefaz`
   - Verificar: `just test -p emissor-nfe atualizacao`
 
-- [ ] **T3** — Plugin do updater, comandos e interface
+- [x] **T3** — Plugin do updater, comandos e interface
   - Requisitos: R7, R8, R10
   - Arquivos: `crates/app/Cargo.toml`, `src/main.rs`, `src/comandos.rs`, `tauri.conf.json`, `ui/`, `deny.toml`
   - Teste: T2 cobre a trava; interface manual
   - Verificar: `just check`, `just deny`
 
-- [ ] **T4** — Bundle, xmllint compilado, `just instalador` e workflow
+- [x] **T4** — Bundle, xmllint compilado, `just instalador` e workflow
   - Requisitos: R1, R2, R5, R6
   - Arquivos: `crates/app/tauri*.json`, `crates/app/xmllint/compilar.ps1`, `justfile`, `.github/workflows/instalador.yml`, `.gitignore`
   - Teste: manual (CA5)
   - Verificar: `just instalador`
 
-- [ ] **T5** — Documentação e changelog
+- [x] **T5** — Documentação e changelog
   - Arquivos: `docs/distribuicao.md`, `docs/architecture.md`, `CHANGELOG.md`, `README.md`, índices de specs e ADRs
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T2: a reserva ficou em `Estado::reservar_atualizacao` (e não num `servicos::atualizacao`), porque precisa dos campos privados de `Estado` e do mutex de `em_andamento`.
+- T4: o CMake do Strawberry Perl usa o Ninja por padrão; o `compilar.ps1` escolhe o gerador do Visual Studio mais novo pelo `vswhere`. Os pacotes de cada sistema ficaram em `tauri.macos.conf.json` e `tauri.linux.conf.json` (mesclados pelo Tauri), e o workflow não passa `--bundles`.
+- Verificação (CA5): `just instalador` gerou `FCN Emissor NF-e_0.1.0_x64_pt-BR.msi` (11 MiB) com `emissor-nfe.exe`, `xmllint.exe` e `libxml2-Copyright.txt` em `INSTALLDIR`; o `xmllint.exe` depende só de `KERNEL32.dll` e `bcrypt.dll`, e os testes de XSD (`--ignored`) passaram com ele no PATH. A instalação do MSI e a primeira atualização real ficam para o teste manual.
