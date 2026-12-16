@@ -1,5 +1,6 @@
 //! XSD oficiais da NF-e embutidos no binário (spec 0003, Restrições). Na validação, são extraídos
-//! para uma pasta temporária e o `xmllint` do PATH valida contra eles, como na Fase 0.
+//! para a pasta de dados e o `xmllint` valida contra eles, como na Fase 0. No Windows, o instalador
+//! leva um `xmllint.exe` ao lado do executável (spec 0017, ADR 0014); sem ele, vale o do PATH.
 
 use std::path::{Path, PathBuf};
 
@@ -89,12 +90,29 @@ pub fn extrair(raiz: &Path) -> std::io::Result<PathBuf> {
     Ok(raiz.to_path_buf())
 }
 
-/// Validador com o `xmllint` do PATH e os XSD embutidos, extraídos em `dados/xsd/`. A pasta de
-/// dados é do usuário; a temporária do sistema é compartilhada (no Linux, `/tmp`) e outro usuário
-/// poderia criá-la antes com symlinks ou XSD trocados. `extrair` só regrava o que difere.
+/// Nome do `xmllint` que o instalador do Windows põe ao lado de `emissor-nfe.exe`.
+const XMLLINT_EMBUTIDO: &str = "xmllint.exe";
+
+/// O `xmllint` a usar: no Windows, o que está em `pasta_exe` (a pasta de instalação, que o usuário
+/// comum não altera), se existir; senão, o do PATH (desenvolvimento, macOS e Linux).
+pub fn programa_xmllint(pasta_exe: Option<&Path>) -> PathBuf {
+    if cfg!(windows)
+        && let Some(embutido) = pasta_exe.map(|p| p.join(XMLLINT_EMBUTIDO))
+        && embutido.is_file()
+    {
+        return embutido;
+    }
+    PathBuf::from("xmllint")
+}
+
+/// Validador com o `xmllint` de [`programa_xmllint`] e os XSD embutidos, extraídos em `dados/xsd/`.
+/// A pasta de dados é do usuário; a temporária do sistema é compartilhada (no Linux, `/tmp`) e
+/// outro usuário poderia criá-la antes com symlinks ou XSD trocados. `extrair` só regrava o que difere.
 pub fn validador(dados: &Path) -> Result<Xmllint, String> {
     let pasta = extrair(&dados.join("xsd")).map_err(|e| format!("não foi possível preparar os XSD da NF-e: {e}"))?;
-    Ok(Xmllint::new("xmllint", pasta))
+    let exe = std::env::current_exe().ok();
+    let programa = programa_xmllint(exe.as_deref().and_then(Path::parent));
+    Ok(Xmllint::new(programa, pasta))
 }
 
 #[cfg(test)]
@@ -151,6 +169,31 @@ mod tests {
         validador(&dados).unwrap();
         assert!(dados.join("xsd/nfe-v4.00/enviNFe_v4.00.xsd").is_file());
         let _ = std::fs::remove_dir_all(&dados);
+    }
+
+    /// Spec 0017, CA1 e CA2: o `xmllint.exe` ao lado do executável vale só no Windows.
+    #[test]
+    fn usa_o_xmllint_ao_lado_do_executavel() {
+        let pasta = std::env::temp_dir().join(format!("emissor-nfe-xmllint-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join(XMLLINT_EMBUTIDO), b"").unwrap();
+        let esperado = if cfg!(windows) {
+            pasta.join(XMLLINT_EMBUTIDO)
+        } else {
+            PathBuf::from("xmllint")
+        };
+        assert_eq!(programa_xmllint(Some(&pasta)), esperado);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    /// Spec 0017, CA1: sem o `xmllint.exe` ao lado (desenvolvimento), vale o do PATH.
+    #[test]
+    fn sem_xmllint_ao_lado_usa_o_do_path() {
+        let pasta = std::env::temp_dir().join(format!("emissor-nfe-xmllint-sem-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        assert_eq!(programa_xmllint(Some(&pasta)), PathBuf::from("xmllint"));
+        assert_eq!(programa_xmllint(None), PathBuf::from("xmllint"));
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     #[test]

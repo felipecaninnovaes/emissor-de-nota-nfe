@@ -84,6 +84,18 @@ impl Xmllint {
     }
 }
 
+/// No Windows, um app sem console (o instalado) que abre um programa de console faz aparecer uma
+/// janela preta a cada validação; `CREATE_NO_WINDOW` evita (spec 0017, R4).
+#[cfg(windows)]
+fn sem_janela(comando: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    comando.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn sem_janela(_comando: &mut Command) {}
+
 /// Pasta `xsd/` na raiz do repositório (resolvida em tempo de compilação).
 pub fn pasta_xsd_do_repositorio() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xsd")
@@ -99,7 +111,9 @@ impl ValidadorXsd for Xmllint {
             programa: self.programa.display().to_string(),
             detalhe: e.to_string(),
         };
-        let mut filho = Command::new(&self.programa)
+        let mut comando = Command::new(&self.programa);
+        sem_janela(&mut comando);
+        let mut filho = comando
             .arg("--noout")
             .arg("--nonet")
             .arg("--schema")
