@@ -1,6 +1,6 @@
 # 0015 — NF-e do Simples Nacional sem o grupo IBS/CBS durante a dispensa
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-15
 - **ADRs relacionados:** [0013](../../adr/0013-taxation-on-the-product.md)
@@ -77,3 +77,5 @@ Os critérios de regra viram testes sem janela, com o relógio injetável, como 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-15 | Número 0014 → 0015 | A 0014 é a das informações complementares, que entrou na `main` antes |
+| 2026-12-15 | Status → implementada. As Questões em aberto continuam abertas; o CA10 (homologação) vem antes de ligar a opção em Produção | Entregue na branch desta spec |
