@@ -8,10 +8,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — Busca e meses das notas no banco
+- [x] **T2** — Busca e meses das notas no banco
   - Requisitos: R7, R8
-  - Arquivos: `crates/nfe-db/src/busca.rs`, `crates/nfe-db/src/notas.rs`, `crates/nfe-db/tests/busca.rs`
-  - Teste: `busca::tests::termo_de_nota_*`, `busca::tests::mes_em_brasilia`, `busca::tests::rotulo_do_mes`, `busca::busca_de_notas_com_10000_notas_em_menos_de_200_ms`
+  - Arquivos: `crates/nfe-db/src/busca.rs`, `crates/nfe-db/src/notas.rs`
+  - Teste: `busca::tests::termo_de_nota_*`, `busca::tests::mes_em_brasilia`, `busca::tests::mes_da_tela`, `busca::tests::rotulo_do_mes`, `notas::tests::busca_de_notas_com_10000_notas_em_menos_de_200_ms`
   - Verificar: `just test -p nfe-db busca`
 
 - [ ] **T3** — Serviço e comandos: filtros, meses e "Copiar"
@@ -52,3 +52,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- **T2:** o teste de desempenho ficou em `notas.rs` (`#[cfg(test)]`), porque grava as 10.000 notas direto na tabela, numa transação, e o pool não sai do crate. `buscar_notas` filtra lendo só id, número, nome e data e carrega a nota inteira só das que casam: montar as 10.000 notas inteiras levava ~150 ms no build de depuração, perto do limite. Sem termo nem mês, a lista é a de `notas()`, como hoje.

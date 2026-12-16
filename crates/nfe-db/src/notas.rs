@@ -5,10 +5,13 @@
 //! aqui são as de estado: a reserva do número com compare-and-swap, o reenvio só da rejeitada
 //! reenviável, nenhuma emissão nova com nota pendente e a nota interrompida que vira incerta.
 
+use std::collections::{BTreeSet, HashSet};
+
 use serde::Serialize;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
+use crate::busca::{Mes, TermoNota};
 use crate::empresas::{Ambiente, ambiente_de, ambiente_do_emitente};
 use crate::numeracao::{NUMERO_MAXIMO, Numeracao, gravar_numeracao, numeracao_em};
 use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
@@ -477,6 +480,81 @@ impl Banco {
         .collect()
     }
 
+    /// Notas do emitente num ambiente que casam com o termo (spec 0016, R7) e, se houver, com o mês
+    /// de emissão em Brasília (R8), na ordem de [`Banco::notas`]. A chave do termo vale para a chave
+    /// de qualquer tentativa da nota, não só a atual. O filtro lê só as colunas que compara e carrega
+    /// a nota inteira apenas das que casam; sem termo nem mês, é a lista de [`Banco::notas`].
+    pub async fn buscar_notas(
+        &self,
+        empresa_id: i64,
+        ambiente: Ambiente,
+        termo: &str,
+        mes: Option<Mes>,
+    ) -> Resultado<Vec<Nota>> {
+        let termo = TermoNota::novo(termo);
+        if termo.vazio() && mes.is_none() {
+            return self.notas(empresa_id, ambiente).await;
+        }
+        let com_a_chave: HashSet<i64> = match termo.chave() {
+            Some(chave) => sqlx::query(
+                "SELECT DISTINCT t.nota_id FROM tentativa t JOIN nota n ON n.id = t.nota_id
+                 WHERE n.empresa_id = ? AND n.ambiente = ? AND t.chave = ?",
+            )
+            .bind(empresa_id)
+            .bind(ambiente.texto())
+            .bind(chave)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect(),
+            None => HashSet::new(),
+        };
+        let ids: Vec<i64> = sqlx::query(
+            "SELECT id, numero, destinatario_nome, emitida_em FROM nota
+             WHERE empresa_id = ? AND ambiente = ? ORDER BY id DESC",
+        )
+        .bind(empresa_id)
+        .bind(ambiente.texto())
+        .fetch_all(self.pool())
+        .await?
+        .iter()
+        .filter(|r| {
+            termo.casa(r.get(0), r.get(1), &r.get::<String, _>(2), &com_a_chave)
+                && mes.is_none_or(|m| Mes::de_emitida_em(&r.get::<String, _>(3)) == Some(m))
+        })
+        .map(|r| r.get(0))
+        .collect();
+        let mut notas = Vec::with_capacity(ids.len());
+        // Em lotes, abaixo do limite de parâmetros do SQLite; cada lote na mesma ordem dos ids.
+        for lote in ids.chunks(500) {
+            let marcas = vec!["?"; lote.len()].join(", ");
+            let sql = format!("{SELECT_NOTA} WHERE id IN ({marcas}) ORDER BY id DESC");
+            let mut consulta = sqlx::query(&sql);
+            for id in lote {
+                consulta = consulta.bind(id);
+            }
+            for r in consulta.fetch_all(self.pool()).await? {
+                notas.push(nota_de(&r)?);
+            }
+        }
+        Ok(notas)
+    }
+
+    /// Meses (em Brasília) que têm nota do emitente no ambiente, do mais recente para o mais antigo
+    /// (spec 0016, R8).
+    pub async fn meses_das_notas(&self, empresa_id: i64, ambiente: Ambiente) -> Resultado<Vec<Mes>> {
+        let meses: BTreeSet<Mes> = sqlx::query("SELECT emitida_em FROM nota WHERE empresa_id = ? AND ambiente = ?")
+            .bind(empresa_id)
+            .bind(ambiente.texto())
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .filter_map(|r| Mes::de_emitida_em(&r.get::<String, _>(0)))
+            .collect();
+        Ok(meses.into_iter().rev().collect())
+    }
+
     /// Histórico de tentativas da nota, da primeira para a última.
     pub async fn tentativas(&self, nota_id: i64) -> Resultado<Vec<Tentativa>> {
         Ok(sqlx::query(
@@ -552,5 +630,87 @@ impl Banco {
         }
         tx.commit().await?;
         Ok(interrompidas.len() as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::empresas::{FormularioEmpresa, NovaEmpresa};
+
+    /// Restrição de desempenho da spec 0016: busca e meses em menos de 200 ms com 10.000 notas no
+    /// emitente e no ambiente. As notas entram direto na tabela, numa transação só.
+    #[tokio::test]
+    async fn busca_de_notas_com_10000_notas_em_menos_de_200_ms() {
+        let banco = Banco::em_memoria().await.unwrap();
+        let formulario = FormularioEmpresa {
+            cnpj: "11.222.333/0001-81".into(),
+            razao_social: "EMPRESA TESTE LTDA".into(),
+            logradouro: "Rua das Flores".into(),
+            numero: "100".into(),
+            bairro: "Centro".into(),
+            codigo_municipio: "3550308".into(),
+            uf: "SP".into(),
+            cep: "01310-100".into(),
+            ie: "110.042.490.114".into(),
+            crt: 1,
+            ..Default::default()
+        };
+        let empresa = match NovaEmpresa::de_formulario(formulario) {
+            Ok(nova) => banco.cadastrar_empresa(&nova).await.unwrap().id,
+            Err(e) => panic!("{e:?}"),
+        };
+        let mut tx = banco.transacao().await.unwrap();
+        for i in 1..=10_000u32 {
+            let chave = format!("3526121122233300018155001{i:09}1{i:09}");
+            let id: i64 = sqlx::query(
+                "INSERT INTO nota (empresa_id, ambiente, serie, numero, situacao, destinatario_nome,
+                     valor_total_centavos, emitida_em, chave, formulario, atualizada_em)
+                 VALUES (?, 'homologacao', 1, ?, 'autorizada', ?, 100, ?, ?, '{}', '')
+                 RETURNING id",
+            )
+            .bind(empresa)
+            .bind(i)
+            .bind(format!("Cliente Número {i:05}"))
+            .bind(format!("2026-{:02}-10T10:00:00-03:00", i % 12 + 1))
+            .bind(&chave)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+            .get(0);
+            sqlx::query("INSERT INTO tentativa (nota_id, chave, criada_em) VALUES (?, ?, '')")
+                .bind(id)
+                .bind(&chave)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let limite = Duration::from_millis(200);
+        let h = Ambiente::Homologacao;
+
+        let inicio = Instant::now();
+        let achadas = banco.buscar_notas(empresa, h, "numero 09999", None).await.unwrap();
+        let tempo = inicio.elapsed();
+        assert_eq!(achadas.len(), 1);
+        assert!(tempo < limite, "a busca por nome levou {tempo:?}");
+
+        let chave = format!("3526121122233300018155001{:09}1{:09}", 4321, 4321);
+        let inicio = Instant::now();
+        let achadas = banco
+            .buscar_notas(empresa, h, &chave, Mes::parse("2026-02"))
+            .await
+            .unwrap();
+        let tempo = inicio.elapsed();
+        assert_eq!(achadas.iter().map(|n| n.numero).collect::<Vec<_>>(), [4321]);
+        assert!(tempo < limite, "a busca por chave e mês levou {tempo:?}");
+
+        let inicio = Instant::now();
+        let meses = banco.meses_das_notas(empresa, h).await.unwrap();
+        let tempo = inicio.elapsed();
+        assert_eq!(meses.len(), 12);
+        assert!(tempo < limite, "os meses levaram {tempo:?}");
     }
 }
