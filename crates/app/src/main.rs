@@ -69,6 +69,7 @@ fn main() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dados = pasta_dados::resolver(app.path().app_data_dir()?)?;
@@ -94,6 +95,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             comandos::versao_app,
+            comandos::procurar_atualizacao,
+            comandos::instalar_atualizacao,
             comandos::situacao_cofre,
             comandos::criar_cofre,
             comandos::abrir_cofre,

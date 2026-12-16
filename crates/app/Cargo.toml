@@ -15,7 +15,7 @@ path = "src/lib.rs"
 name = "emissor-nfe"
 path = "src/main.rs"
 
-# Mesmas dependências do app do Emissor de NFS-e (ADR 0007), sem o updater.
+# Mesmas dependências do app do Emissor de NFS-e (ADR 0007); o updater veio com a spec 0017.
 [dependencies]
 chrono = "0.4.45"
 nfe-cert = { version = "0.1.0", path = "../nfe-cert" }
@@ -30,6 +30,7 @@ serde_json = "1.0.157"
 tauri = { version = "2.11.6", features = [] }
 # No Linux, o seletor pelo xdg-desktop-portal: abre o diálogo do ambiente (KDE, GNOME), não o do GTK.
 tauri-plugin-dialog = { version = "2.7.3", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-updater = "2.12.0"
 tauri-plugin-window-state = "2.4.1"
 tokio = { version = "1.53.3", features = ["sync", "time"] }
 tracing = "0.1"

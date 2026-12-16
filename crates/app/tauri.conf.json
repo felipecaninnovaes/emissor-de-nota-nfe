@@ -34,5 +34,16 @@
     "shortDescription": "FCN Emissor NF-e: NF-e modelo 55 para uma ou várias empresas",
     "copyright": "Copyright (c) 2026 Felipe Canin Novaes — Licença AGPL-3.0",
     "category": "Business"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "CHAVE_PUBLICA_PENDENTE",
+      "endpoints": [
+        "https://github.com/felipecaninnovaes/fcn-emissor-nfe/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

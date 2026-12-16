@@ -44,4 +44,15 @@ ignore = [
     # usuário, cifrado: quem consegue plantar o `-wal` ali já tem acesso local à máquina. Revisar a
     # cada atualização do sqlx ou do libsqlite3-sys: sai daqui quando o SQLCipher corrigido chegar.
     { id = "RUSTSEC-2026-0459", reason = "local; sqlx 0.8 fixa o libsqlite3-sys e o SQLCipher corrigido não saiu" },
+    # zip 4 do tauri-plugin-updater (spec 0017), os mesmos do Emissor de NFS-e: os alertas são em
+    # `extract()`, e o atualizador só abre o pacote depois de conferir a assinatura com a chave
+    # pública embutida no app.
+    { id = "RUSTSEC-2026-0367", reason = "zip do updater; pacote assinado antes de extrair" },
+    { id = "RUSTSEC-2026-0368", reason = "zip do updater; pacote assinado antes de extrair" },
+    { id = "RUSTSEC-2026-0369", reason = "zip do updater; pacote assinado antes de extrair" },
+    { id = "RUSTSEC-2026-0429", reason = "zip do updater; pacote assinado antes de extrair" },
+    # Estes dois não chegam a ser usados: o updater 2.12 traz o zip sem `aes-crypto`
+    # (`default-features = false`) e só usa `ZipArchive::extract`, não o `ZipStreamReader`.
+    { id = "RUSTSEC-2026-0545", reason = "zip do updater sem aes-crypto; nada cifrado é aberto" },
+    { id = "RUSTSEC-2026-0548", reason = "zip do updater usa ZipArchive, não ZipStreamReader" },
 ]

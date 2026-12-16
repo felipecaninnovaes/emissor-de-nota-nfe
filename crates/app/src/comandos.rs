@@ -53,6 +53,60 @@ pub fn versao_app() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Versão nova publicada nas Releases do GitHub (spec 0017, R7).
+#[derive(serde::Serialize)]
+pub struct Atualizacao {
+    versao: String,
+    notas: Option<String>,
+}
+
+/// Andamento do download, no evento `progresso-atualizacao`.
+#[derive(Clone, serde::Serialize)]
+pub struct ProgressoAtualizacao {
+    baixado: usize,
+    total: Option<u64>,
+}
+
+/// Consulta o `latest.json` da última Release; `None` quando já está na versão mais nova. Ao abrir
+/// (`ao_abrir`), o build de desenvolvimento não procura (spec 0017, R10).
+#[tauri::command]
+pub async fn procurar_atualizacao(app: AppHandle, ao_abrir: bool) -> R<Option<Atualizacao>> {
+    use tauri_plugin_updater::UpdaterExt;
+    if ao_abrir && emissor_nfe::pasta_dados::DESENVOLVIMENTO {
+        return Ok(None);
+    }
+    let nova = app.updater().map_err(texto)?.check().await.map_err(texto)?;
+    Ok(nova.map(|u| Atualizacao {
+        versao: u.version,
+        notas: u.body,
+    }))
+}
+
+/// Baixa, confere a assinatura com a chave pública embutida e instala (spec 0017, R8). Só com a
+/// atualização reservada: sem operação na SEFAZ em andamento e nenhuma começando até o fim (R9).
+/// No Windows o instalador fecha o app e o abre de novo.
+#[tauri::command]
+pub async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Estado>) -> R<()> {
+    use tauri::Emitter;
+    use tauri_plugin_updater::UpdaterExt;
+    let _reserva = estado.reservar_atualizacao()?;
+    let Some(nova) = app.updater().map_err(texto)?.check().await.map_err(texto)? else {
+        return Err("o app já está na versão mais nova".into());
+    };
+    tracing::info!(versao = %nova.version, "instalando a atualização do app");
+    let mut baixado = 0;
+    nova.download_and_install(
+        |pedaco, total| {
+            baixado += pedaco;
+            // Sem a janela, só o andamento deixa de aparecer; a instalação continua.
+            let _ = app.emit("progresso-atualizacao", ProgressoAtualizacao { baixado, total });
+        },
+        || {},
+    )
+    .await
+    .map_err(|e| format!("não foi possível atualizar: {e}"))
+}
+
 #[tauri::command]
 pub async fn situacao_cofre(estado: State<'_, Estado>) -> R<SituacaoCofre> {
     cofre::situacao(&estado).await

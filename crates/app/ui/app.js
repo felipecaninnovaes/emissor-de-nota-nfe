@@ -11,10 +11,12 @@ import "./js/cadastros.js";
 import "./js/emitir.js";
 import "./js/notas.js";
 import "./js/configuracoes.js";
+import "./js/atualizacao.js";
 
 invoke("versao_app")
   .then((v) => {
     $("#versao-app").textContent = v;
+    $("#config-versao").textContent = v;
   })
   .catch(() => {});
 
