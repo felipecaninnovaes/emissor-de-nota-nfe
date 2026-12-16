@@ -32,7 +32,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA10 e CA13 (manuais); a regra é a de T3
   - Verificar: `just check`
 
-- [ ] **T6** — Copiar produto
+- [x] **T6** — Copiar produto
   - Requisitos: R6
   - Arquivos: `crates/app/ui/js/cadastros.js`, `crates/app/tests/cadastros.rs`
   - Teste: `cadastros::ca4_produto_copiado_com_outro_codigo`; CA11 (manual)

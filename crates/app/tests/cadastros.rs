@@ -334,3 +334,44 @@ async fn salvar_produto_usa_o_crt_do_emitente() {
     assert_eq!(p.tributacao.icms_normal.unwrap().p_icms_e4, Some(180_000));
     assert_eq!(p.tributacao.csosn.unwrap().codigo(), "101");
 }
+
+/// Spec 0016, CA4: o produto copiado (mesmos campos, outro código) é um produto novo, e o original
+/// não muda; com o mesmo código, é recusado com o erro no campo do código.
+#[tokio::test]
+async fn ca4_produto_copiado_com_outro_codigo() {
+    let c = cenario("cad-0016-copia").await;
+    let original: nfe_db::produtos::FormularioProduto = serde_json::from_value(serde_json::json!({
+        "codigo": "P-001", "descricao": "Camiseta azul P", "ncm": "61091000", "unidade": "PC",
+        "preco": "39,9", "atividadeSimples": "01", "origem": "1", "csosn": "101",
+        "cfopInterno": "5405", "cfopInterestadual": "6404", "cstIbsCbs": "200",
+        "cClassTrib": "200001", "reducaoAliquotaIbsCbs": "60"
+    }))
+    .unwrap();
+    let p = cadastros::salvar_produto(&c.estado, c.empresa, None, original.clone())
+        .await
+        .unwrap();
+    let copia = nfe_db::produtos::FormularioProduto {
+        codigo: "P-002".into(),
+        ..original.clone()
+    };
+    let q = cadastros::salvar_produto(&c.estado, c.empresa, None, copia)
+        .await
+        .unwrap();
+    assert_ne!(q.id, p.id);
+    assert!(q.ativo);
+    assert_eq!(q.codigo, "P-002");
+    let sem_id_e_codigo = |x: &nfe_db::produtos::Produto| nfe_db::produtos::Produto {
+        id: 0,
+        codigo: String::new(),
+        ..x.clone()
+    };
+    assert_eq!(sem_id_e_codigo(&q), sem_id_e_codigo(&p));
+    let ids = [p.id, q.id];
+    let lidos = cadastros::produtos_por_id(&c.estado, c.empresa, &ids).await.unwrap();
+    assert_eq!(lidos.iter().find(|x| x.id == p.id), Some(&p), "o original não muda");
+
+    let erro = cadastros::salvar_produto(&c.estado, c.empresa, None, original)
+        .await
+        .unwrap_err();
+    assert!(erro.starts_with("código: já há um produto"), "{erro}");
+}

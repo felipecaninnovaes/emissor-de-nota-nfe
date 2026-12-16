@@ -114,6 +114,7 @@ const listaDestinatarios = listaComBusca({
         <td>${
           d.ativo
             ? `<button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>
+               <button type="button" class="botao pequeno" data-acao="copiar" data-i="${i}" aria-label="Copiar o produto ${esc(p.codigo)}">Copiar</button>
                <button type="button" class="botao pequeno" data-acao="desativar" data-i="${i}">Desativar</button>`
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
         }</td>
@@ -468,6 +469,7 @@ $("#lista-produtos").addEventListener("click", async (ev) => {
   const p = listaProdutos.item(b.dataset.i);
   try {
     if (b.dataset.acao === "editar") return abrirProduto(p);
+    if (b.dataset.acao === "copiar") return abrirProduto(p, { copia: true });
     if (b.dataset.acao === "desativar") {
       await chamar("desativar_produto", { id: p.id });
       toast("Produto desativado.");
@@ -488,16 +490,17 @@ $("#novo-produto").addEventListener("click", () => {
 
 /**
  * Abre o diálogo de produto. Para um produto novo, `descricao` já vem preenchida (o termo digitado
- * na linha da emissão) e `aoSalvar(salvo)` roda depois de salvar (spec 0010, R6).
+ * na linha da emissão) e `aoSalvar(salvo)` roda depois de salvar (spec 0010, R6). Com `copia`, `p`
+ * é o original de um produto novo: tudo preenchido menos o código (spec 0016, R6).
  */
-export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
-  produtoEditado = p;
+export function abrirProduto(p, { descricao = "", aoSalvar = null, copia = false } = {}) {
+  produtoEditado = copia ? null : p;
   aoSalvarProduto = aoSalvar;
   formProd.reset();
   $("#erro-produto").hidden = true;
-  $("#titulo-produto").textContent = p ? "Editar produto" : "Novo produto";
+  $("#titulo-produto").textContent = copia ? `Novo produto (cópia de ${p.codigo})` : p ? "Editar produto" : "Novo produto";
   if (p) {
-    campoProd("codigo").value = p.codigo;
+    campoProd("codigo").value = copia ? "" : p.codigo;
     campoProd("descricao").value = p.descricao;
     campoProd("ncm").value = p.ncm;
     campoProd("unidade").value = p.unidade;
@@ -523,7 +526,9 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null } = {}) {
     escolher("csosn", "102");
   }
   ajustarTributacao();
+  // O retrato do "descartar alterações" é tirado aqui, já com a cópia: só o que mudar depois conta.
   abrirDialogo($("#dlg-produto"), { erro: $("#erro-produto"), mapa: CAMPOS_PRODUTO, salvar: salvarProduto });
+  if (copia) campoProd("codigo").focus();
 }
 
 async function salvarProduto() {
