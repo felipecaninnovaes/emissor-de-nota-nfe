@@ -114,7 +114,6 @@ const listaDestinatarios = listaComBusca({
         <td>${
           d.ativo
             ? `<button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>
-               <button type="button" class="botao pequeno" data-acao="copiar" data-i="${i}" aria-label="Copiar o produto ${esc(p.codigo)}">Copiar</button>
                <button type="button" class="botao pequeno" data-acao="desativar" data-i="${i}">Desativar</button>`
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
         }</td>
@@ -454,6 +453,7 @@ const listaProdutos = listaComBusca({
         <td>${
           p.ativo
             ? `<button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>
+               <button type="button" class="botao pequeno" data-acao="copiar" data-i="${i}" aria-label="Copiar o produto ${esc(p.codigo)}">Copiar</button>
                <button type="button" class="botao pequeno" data-acao="desativar" data-i="${i}">Desativar</button>`
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
         }</td>
