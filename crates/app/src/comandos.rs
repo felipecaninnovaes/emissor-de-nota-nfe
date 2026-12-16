@@ -19,7 +19,7 @@ use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_cert::CertificadoA1;
-use nfe_db::busca::Pagina;
+use nfe_db::busca::{Mes, Pagina};
 use nfe_db::cancelamentos::Cancelamento;
 use nfe_db::cartas_correcao::CartaCorrecao;
 use nfe_db::certificados::EmpresaNaLista;
@@ -425,10 +425,30 @@ pub async fn confirmar_emissao(
     .map_err(texto)?
 }
 
-/// Sem `ambiente`, lista as notas do ambiente atual do emitente.
+/// Sem `ambiente`, lista as notas do ambiente atual do emitente. `termo` e `mes` ("AAAA-MM")
+/// filtram a lista (spec 0016, R7 a R9).
 #[tauri::command]
-pub async fn listar_notas(estado: State<'_, Estado>, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Nota>> {
-    notas::listar(&estado, empresa_id, ambiente).await
+pub async fn listar_notas(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    ambiente: Option<Ambiente>,
+    termo: Option<String>,
+    mes: Option<String>,
+) -> R<Vec<Nota>> {
+    notas::buscar(
+        &estado,
+        empresa_id,
+        ambiente,
+        termo.as_deref().unwrap_or(""),
+        mes.as_deref(),
+    )
+    .await
+}
+
+/// Meses com nota do emitente no ambiente, para o filtro "Mês" da tela Notas (spec 0016, R8).
+#[tauri::command]
+pub async fn meses_notas(estado: State<'_, Estado>, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Mes>> {
+    notas::meses(&estado, empresa_id, ambiente).await
 }
 
 #[tauri::command]

@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use nfe_cert::CertificadoA1;
 use nfe_core::{ChaveAcesso, NumeroNf, gerar_cnf};
+use nfe_db::busca::Mes;
 use nfe_db::cancelamentos::{Cancelamento, SituacaoCancelamento};
 use nfe_db::cartas_correcao::{CartaCorrecao, MAXIMO_CARTAS, SituacaoCartaCorrecao};
 use nfe_db::empresas::Ambiente;
@@ -629,12 +630,43 @@ async fn motivo_da_539(banco: &Banco, nota_id: i64, chave: &str) -> R<Option<Str
 /// Notas do emitente no ambiente pedido; sem ambiente, no ambiente atual do emitente (spec 0008,
 /// R11).
 pub async fn listar(estado: &Estado, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Nota>> {
+    buscar(estado, empresa_id, ambiente, "", None).await
+}
+
+/// O ambiente pedido ou, sem ele, o atual do emitente.
+async fn ambiente_ou_atual(banco: &Banco, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Ambiente> {
+    match ambiente {
+        Some(a) => Ok(a),
+        None => Ok(banco.empresa(empresa_id).await.map_err(texto)?.ambiente),
+    }
+}
+
+/// Como [`listar`], só com as notas que casam com o termo (destinatário, número ou chave) e com o
+/// mês de emissão "AAAA-MM", em Brasília (spec 0016, R7 a R9).
+pub async fn buscar(
+    estado: &Estado,
+    empresa_id: i64,
+    ambiente: Option<Ambiente>,
+    termo: &str,
+    mes: Option<&str>,
+) -> R<Vec<Nota>> {
     let banco = &estado.sessao()?.banco;
-    let ambiente = match ambiente {
-        Some(a) => a,
-        None => banco.empresa(empresa_id).await.map_err(texto)?.ambiente,
+    let mes = match mes.filter(|m| !m.is_empty()) {
+        Some(m) => Some(Mes::parse(m).ok_or_else(|| format!("mês inválido: {m:?}"))?),
+        None => None,
     };
-    banco.notas(empresa_id, ambiente).await.map_err(texto)
+    let ambiente = ambiente_ou_atual(banco, empresa_id, ambiente).await?;
+    banco
+        .buscar_notas(empresa_id, ambiente, termo, mes)
+        .await
+        .map_err(texto)
+}
+
+/// Meses com nota do emitente no ambiente, do mais recente para o mais antigo (spec 0016, R8).
+pub async fn meses(estado: &Estado, empresa_id: i64, ambiente: Option<Ambiente>) -> R<Vec<Mes>> {
+    let banco = &estado.sessao()?.banco;
+    let ambiente = ambiente_ou_atual(banco, empresa_id, ambiente).await?;
+    banco.meses_das_notas(empresa_id, ambiente).await.map_err(texto)
 }
 
 /// Detalhe da nota (R11): chave, protocolo, histórico de tentativas e o que se pode fazer com ela.
@@ -664,6 +696,9 @@ pub struct DetalheNota {
     pub cartas_correcao: Vec<CartaCorrecao>,
     /// Autorizada com o destinatário ativo no emitente da nota (spec 0010, R17).
     pub pode_emitir_outra: bool,
+    /// Formulário legível numa nota autorizada, cancelada, denegada ou rejeitada sem reenvio: a
+    /// tela Emitir pode abrir com uma cópia dela (spec 0016, R1).
+    pub pode_copiar: bool,
 }
 
 pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
@@ -701,8 +736,15 @@ pub async fn detalhe(estado: &Estado, nota_id: i64) -> R<DetalheNota> {
         }
         _ => false,
     };
+    let pode_copiar = formulario.is_some()
+        && match nota.situacao {
+            Situacao::Autorizada | Situacao::Cancelada | Situacao::Denegada => true,
+            Situacao::Rejeitada => !nota.reenviavel,
+            Situacao::Enviando | Situacao::Incerta => false,
+        };
     Ok(DetalheNota {
         pode_emitir_outra,
+        pode_copiar,
         quantidade_itens: formulario.as_ref().map(|f| f.itens.len()),
         formulario,
         pode_reenviar: nota.situacao == Situacao::Rejeitada && nota.reenviavel,

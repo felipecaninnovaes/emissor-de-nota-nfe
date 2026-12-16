@@ -119,6 +119,7 @@ fn main() {
             comandos::preparar_emissao,
             comandos::confirmar_emissao,
             comandos::listar_notas,
+            comandos::meses_notas,
             comandos::detalhe_nota,
             comandos::reenviar_nota,
             comandos::consultar_nota,

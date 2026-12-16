@@ -519,6 +519,36 @@ async fn emitir_outra_so_com_destinatario_ativo() {
     cofre::bloquear(&c.estado).await.unwrap();
 }
 
+/// Spec 0016, CA2: o formulário copiado do detalhe emite com o próximo número do emitente, e a
+/// nota original não muda.
+#[tokio::test]
+async fn ca2_copia_emite_com_o_proximo_numero() {
+    let c = cenario("emissao-copia").await;
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado()), Ok(autorizado())]);
+    let original = emitir(&c, &sefaz).await.unwrap();
+    let detalhe = notas::detalhe(&c.estado, original.id).await.unwrap();
+    assert!(detalhe.pode_copiar);
+    let copia = detalhe.formulario.unwrap();
+    assert_eq!(copia, formulario(&c));
+    let n = proximo(&c).await;
+    let nova = notas::confirmar(
+        &c.estado,
+        c.empresa,
+        copia,
+        comum::esperado(n),
+        &ValidadorAceita,
+        |_, _| Ok(&sefaz),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(nova.situacao, Situacao::Autorizada);
+    assert_eq!(nova.numero, original.numero + 1);
+    assert_ne!(nova.chave, original.chave);
+    assert_eq!(notas::detalhe(&c.estado, original.id).await.unwrap().nota, original);
+    cofre::bloquear(&c.estado).await.unwrap();
+}
+
 /// Sem conexão: não chegou à SEFAZ, a nota fica rejeitada e reenviável com o mesmo número.
 #[tokio::test]
 async fn sem_conexao_reenviavel() {

@@ -14,10 +14,10 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `busca::tests::termo_de_nota_*`, `busca::tests::mes_em_brasilia`, `busca::tests::mes_da_tela`, `busca::tests::rotulo_do_mes`, `notas::tests::busca_de_notas_com_10000_notas_em_menos_de_200_ms`
   - Verificar: `just test -p nfe-db busca`
 
-- [ ] **T3** — Serviço e comandos: filtros, meses e "Copiar"
+- [x] **T3** — Serviço e comandos: filtros, meses e "Copiar"
   - Requisitos: R1, R2, R7, R8
   - Arquivos: `crates/app/src/servicos/notas.rs`, `crates/app/src/comandos.rs`, `crates/app/src/main.rs`, `crates/app/tests/notas.rs` (novo), `crates/app/tests/emissao.rs`
-  - Teste: `notas::ca1_pode_copiar_por_situacao`, `notas::ca2_formulario_da_copia`, `notas::ca3_formulario_antigo`, `notas::ca5_busca_por_nome_numero_e_chave`, `notas::ca6_chave_de_tentativa_anterior`, `notas::ca7_digitos_demais`, `notas::ca8_meses_em_brasilia`, `notas::ca9_so_o_emitente`, `emissao::ca2_copia_emite_com_o_proximo_numero`
+  - Teste: `notas::ca1_pode_copiar_por_situacao`, `notas::ca1_incerta_nao_copia`, `notas::ca2_formulario_da_copia`, `notas::ca3_formulario_antigo`, `notas::ca5_busca_por_nome_numero_e_chave`, `notas::ca6_chave_de_tentativa_anterior`, `notas::ca7_digitos_demais`, `notas::ca8_meses_em_brasilia`, `notas::ca9_so_o_emitente`, `emissao::ca2_copia_emite_com_o_proximo_numero`
   - Verificar: `just test -p emissor-nfe notas`
 
 - [ ] **T4** — Tela Notas: busca, mês e contagem
@@ -52,4 +52,5 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- **T3:** `servicos::notas::listar` ficou como está (os testes atuais a usam) e chama `buscar`, a função nova com `termo` e `mes`.
 - **T2:** o teste de desempenho ficou em `notas.rs` (`#[cfg(test)]`), porque grava as 10.000 notas direto na tabela, numa transação, e o pool não sai do crate. `buscar_notas` filtra lendo só id, número, nome e data e carrega a nota inteira só das que casam: montar as 10.000 notas inteiras levava ~150 ms no build de depuração, perto do limite. Sem termo nem mês, a lista é a de `notas()`, como hoje.
