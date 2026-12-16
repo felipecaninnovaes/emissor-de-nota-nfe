@@ -55,7 +55,7 @@ O workflow **Instalador** (`.github/workflows/instalador.yml`) roda na tag `v*`,
 
 ## Atualização automática
 
-Ao abrir o cofre, o app consulta `releases/latest/download/latest.json` do repositório em segundo plano (o build de desenvolvimento não consulta), e em Configurações → "Versão e atualizações" há "Procurar atualizações". Se há versão nova, aparece o aviso com "Atualizar agora": o app baixa o pacote, confere a assinatura com a chave pública de `plugins.updater.pubkey` (em `tauri.conf.json`), instala (`installMode: passive` no Windows) e abre de novo. A pasta de dados, o banco e o cofre não mudam.
+Ao abrir o cofre, o app consulta `releases/latest/download/latest.json` do repositório em segundo plano (o build de desenvolvimento não consulta), e em Configurações → "Versão e atualizações" há "Procurar atualizações". Se há versão nova, aparece o aviso com "Atualizar agora": o app baixa o pacote, confere a assinatura com a chave pública de `plugins.updater.pubkey` (em `tauri.conf.json`), instala e abre de novo (no Windows, o instalador `passive` reabre o app; no macOS e no Linux, o próprio app chama `restart()`, e a abertura espera até 3 s pela trava de instância que o processo antigo ainda segura). A pasta de dados, o banco e o cofre não mudam.
 
 O backend recusa a atualização enquanto há operação na SEFAZ (status, emissão, cancelamento, carta de correção, consulta de nota) ou gravação na pasta das notas em andamento, e nenhuma operação na SEFAZ começa durante o download e a instalação (`Estado::reservar_atualizacao`). No Linux, só a instalação por AppImage se atualiza sozinha; quem instalou o DEB baixa a versão nova à mão.
 
