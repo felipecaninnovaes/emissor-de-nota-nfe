@@ -68,3 +68,5 @@ nfe-poc.toml
 logs/
 # Raízes públicas da ICP-Brasil embutidas no app (ADR 0008; origem em crates/app/raizes/ORIGEM.md)
 !/crates/app/raizes/*.crt
+# xmllint.exe compilado do libxml2 para o instalador do Windows (spec 0017; crates/app/xmllint/compilar.ps1)
+/crates/app/binaries/

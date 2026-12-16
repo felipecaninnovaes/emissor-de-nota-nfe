@@ -75,6 +75,21 @@ deny:
 build:
     cargo build --workspace --release --locked
 
+# Compila o xmllint.exe (libxml2, fonte oficial com SHA-256 fixado) que vai no instalador do Windows; precisa de CMake e MSVC (ADR 0014)
+[windows]
+xmllint-instalador:
+    powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File crates/app/xmllint/compilar.ps1
+
+# Gera o instalador desta plataforma em target/release/bundle/ (docs/distribuicao.md); opções extras vão para o `cargo tauri build`
+[windows]
+instalador *args: xmllint-instalador
+    Set-Location crates/app; cargo tauri build --config tauri.windows-xmllint.conf.json {{args}}
+
+# Gera o instalador desta plataforma em target/release/bundle/ (docs/distribuicao.md); opções extras vão para o `cargo tauri build`
+[unix]
+instalador *args:
+    cd crates/app && cargo tauri build {{args}}
+
 # Procura segredos no histórico git
 scan-secrets:
     gitleaks git --redact --no-banner .

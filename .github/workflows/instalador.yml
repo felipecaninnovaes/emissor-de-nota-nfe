@@ -1,0 +1,175 @@
+name: Instalador
+
+# Gera os instaladores do Windows (MSI, com o xmllint compilado do libxml2), macOS (DMG e .app,
+# Apple Silicon e Intel) e Linux (AppImage e DEB). Copiado do Emissor de NFS-e (spec 0017).
+# - Manual (Actions → Instalador → Run workflow): os instaladores ficam como artefatos da execução.
+# - Tag `vX.Y.Z` (igual à versão de crates/app/Cargo.toml): cria a Release no GitHub com os
+#   instaladores, as assinaturas (.sig) e o `latest.json` (todas as plataformas) que o atualizador consulta.
+# Exceções à regra de CI só com `just`: o Linux instala o WebKitGTK pelo apt, e não pelo devbox, para
+# o AppImage e o DEB ligarem nas bibliotecas da distribuição; conferir a tag e montar a Release
+# são passos de publicação, não comandos da stack.
+# Segredos do repositório: TAURI_SIGNING_PRIVATE_KEY (conteúdo de ~/.tauri/emissor-nfe.key) e
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Sem eles o build falha.
+on:
+  push:
+    tags: ["v*"]
+    # Aquece o cache das dependências: o cache de uma tag não serve para a tag seguinte (só o da
+    # branch padrão é compartilhado), e compilar OpenSSL/SQLCipher e o Tauri do zero é o grosso do tempo.
+    branches: [main]
+    paths: [Cargo.lock]
+  workflow_dispatch:
+
+# Só leitura no workflow; a escrita (criar a Release) fica no job que publica.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.nome }}
+    runs-on: ${{ matrix.so }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Os pacotes de cada sistema vêm de tauri.conf.json (Windows), tauri.macos.conf.json e
+          # tauri.linux.conf.json. `atualizador`: pacote que o atualizador baixa (tem .sig);
+          # `extras`: só para instalar à mão.
+          - nome: Windows (MSI)
+            so: windows-latest
+            chave: windows-x86_64
+            arch: x64_pt-BR
+            alvo: ""
+            atualizador: target/release/bundle/msi/*.msi
+            extras: ""
+          - nome: macOS Apple Silicon
+            so: macos-latest
+            chave: darwin-aarch64
+            arch: aarch64
+            alvo: aarch64-apple-darwin
+            atualizador: target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+            extras: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          - nome: macOS Intel
+            so: macos-latest
+            chave: darwin-x86_64
+            arch: x64
+            alvo: x86_64-apple-darwin
+            atualizador: target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
+            extras: target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          # 22.04 para o AppImage rodar também em distribuições com glibc mais antiga.
+          - nome: Linux (AppImage e DEB)
+            so: ubuntu-22.04
+            chave: linux-x86_64
+            arch: amd64
+            alvo: ""
+            atualizador: target/release/bundle/appimage/*.AppImage
+            extras: target/release/bundle/deb/*.deb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
+        with:
+          targets: ${{ matrix.alvo }}
+      # Antes do cache: com um cargo-binstall antigo restaurado em ~/.cargo/bin, o install-action
+      # tenta "atualizar" apagando um arquivo que não existe e o job falha (macOS, v1.11.0).
+      # Pelo menos a v2.91.1: a imagem do Windows deixou de trazer o unzip, e as versões anteriores
+      # falham com "unzip: command not found"; desta em diante o action usa o 7z (v1.24.0).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-binstall,just
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.chave }}
+      # Versão exata: este job roda com a chave que assina as atualizações, e um `^2` executaria
+      # qualquer binário 2.x publicado depois.
+      # Com o token, o binstall consulta a API do GitHub autenticado. Sem ele, as máquinas do
+      # macOS (IPs compartilhados) estouram o limite anônimo, levam 403 e compilam o tauri-cli do zero.
+      - name: Instalar tauri-cli
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cargo binstall tauri-cli@2.12.4 --no-confirm --locked
+
+      - name: Dependências do Linux (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential file patchelf libssl-dev libgtk-3-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+
+      - name: Conferir a versão da tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          versao=$(grep -m1 '^version = ' crates/app/Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          if [ "v$versao" != "$GITHUB_REF_NAME" ]; then
+            echo "A tag $GITHUB_REF_NAME não confere com a versão $versao de crates/app/Cargo.toml"
+            exit 1
+          fi
+
+      # No Windows, `just instalador` compila antes o xmllint.exe do libxml2 (CMake e MSVC da imagem).
+      - name: Gerar os pacotes (assinados para o atualizador)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        # Sem shell: bash de propósito: no Git Bash do Windows o perl do MSYS não compila o OpenSSL.
+        run: just instalador --config tauri.release.conf.json ${{ matrix.alvo && format('--target {0}', matrix.alvo) || '' }}
+
+      # Nomes sem espaços (o GitHub troca espaço por ponto nos anexos). Cada plataforma deixa um
+      # fragmento com a assinatura e o endereço; a publicação junta tudo no latest.json.
+      - name: Preparar os arquivos da Release
+        shell: bash
+        run: |
+          versao=$(grep -m1 '^version = ' crates/app/Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          mkdir -p publicar
+          pacote=$(ls ${{ matrix.atualizador }} | head -n1)
+          nome="FCN-Emissor-NF-e_${versao}_${{ matrix.arch }}"
+          case "$pacote" in
+            *.app.tar.gz) final="$nome.app.tar.gz" ;;
+            *) final="$nome.${pacote##*.}" ;;
+          esac
+          cp "$pacote" "publicar/$final"
+          cp "$pacote.sig" "publicar/$final.sig"
+          for extra in ${{ matrix.extras }}; do
+            cp "$extra" "publicar/$nome.${extra##*.}"
+          done
+          jq -n --arg chave "${{ matrix.chave }}" \
+            --arg assinatura "$(tr -d '\n' < "publicar/$final.sig")" \
+            --arg url "https://github.com/${{ github.repository }}/releases/download/v$versao/$final" \
+            '{chave: $chave, signature: $assinatura, url: $url}' > "publicar/plataforma-${{ matrix.chave }}.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador-${{ matrix.chave }}
+          path: publicar/*
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar a Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: instalador-*
+          path: publicar
+          merge-multiple: true
+
+      - name: Montar o latest.json
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          jq -n --arg versao "$versao" --arg data "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $versao, notes: "Versão \($versao)", pub_date: $data,
+              platforms: (reduce inputs as $p ({}; .[$p.chave] = {signature: $p.signature, url: $p.url}))}' \
+            publicar/plataforma-*.json > publicar/latest.json
+          rm publicar/plataforma-*.json
+          cat publicar/latest.json
+          ls publicar
+
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: publicar/*
+          generate_release_notes: true

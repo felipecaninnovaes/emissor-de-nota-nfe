@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "externalBin": [
+      "binaries/xmllint"
+    ],
+    "resources": {
+      "binaries/libxml2-Copyright.txt": "libxml2-Copyright.txt"
+    }
+  }
+}
