@@ -44,7 +44,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: CA14 (manual)
   - Verificar: `just check`
 
-- [ ] **T8** — Documentação
+- [x] **T8** — Documentação
   - Requisitos: R13
   - Arquivos: `CHANGELOG.md`, `docs/roteiro-app-homologacao-sp.md`, `docs/architecture.md`
   - Teste: —
