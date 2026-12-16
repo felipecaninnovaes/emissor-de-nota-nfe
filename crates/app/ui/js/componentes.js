@@ -149,7 +149,8 @@ export function ligarCombobox(input, caixa, { rotulo, vazio, contagem, buscar, o
   });
 
   input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") {
+    // Ctrl+Enter (⌘+Enter) não é do campo: é o atalho de revisar ou de salvar (spec 0016, R11).
+    if (ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey) {
       // Enter na busca nunca envia o formulário da emissão. Com a busca do termo digitado ainda a
       // caminho, a lista na tela é a do termo anterior: o Enter vale para o primeiro da nova.
       ev.preventDefault();

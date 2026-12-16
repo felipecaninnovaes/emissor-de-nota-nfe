@@ -38,9 +38,9 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `cadastros::ca4_produto_copiado_com_outro_codigo`; CA11 (manual)
   - Verificar: `just test -p emissor-nfe cadastros`
 
-- [ ] **T7** — Atalhos da emissão
+- [x] **T7** — Atalhos da emissão
   - Requisitos: R11, R12
-  - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/emitir.js`
+  - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/emitir.js`, `crates/app/ui/js/componentes.js`
   - Teste: CA14 (manual)
   - Verificar: `just check`
 
@@ -52,5 +52,6 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- **T7:** a busca com lista (`ligarCombobox`) deixa passar o Ctrl+Enter (⌘+Enter): antes ela segurava todo Enter, e o atalho de revisar não valeria com o foco no produto ou no destinatário. O Enter sozinho continua sem enviar a emissão; nos diálogos de cadastro, Ctrl+Enter num campo de município passa a salvar, como nos outros campos.
 - **T3:** `servicos::notas::listar` ficou como está (os testes atuais a usam) e chama `buscar`, a função nova com `termo` e `mes`.
 - **T2:** o teste de desempenho ficou em `notas.rs` (`#[cfg(test)]`), porque grava as 10.000 notas direto na tabela, numa transação, e o pool não sai do crate. `buscar_notas` filtra lendo só id, número, nome e data e carrega a nota inteira só das que casam: montar as 10.000 notas inteiras levava ~150 ms no build de depuração, perto do limite. Sem termo nem mês, a lista é a de `notas()`, como hoje.

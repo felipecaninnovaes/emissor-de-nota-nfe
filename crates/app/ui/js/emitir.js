@@ -518,6 +518,45 @@ function lerFormulario() {
   };
 }
 
+// ---------------------------------------------------------------- atalhos (spec 0016, R11, R12)
+
+/** No macOS, ⌘ no lugar de Ctrl. */
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MODIFICADOR = MAC ? "⌘" : "Ctrl";
+
+$("#emitir-atalhos").textContent = `Atalhos: ${MODIFICADOR}+I adiciona item · ${MODIFICADOR}+Enter revisa`;
+for (const [botao, tecla, acao] of [
+  ["#emitir-adicionar", "I", "Adiciona uma linha de item"],
+  ["#emitir-revisar", "Enter", "Revisa a nota antes de emitir"],
+]) {
+  $(botao).title = `${acao} (${MODIFICADOR}+${tecla})`;
+  $(botao).setAttribute("aria-keyshortcuts", `${MAC ? "Meta" : "Control"}+${tecla}`);
+}
+
+/** Os atalhos valem com a tela Emitir visível, a emissão disponível e nenhum diálogo aberto. */
+function atalhosValem() {
+  const tela = form.closest("[data-tela]");
+  return Boolean(tela && !tela.hidden && !form.hidden && !document.querySelector("dialog[open]"));
+}
+
+document.addEventListener("keydown", (ev) => {
+  const modificador = MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
+  if (!modificador || ev.altKey || ev.shiftKey || ev.isComposing || ev.defaultPrevented) return;
+  const adicionar = ev.key.toLowerCase() === "i";
+  if ((!adicionar && ev.key !== "Enter") || !atalhosValem()) return;
+  ev.preventDefault();
+  if (!adicionar) {
+    // O mesmo que "Revisar", também de dentro das informações complementares.
+    form.requestSubmit($("#emitir-revisar"));
+    return;
+  }
+  // Uma lista de busca aberta fecha antes da linha nova.
+  for (const lista of form.querySelectorAll(".resultados")) lista.hidden = true;
+  // Como o botão: sem produto ativo ou no limite de 990 linhas, nada (a contagem já avisa o limite).
+  if ($("#emitir-adicionar").disabled) return;
+  adicionarLinha()?.querySelector("[data-produto]").focus();
+});
+
 // ---------------------------------------------------------------- revisão (R6)
 
 form.addEventListener("submit", async (ev) => {
