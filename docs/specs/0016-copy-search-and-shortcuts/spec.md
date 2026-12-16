@@ -1,6 +1,6 @@
 # 0016 — Copiar nota e produto, busca nas Notas, copiar chave e atalhos da emissão
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-15
 - **ADRs relacionados:** —
@@ -97,3 +97,4 @@ Os critérios de regra viram testes de serviço sem janela (`crates/app/tests/`)
 | Data | Mudança | Motivo |
 |---|---|---|
 | 2026-12-15 | R6 sem CEST; questões em aberto fechadas no plano | O cadastro de produto não tem CEST; decisões do `/plan` |
+| 2026-12-16 | Status → implementada. CA10–CA14 seguem para a conferência manual no roteiro (passos 75–79) | Entregue na branch desta spec, revisada pelo `/review` |
