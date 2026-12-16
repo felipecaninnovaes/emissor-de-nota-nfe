@@ -16,3 +16,4 @@ Uma pasta por mudança: `NNNN-slug/` com `spec.md` (o quê/por quê), `plan.md` 
 | [0010](0010-search-and-auto-lookup/spec.md) | Busca de destinatário e de produto e consulta automática de CNPJ e CEP | implementada |
 | [0011](0011-ibge-municipalities-and-cep-lookup/spec.md) | Município pela tabela do IBGE e "Não sei o CEP" | implementada |
 | [0012](0012-ibs-cbs-2027-simples/spec.md) | IBS e CBS de 2027 na NF-e do Simples Nacional | implementada |
+| [0017](0017-installer-and-auto-update/spec.md) | Instalador e atualização automática do app | aprovada |

@@ -17,3 +17,4 @@ Decisões difíceis de reverter, com contexto e alternativas. Crie com `/adr`. M
 | [0011](0011-production-environment-and-numbering.md) | Ambiente por emitente, numeração por ambiente e recriação de `nota` | aceito |
 | [0012](0012-notes-folder-layout.md) | Pasta das notas: caminho, nomes dos arquivos e o que nunca é sobrescrito | aceito |
 | [0013](0013-taxation-on-the-product.md) | Tributação no produto em vez de perfis de tributação | proposto |
+| [0014](0014-installer-bundled-xmllint-and-updater-key.md) | xmllint embutido no instalador do Windows e chave própria do atualizador | aceito |
