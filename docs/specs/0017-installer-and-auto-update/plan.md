@@ -7,7 +7,7 @@
 Copiar a distribuição do Emissor de NFS-e (`.github/workflows/instalador.yml`, `tauri.release.conf.json`, `comandos/atualizacao.rs`, `ui/js/atualizacao.js`, `docs/deploy.md`) e acrescentar o que é só do NF-e: o `xmllint` embutido no Windows e a trava da atualização no backend.
 
 1. **xmllint.** `crates/app/xmllint/compilar.ps1` baixa o libxml2 (versão e SHA-256 fixados) de `download.gnome.org`, confere o hash, compila com CMake/MSVC (estático, sem iconv/zlib/lzma/ICU/HTTP, CRT estático) e copia `xmllint.exe` para `crates/app/binaries/xmllint-x86_64-pc-windows-msvc.exe` e o `Copyright` para `crates/app/binaries/libxml2-Copyright.txt` (pasta ignorada pelo git). `tauri.windows-xmllint.conf.json` declara o `externalBin` e o recurso de licença; entra só no `cargo tauri build`. `xsd::programa_xmllint` escolhe o executável ao lado do app ou o do PATH. `nfe-xml::Xmllint` passa `CREATE_NO_WINDOW` no Windows.
-2. **Atualização.** `tauri-plugin-updater` (mesma versão do NFS-e), `plugins.updater` em `tauri.conf.json` com a chave pública e o endpoint `releases/latest/download/latest.json` do repositório do NF-e. A trava: `Estado` ganha `atualizando` e `servicos::atualizacao::reservar`, que, sob o mutex de `em_andamento`, confere que nada está em andamento e marca; `EmAndamento::marcar` recusa com a marca. Os comandos `procurar_atualizacao` e `instalar_atualizacao` ficam em `comandos.rs`. A interface copia `atualizacao.js` do NFS-e, sem as guardas em JS (o backend recusa).
+2. **Atualização.** `tauri-plugin-updater` (mesma versão do NFS-e), `plugins.updater` em `tauri.conf.json` com a chave pública e o endpoint `releases/latest/download/latest.json` do repositório do NF-e. A trava: `Estado` ganha `atualizando` e `reservar_atualizacao`, que, sob o mutex de `em_andamento`, confere que nada está em andamento e marca; `EmAndamento::marcar` recusa com a marca. Os comandos `procurar_atualizacao` e `instalar_atualizacao` ficam em `comandos.rs`. A interface copia `atualizacao.js` do NFS-e, sem as guardas em JS (o backend recusa).
 3. **Bundle e publicação.** `bundle.active` com `targets` `msi`, WiX em pt-BR, WebView2 por bootstrapper, `macOS.minimumSystemVersion` 11.0, `linux.deb.depends` `libxml2-utils`. `just instalador` monta o comando por plataforma. O workflow chama as receitas do `just`.
 
 ## Alternativas descartadas
@@ -22,7 +22,7 @@ Copiar a distribuição do Emissor de NFS-e (`.github/workflows/instalador.yml`,
 |---|---|---|
 | `crates/nfe-xml/src/xsd.rs` | `CREATE_NO_WINDOW` no Windows | R4 |
 | `crates/app/src/xsd.rs` | `programa_xmllint` | R3 |
-| `crates/app/src/estado.rs`, `servicos/atualizacao.rs` | reserva da atualização e recusa em `EmAndamento::marcar` | R9 |
+| `crates/app/src/estado.rs` | reserva da atualização e recusa em `EmAndamento::marcar` | R9 |
 | `crates/app/src/{comandos,main}.rs`, `Cargo.toml`, `deny.toml` | plugin e comandos do updater | R7, R8 |
 | `crates/app/ui/` | cartão "Versão e atualizações", aviso e `atualizacao.js` | R7, R8, R10 |
 | `crates/app/tauri*.json`, `crates/app/xmllint/` | bundle, release e xmllint | R1, R2, R5 |
@@ -36,7 +36,7 @@ Comandos Tauri novos: `procurar_atualizacao`, `instalar_atualizacao`; evento `pr
 | Requisito / CA | Tipo de teste | Onde |
 |---|---|---|
 | R3 / CA1, CA2 | unitário | `app::xsd::tests` |
-| R9 / CA3, CA4 | unitário | `app::servicos::atualizacao::testes` |
+| R9 / CA3, CA4 | unitário | `app::estado::testes` |
 | R1, R2 / CA5 | manual | `just instalador` no Windows; instalar e validar um XML |
 | R6 / CA6 | pre-commit (check-yaml) e execução manual do workflow | CI |
 

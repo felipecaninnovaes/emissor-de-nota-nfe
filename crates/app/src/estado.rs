@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use nfe_db::{Banco, Cofre};
@@ -42,6 +42,9 @@ pub struct Estado {
     /// Gravações na pasta das notas em andamento (spec 0009): não ocupam o emitente, mas o cofre
     /// não pode ser bloqueado no meio.
     gravacoes: AtomicUsize,
+    /// Atualização do app baixando ou instalando (spec 0017, R9): nenhuma operação na SEFAZ começa.
+    /// Lida e escrita só com o mutex de `em_andamento` preso, para não correr com `EmAndamento::marcar`.
+    atualizando: AtomicBool,
     /// Uma gravação de nota na pasta das notas por vez: quem grava relê a nota dentro da trava, e
     /// o DANFE normal de uma gravação que começou antes do cancelamento nunca fica por cima do
     /// cancelado (spec 0009). Atravessa `await` (é do tokio).
@@ -58,6 +61,7 @@ impl Estado {
             arquivos_escolhidos: Mutex::new(Vec::new()),
             em_andamento: Mutex::new(HashSet::new()),
             gravacoes: AtomicUsize::new(0),
+            atualizando: AtomicBool::new(false),
             gravacao_pasta: tokio::sync::Mutex::new(()),
             fontes_danfe: Fontes::do_sistema,
         }
@@ -77,6 +81,24 @@ impl Estado {
     pub fn operacao_em_andamento(&self) -> bool {
         self.gravacoes.load(Ordering::SeqCst) > 0
             || !self.em_andamento.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
+    /// Reserva o app para a atualização (spec 0017, R9): recusa se há operação na SEFAZ ou gravação
+    /// na pasta das notas em andamento e, enquanto a reserva existir, `EmAndamento::marcar` recusa.
+    /// Se a atualização falhar, soltar a reserva libera as operações de novo; se der certo, o app
+    /// fecha com ela.
+    pub fn reservar_atualizacao(&self) -> R<ReservaAtualizacao<'_>> {
+        let lista = self.em_andamento.lock().unwrap_or_else(|e| e.into_inner());
+        if !lista.is_empty() || self.gravacoes.load(Ordering::SeqCst) > 0 {
+            return Err(
+                "espere terminar a operação na SEFAZ ou a gravação na pasta das notas em andamento antes de atualizar"
+                    .into(),
+            );
+        }
+        if self.atualizando.swap(true, Ordering::SeqCst) {
+            return Err("a atualização já está em andamento".into());
+        }
+        Ok(ReservaAtualizacao { estado: self })
     }
 
     /// A sessão aberta, ou "cofre bloqueado".
@@ -112,6 +134,9 @@ impl<'a> EmAndamento<'a> {
     /// assim "Bloquear" já vê a operação e não fecha o banco no meio.
     pub(crate) fn marcar(estado: &'a Estado, empresa_id: i64) -> R<Self> {
         let mut lista = estado.em_andamento.lock().unwrap_or_else(|e| e.into_inner());
+        if estado.atualizando.load(Ordering::SeqCst) {
+            return Err("a atualização do app está em andamento; ele fecha e abre de novo ao terminar".into());
+        }
         if !lista.insert(empresa_id) {
             return Err(
                 "já há uma consulta de status, emissão, cancelamento, carta de correção ou consulta de nota em andamento para este emitente; aguarde"
@@ -130,6 +155,18 @@ impl Drop for EmAndamento<'_> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.empresa_id);
+    }
+}
+
+/// Atualização do app reservada; soltar desfaz a reserva (download ou instalação que falhou).
+pub struct ReservaAtualizacao<'a> {
+    estado: &'a Estado,
+}
+
+impl Drop for ReservaAtualizacao<'_> {
+    fn drop(&mut self) {
+        let _lista = self.estado.em_andamento.lock().unwrap_or_else(|e| e.into_inner());
+        self.estado.atualizando.store(false, Ordering::SeqCst);
     }
 }
 
@@ -155,6 +192,11 @@ impl Drop for GravacaoEmAndamento<'_> {
 mod testes {
     use super::*;
 
+    /// O erro de uma operação que devia ser recusada (as travas não implementam `Debug`).
+    fn recusa<T>(r: R<T>) -> String {
+        r.err().expect("devia recusar")
+    }
+
     /// Um pânico com o mutex preso não deixa o emitente "em andamento" para sempre.
     #[test]
     fn mutex_envenenado_ainda_libera_o_emitente() {
@@ -172,6 +214,32 @@ mod testes {
         let marcado = EmAndamento::marcar(&estado, 1).unwrap();
         assert!(EmAndamento::marcar(&estado, 1).is_err());
         drop(marcado);
+    }
+
+    /// Spec 0017, CA3: com operação na SEFAZ ou gravação em andamento, a atualização é recusada.
+    #[test]
+    fn atualizacao_espera_as_operacoes_em_andamento() {
+        let estado = Estado::novo(std::env::temp_dir());
+        let operacao = EmAndamento::marcar(&estado, 1).unwrap();
+        assert!(recusa(estado.reservar_atualizacao()).contains("espere terminar"));
+        drop(operacao);
+        let gravacao = GravacaoEmAndamento::marcar(&estado);
+        assert!(recusa(estado.reservar_atualizacao()).contains("espere terminar"));
+        drop(gravacao);
+        drop(estado.reservar_atualizacao().unwrap());
+    }
+
+    /// Spec 0017, CA4: com a atualização reservada, nenhuma operação na SEFAZ começa; desfeita a
+    /// reserva, elas voltam. Uma segunda reserva é recusada.
+    #[test]
+    fn atualizacao_reservada_recusa_operacoes_na_sefaz() {
+        let estado = Estado::novo(std::env::temp_dir());
+        let reserva = estado.reservar_atualizacao().unwrap();
+        assert!(recusa(EmAndamento::marcar(&estado, 1)).contains("atualização do app"));
+        assert!(recusa(estado.reservar_atualizacao()).contains("já está em andamento"));
+        assert!(!estado.operacao_em_andamento());
+        drop(reserva);
+        drop(EmAndamento::marcar(&estado, 1).unwrap());
     }
 
     /// Spec 0009: com uma gravação na pasta das notas em andamento, o cofre não é bloqueado.

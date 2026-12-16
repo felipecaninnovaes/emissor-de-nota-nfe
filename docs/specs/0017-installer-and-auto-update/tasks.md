@@ -2,16 +2,16 @@
 
 Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
-- [ ] **T1** — `xmllint` sem janela de console no Windows e o do lado do executável primeiro
+- [x] **T1** — `xmllint` sem janela de console no Windows e o do lado do executável primeiro
   - Requisitos: R3, R4
   - Arquivos: `crates/nfe-xml/src/xsd.rs`, `crates/app/src/xsd.rs`
   - Teste: `xsd::tests::usa_o_xmllint_ao_lado_do_executavel`, `xsd::tests::sem_xmllint_ao_lado_usa_o_do_path`
   - Verificar: `just test -p emissor-nfe xsd`
 
-- [ ] **T2** — Reserva da atualização no backend
+- [x] **T2** — Reserva da atualização no backend
   - Requisitos: R9
-  - Arquivos: `crates/app/src/estado.rs`, `crates/app/src/servicos/atualizacao.rs`
-  - Teste: `servicos::atualizacao::testes::*`
+  - Arquivos: `crates/app/src/estado.rs`
+  - Teste: `estado::testes::atualizacao_espera_as_operacoes_em_andamento`, `estado::testes::atualizacao_reservada_recusa_operacoes_na_sefaz`
   - Verificar: `just test -p emissor-nfe atualizacao`
 
 - [ ] **T3** — Plugin do updater, comandos e interface
@@ -31,3 +31,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: a reserva ficou em `Estado::reservar_atualizacao` (e não num `servicos::atualizacao`), porque precisa dos campos privados de `Estado` e do mutex de `em_andamento`.
