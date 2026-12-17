@@ -263,7 +263,14 @@ button.perigo.primario { background: var(--vermelho); color: var(--sobre-tinta);
 button.perigo.primario:hover { background: var(--tinta); border-color: var(--tinta); }
 button.pequeno { padding: calc(0.1875rem * var(--densidade)) calc(0.625rem * var(--densidade)); font-size: 0.7812rem; line-height: 1rem; font-weight: 500; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-.acoes { display: flex; gap: var(--espaco-2); justify-content: flex-end; margin-top: var(--espaco-5); padding-top: var(--espaco-4); border-top: 1px dashed var(--fio-forte); }
+.acoes {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); justify-content: flex-end;
+  margin-top: var(--espaco-5); padding-top: var(--espaco-4); border-top: 1px dashed var(--fio-forte);
+}
+/* rótulo do botão nunca quebra: com muitos botões a barra quebra em linhas, todas da mesma altura */
+.acoes .botao, .acoes-linha .botao, td > .botao { white-space: nowrap; flex: none; }
+/* grupo colado à direita (arquivo e Fechar): se a barra quebrar, desce inteiro, sem deixar o Fechar sozinho */
+.acoes-fim { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espaco-2); margin-left: auto; }
 
 /* ---------- tabelas ---------- */
 table { width: 100%; border-collapse: collapse; background: var(--folha); }
@@ -315,6 +322,7 @@ td .acoes { margin: 0; padding: 0; border: 0; justify-content: flex-start; flex-
 .w-acoes { width: 9.5rem; }
 .w-acoes.larga { width: 10.5rem; }
 .w-acoes.mais-larga { width: 12.75rem; }
+.w-acoes.tres { width: 15.5rem; }
 .w-acoes.estreita { width: 5.5rem; }
 .w-documento { width: 11.5rem; }
 .w-municipio { width: 7rem; }

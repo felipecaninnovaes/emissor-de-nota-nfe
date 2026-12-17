@@ -55,7 +55,7 @@ function renderizar() {
           e.ambiente === "producao" ? ` <span class="selo producao">Produção</span>` : ""
         }</td>
         <td title="${esc(e.certificado ? `Titular: ${e.certificado.titular}` : "Importe o certificado A1")}">${celulaCertificado(e.certificado)}</td>
-        <td>${acoes}</td>
+        <td><div class="acoes-linha">${acoes}</div></td>
       </tr>`;
     })
     .join("");
