@@ -36,7 +36,15 @@ $arquivo = Join-Path $trabalho "libxml2-$versao.tar.xz"
 
 Write-Host "Baixando $url"
 Invoke-WebRequest -Uri $url -OutFile $arquivo -UseBasicParsing
-$obtido = (Get-FileHash -Algorithm SHA256 $arquivo).Hash.ToLowerInvariant()
+# SHA-256 pelo .NET: no runner windows-2025 do GitHub, o Windows PowerShell chamado pelo `just` não
+# achou o Get-FileHash (ele é uma função do módulo Microsoft.PowerShell.Utility, e não um cmdlet do .dll).
+$fluxo = [System.IO.File]::OpenRead($arquivo)
+try {
+    $bytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash($fluxo)
+} finally {
+    $fluxo.Dispose()
+}
+$obtido = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 if ($obtido -ne $sha256) {
     throw "SHA-256 do libxml2 $versao não confere: esperado $sha256, obtido $obtido"
 }
