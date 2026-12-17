@@ -65,9 +65,15 @@ $build = Join-Path $trabalho 'build'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) { throw 'Visual Studio (MSVC) não encontrado' }
 $vsVersao = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
-$vsAno = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productLineVersion
 if (-not $vsVersao) { throw 'Visual Studio com as ferramentas de C++ (MSVC) não encontrado' }
-$gerador = "Visual Studio $($vsVersao.Split('.')[0]) $vsAno"
+# O nome do gerador ("Visual Studio 17 2022", "Visual Studio 18 2026") vem da lista do próprio
+# CMake: o catalog_productLineVersion do vswhere dá "18", e não o ano, no Visual Studio 2026.
+$vsMaior = $vsVersao.Split('.')[0]
+$gerador = cmake --help |
+    ForEach-Object { if ($_ -match "^\*?\s*(Visual Studio $vsMaior \d{4})\b") { $Matches[1] } } |
+    Select-Object -First 1
+if (-not $gerador) { throw "o CMake não tem gerador para o Visual Studio $vsMaior (atualize o CMake)" }
+Write-Host "Gerador do CMake: $gerador"
 
 $opcoes = @(
     '-S', $fonte, '-B', $build, '-G', $gerador, '-A', 'x64',
