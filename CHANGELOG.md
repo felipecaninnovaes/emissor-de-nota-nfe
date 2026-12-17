@@ -4,6 +4,10 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-17
+
+Primeira versão publicada do app `emissor-nfe`, com instaladores para Windows, macOS e Linux e atualização automática.
+
 ### Added
 - CLI `nfe-poc` (prova de conceito, só homologação da SEFAZ-SP): `status`, `emitir`, `consultar`, `cancelar`, `inutilizar` e `danfe`.
 - NF-e modelo 55 no leiaute 4.00 com o grupo IBS/CBS, assinada (XMLDSIG) e validada no XSD oficial (`xmllint`) antes do envio.
