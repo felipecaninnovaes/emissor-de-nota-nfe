@@ -4,6 +4,10 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 
 ## [Unreleased]
 
+### Fixed
+- App: o botão "Desativar" da lista de produtos aparecia cortado como "..."; a coluna de ações agora cabe os três botões, e nenhuma linha de cadastro corta botões com reticências.
+- App: os botões do rodapé dos diálogos (detalhe da nota e do emitente) não quebram mais o rótulo em duas linhas; ficam todos da mesma altura, e em janela estreita o grupo "Abrir pasta / Exportar / Fechar" desce junto.
+
 ## [0.1.0] - 2026-12-17
 
 Primeira versão publicada do app `emissor-nfe`, com instaladores para Windows, macOS e Linux e atualização automática.

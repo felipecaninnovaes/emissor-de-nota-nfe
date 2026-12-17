@@ -111,12 +111,12 @@ const listaDestinatarios = listaComBusca({
         <td class="dado">${esc(documento(d.documento))}</td>
         <td>${esc(d.nome)}${d.ativo ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
         <td>${esc(d.endereco.municipio)}/${esc(d.endereco.uf)}</td>
-        <td>${
+        <td><div class="acoes-linha">${
           d.ativo
             ? `<button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>
                <button type="button" class="botao pequeno" data-acao="desativar" data-i="${i}">Desativar</button>`
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
-        }</td>
+        }</div></td>
       </tr>`,
       )
       .join(""),
@@ -450,13 +450,13 @@ const listaProdutos = listaComBusca({
         <td class="dado">${esc(p.ncm)}</td>
         <td>${esc(p.unidade)}</td>
         <td class="num">${esc(decimalE4(p.precoE4))}</td>
-        <td>${
+        <td><div class="acoes-linha">${
           p.ativo
             ? `<button type="button" class="botao pequeno" data-acao="editar" data-i="${i}">Editar</button>
                <button type="button" class="botao pequeno" data-acao="copiar" data-i="${i}" aria-label="Copiar o produto ${esc(p.codigo)}">Copiar</button>
                <button type="button" class="botao pequeno" data-acao="desativar" data-i="${i}">Desativar</button>`
             : `<button type="button" class="botao pequeno" data-acao="reativar" data-i="${i}">Reativar</button>`
-        }</td>
+        }</div></td>
       </tr>`,
       )
       .join(""),

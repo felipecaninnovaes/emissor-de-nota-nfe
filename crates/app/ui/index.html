@@ -217,7 +217,7 @@
           <div class="rolagem">
           <table>
             <caption class="sr">Produtos do emitente</caption>
-            <thead><tr><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th><th scope="col">Unidade</th><th scope="col" class="num">Preço (R$)</th><th scope="col" class="w-acoes mais-larga"><span class="sr">Ações</span></th></tr></thead>
+            <thead><tr><th scope="col">Código</th><th scope="col">Descrição</th><th scope="col">NCM</th><th scope="col">Unidade</th><th scope="col" class="num">Preço (R$)</th><th scope="col" class="w-acoes tres"><span class="sr">Ações</span></th></tr></thead>
             <tbody id="lista-produtos"></tbody>
           </table>
           </div>
@@ -405,9 +405,10 @@
     </div>
     <div class="acoes">
       <button type="button" class="botao perigo" id="detalhe-desativar">Desativar emitente</button>
-      <span class="espaco"></span>
-      <button type="button" class="botao" id="detalhe-editar">Editar cadastro</button>
-      <button class="botao primario" value="fechar">Fechar</button>
+      <div class="acoes-fim">
+        <button type="button" class="botao" id="detalhe-editar">Editar cadastro</button>
+        <button class="botao primario" value="fechar">Fechar</button>
+      </div>
     </div>
   </form>
 </dialog>
@@ -611,10 +612,11 @@
       <button type="button" class="botao" id="nota-consultar-carta" hidden>Consultar na SEFAZ</button>
       <button type="button" class="botao" id="nota-corrigir" hidden>Carta de correção</button>
       <button type="button" class="botao perigo" id="nota-cancelar" hidden>Cancelar nota</button>
-      <span class="espaco"></span>
-      <button type="button" class="botao" id="nota-abrir-pasta" hidden>Abrir pasta</button>
-      <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
-      <button class="botao primario" value="fechar">Fechar</button>
+      <div class="acoes-fim">
+        <button type="button" class="botao" id="nota-abrir-pasta" hidden>Abrir pasta</button>
+        <button type="button" class="botao" id="nota-exportar" hidden>Exportar XML e DANFE…</button>
+        <button class="botao primario" value="fechar">Fechar</button>
+      </div>
     </div>
   </form>
 </dialog>
