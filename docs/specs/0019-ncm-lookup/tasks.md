@@ -20,7 +20,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA1, CA3, CA4, CA5; busca em menos de 50 ms
   - Verificar: `just test -p nfe-core ncm`
 
-- [ ] **T4** — comando `buscar_ncm` e descrição do NCM nas respostas de produto
+- [x] **T4** — comando `buscar_ncm` e descrição do NCM nas respostas de produto
   - Requisitos: R4, R7, R8
   - Arquivos: `crates/app/src/{comandos,main}.rs`, `crates/app/src/servicos/{consultas,cadastros}.rs`, `crates/app/tests/cadastros.rs`
   - Teste: `buscar_ncm` devolve data, ato e itens; CA6 (lista, busca e por id com `61091000` e `61091099`)
@@ -47,3 +47,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T3: o TSV gerado do JSON de 18/12/2026 tem 2,97 MB (10.516 códigos), acima da estimativa de 1 a 2 MB; sem compactação, como decidido com a pessoa responsável. O hook `check-added-large-files` (500 KB) ganhou exceção só para `crates/nfe-core/dados/ncm.tsv`.
+- T4: `ProdutoComNcm` implementa `Deref<Target = Produto>`, então os testes que leem `p.id` dos produtos ficam como estavam (o plano previa trocá-los por `p.produto.id`); só um `unwrap` num campo virou `as_ref().unwrap()`.

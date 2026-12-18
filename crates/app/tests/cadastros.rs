@@ -1,5 +1,5 @@
 //! Cadastros da emissão pelo serviço do app, sem janela (spec 0003, R1 a R4, R14; CA6; spec 0010,
-//! R3, R5, R7, R8; CA4, CA5).
+//! R3, R5, R7, R8; CA4, CA5; spec 0019, CA6).
 
 mod comum;
 
@@ -193,6 +193,63 @@ async fn busca_e_pagina_pelo_servico() {
     cofre::bloquear(&c.estado).await.unwrap();
 }
 
+/// Spec 0019, CA6: a lista, a busca da emissão, a busca por id e o salvar trazem a descrição do NCM
+/// que está na tabela; o código fora dela vem sem descrição e é gravado como veio.
+#[tokio::test]
+async fn produtos_com_a_descricao_do_ncm() {
+    let c = cenario("cad-ncm").await;
+    let fora = cadastros::salvar_produto(
+        &c.estado,
+        c.empresa,
+        None,
+        nfe_db::produtos::FormularioProduto {
+            codigo: "002".into(),
+            ncm: "6109.10.99".into(),
+            ..formulario_produto()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((fora.ncm.as_str(), fora.descricao_ncm), ("61091099", None));
+
+    let descricao = nfe_core::ncm::descricao("61091000");
+    assert!(descricao.is_some());
+    let esperado = |p: &cadastros::ProdutoComNcm| match p.ncm.as_str() {
+        "61091000" => descricao,
+        _ => None,
+    };
+    let pagina = cadastros::listar_produtos(&c.estado, c.empresa, "", true, 0, 25)
+        .await
+        .unwrap();
+    let busca = cadastros::buscar_produtos(&c.estado, c.empresa, "").await.unwrap();
+    let por_id = cadastros::produtos_por_id(&c.estado, c.empresa, &[c.produto, fora.id])
+        .await
+        .unwrap();
+    for lista in [&pagina.itens, &busca, &por_id] {
+        let ncms: Vec<&str> = lista.iter().map(|p| p.ncm.as_str()).collect();
+        assert_eq!(ncms.len(), 2, "{ncms:?}");
+        assert!(ncms.contains(&"61091000") && ncms.contains(&"61091099"), "{ncms:?}");
+        for p in lista {
+            assert_eq!(p.descricao_ncm, esperado(p), "{}", p.ncm.as_str());
+        }
+    }
+
+    // No JSON da interface, o produto é o mesmo de antes, com "descricaoNcm" a mais.
+    let json = serde_json::to_value(&busca).unwrap();
+    for p in json.as_array().unwrap() {
+        assert!(
+            p["id"].is_i64() && p["precoE4"].is_u64() && p["tributacao"].is_object(),
+            "{p}"
+        );
+        let ncm = p["ncm"].as_str().unwrap();
+        assert_eq!(
+            p["descricaoNcm"].as_str(),
+            if ncm == "61091000" { descricao } else { None }
+        );
+    }
+    cofre::bloquear(&c.estado).await.unwrap();
+}
+
 /// Spec 0010, R7: o reenvio acha o destinatário e os produtos da nota mesmo desativados, nunca os
 /// de outro emitente.
 #[tokio::test]
@@ -331,7 +388,7 @@ async fn salvar_produto_usa_o_crt_do_emitente() {
     let p = cadastros::salvar_produto(&c.estado, c.empresa, Some(p.id), normal)
         .await
         .unwrap();
-    assert_eq!(p.tributacao.icms_normal.unwrap().p_icms_e4, Some(180_000));
+    assert_eq!(p.tributacao.icms_normal.as_ref().unwrap().p_icms_e4, Some(180_000));
     assert_eq!(p.tributacao.csosn.unwrap().codigo(), "101");
 }
 

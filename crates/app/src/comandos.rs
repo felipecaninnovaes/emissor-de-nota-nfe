@@ -9,6 +9,7 @@ use emissor_nfe::cnpj::DadosCnpj;
 use emissor_nfe::emissao::montagem::{self, Esperado, FormularioEmissao, Revisao};
 use emissor_nfe::servicos::ambiente::{self, PreparoAtivacao};
 use emissor_nfe::servicos::arquivamento::{self, ComAviso, PastaNotas, ResumoGravacao};
+use emissor_nfe::servicos::cadastros::{self, ProdutoComNcm};
 use emissor_nfe::servicos::cancelamento::{self, PreparoCancelamento};
 use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
@@ -17,7 +18,7 @@ use emissor_nfe::servicos::exportar::{self, Exportacao};
 use emissor_nfe::servicos::importacao::{self, Leitura};
 use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
-use emissor_nfe::servicos::{cadastros, consultas, empresas};
+use emissor_nfe::servicos::{consultas, empresas};
 use emissor_nfe::{Estado, R, raizes, texto, xsd};
 use nfe_cert::CertificadoA1;
 use nfe_db::busca::{Mes, Pagina};
@@ -29,7 +30,7 @@ use nfe_db::empresas::{Empresa, FormularioEmpresa};
 use nfe_db::importacao::{Desfecho, LinhaImportacao, ModoExistente, Previa};
 use nfe_db::notas::Nota;
 use nfe_db::numeracao::Numeracao;
-use nfe_db::produtos::{FormularioProduto, Produto};
+use nfe_db::produtos::FormularioProduto;
 use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
 use nfe_sefaz::{Ambiente, ClienteSefaz};
 
@@ -176,6 +177,12 @@ pub fn buscar_municipios(termo: String, uf: String) -> R<consultas::Municipios> 
     consultas::buscar_municipios(&termo, &uf)
 }
 
+/// Tabela NCM embutida: não lê dados do usuário, dispensa o cofre (spec 0019, R4).
+#[tauri::command]
+pub fn buscar_ncm(termo: String) -> consultas::NcmBusca {
+    consultas::buscar_ncm(&termo)
+}
+
 #[tauri::command]
 pub async fn buscar_cep_por_endereco(
     estado: State<'_, Estado>,
@@ -298,17 +305,17 @@ pub async fn listar_produtos(
     incluir_desativados: bool,
     pagina: usize,
     por_pagina: usize,
-) -> R<Pagina<Produto>> {
+) -> R<Pagina<ProdutoComNcm>> {
     cadastros::listar_produtos(&estado, empresa_id, &termo, incluir_desativados, pagina, por_pagina).await
 }
 
 #[tauri::command]
-pub async fn buscar_produtos(estado: State<'_, Estado>, empresa_id: i64, termo: String) -> R<Vec<Produto>> {
+pub async fn buscar_produtos(estado: State<'_, Estado>, empresa_id: i64, termo: String) -> R<Vec<ProdutoComNcm>> {
     cadastros::buscar_produtos(&estado, empresa_id, &termo).await
 }
 
 #[tauri::command]
-pub async fn produtos_por_id(estado: State<'_, Estado>, empresa_id: i64, ids: Vec<i64>) -> R<Vec<Produto>> {
+pub async fn produtos_por_id(estado: State<'_, Estado>, empresa_id: i64, ids: Vec<i64>) -> R<Vec<ProdutoComNcm>> {
     cadastros::produtos_por_id(&estado, empresa_id, &ids).await
 }
 
@@ -318,7 +325,7 @@ pub async fn salvar_produto(
     empresa_id: i64,
     id: Option<i64>,
     formulario: FormularioProduto,
-) -> R<Produto> {
+) -> R<ProdutoComNcm> {
     cadastros::salvar_produto(&estado, empresa_id, id, formulario).await
 }
 

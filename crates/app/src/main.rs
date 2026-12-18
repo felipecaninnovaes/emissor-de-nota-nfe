@@ -110,6 +110,7 @@ fn main() {
             comandos::consultar_cnpj,
             comandos::consultar_cep,
             comandos::buscar_municipios,
+            comandos::buscar_ncm,
             comandos::buscar_cep_por_endereco,
             comandos::escolher_certificado,
             comandos::importar_certificado,

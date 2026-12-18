@@ -8,7 +8,42 @@ use nfe_db::numeracao::Numeracao;
 use nfe_db::produtos::{FormularioProduto, NovoProduto, Produto};
 use nfe_db::responsavel::{FormularioResponsavel, ResumoResponsavel};
 
+use std::ops::Deref;
+
+use serde::Serialize;
+
 use crate::{Estado, R, texto};
+
+/// O produto como a interface o recebe: o cadastro e a descrição do NCM na tabela do Siscomex,
+/// `None` fora dela (spec 0019, R7 e R8). No JSON, os campos do produto mais `descricaoNcm`.
+/// A descrição só informa: o NCM gravado é o do cadastro, e a emissão não a usa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProdutoComNcm {
+    #[serde(flatten)]
+    pub produto: Produto,
+    pub descricao_ncm: Option<&'static str>,
+}
+
+impl From<Produto> for ProdutoComNcm {
+    fn from(produto: Produto) -> Self {
+        let descricao_ncm = nfe_core::ncm::descricao(produto.ncm.as_str());
+        Self { produto, descricao_ncm }
+    }
+}
+
+/// Os campos do produto ficam à mão (`p.id`), como antes do invólucro.
+impl Deref for ProdutoComNcm {
+    type Target = Produto;
+
+    fn deref(&self) -> &Produto {
+        &self.produto
+    }
+}
+
+fn com_ncm(produtos: Vec<Produto>) -> Vec<ProdutoComNcm> {
+    produtos.into_iter().map(ProdutoComNcm::from).collect()
+}
 
 /// O responsável técnico, sem o código do CSRT; `None` enquanto não foi configurado.
 pub async fn responsavel_tecnico(estado: &Estado) -> R<Option<ResumoResponsavel>> {
@@ -123,8 +158,8 @@ pub async fn listar_produtos(
     incluir_desativados: bool,
     pagina: usize,
     por_pagina: usize,
-) -> R<Pagina<Produto>> {
-    estado
+) -> R<Pagina<ProdutoComNcm>> {
+    let pagina = estado
         .sessao()?
         .banco
         .listar_produtos(
@@ -135,27 +170,33 @@ pub async fn listar_produtos(
             por_pagina.min(MAXIMO_POR_PAGINA),
         )
         .await
-        .map_err(texto)
+        .map_err(texto)?;
+    Ok(Pagina {
+        itens: com_ncm(pagina.itens),
+        total: pagina.total,
+    })
 }
 
 /// Busca da linha de item (spec 0010, R5): os ativos do emitente que casam com o termo, até 20.
-pub async fn buscar_produtos(estado: &Estado, empresa_id: i64, termo: &str) -> R<Vec<Produto>> {
+pub async fn buscar_produtos(estado: &Estado, empresa_id: i64, termo: &str) -> R<Vec<ProdutoComNcm>> {
     estado
         .sessao()?
         .banco
         .buscar_produtos(empresa_id, termo, LIMITE_BUSCA)
         .await
+        .map(com_ncm)
         .map_err(texto)
 }
 
 /// Os produtos do emitente com estes ids, mesmo desativados, para o reenvio da rejeitada
 /// (spec 0010, R7). Os de outro emitente ficam de fora.
-pub async fn produtos_por_id(estado: &Estado, empresa_id: i64, ids: &[i64]) -> R<Vec<Produto>> {
+pub async fn produtos_por_id(estado: &Estado, empresa_id: i64, ids: &[i64]) -> R<Vec<ProdutoComNcm>> {
     estado
         .sessao()?
         .banco
         .produtos_por_id(empresa_id, ids)
         .await
+        .map(com_ncm)
         .map_err(texto)
 }
 
@@ -165,7 +206,7 @@ pub async fn salvar_produto(
     empresa_id: i64,
     id: Option<i64>,
     formulario: FormularioProduto,
-) -> R<Produto> {
+) -> R<ProdutoComNcm> {
     let banco = estado.sessao()?.banco;
     // A tributação do produto é conferida com o CRT do emitente (spec 0013, R3, R4).
     let crt = banco.empresa(empresa_id).await.map_err(texto)?.crt;
@@ -180,6 +221,7 @@ pub async fn salvar_produto(
             banco.atualizar_produto(id, &novo).await
         }
     }
+    .map(ProdutoComNcm::from)
     .map_err(texto)
 }
 
