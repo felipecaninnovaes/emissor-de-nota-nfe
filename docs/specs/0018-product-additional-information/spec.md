@@ -1,6 +1,6 @@
 # 0018 — Informação adicional do produto (`infAdProd`)
 
-- **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
+- **Status:** implementada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
 - **Data:** 2026-12-17
 - **ADRs relacionados:** [0009](../../adr/0009-notes-in-db-and-app-idempotency.md) (formulário guardado na nota), [0013](../../adr/0013-taxation-on-the-product.md) (dados fiscais no produto)
@@ -88,3 +88,4 @@ Cada critério vira pelo menos um teste.
 |---|---|---|
 | 2026-12-17 | Criação | Pedido da pessoa responsável: placa do veículo por item, como no Bling, e base para importar os produtos do Bling |
 | 2026-12-17 | Status → aprovada | Aprovação da pessoa responsável |
+| 2026-12-17 | Status → implementada | `/implement`: T1–T8 |

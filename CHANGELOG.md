@@ -4,6 +4,9 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 
 ## [Unreleased]
 
+### Added
+- Informações adicionais do produto (`infAdProd`): texto padrão opcional no cadastro do produto e um campo em cada linha da emissão, que começa com o texto do produto e pode ser editado ou apagado (como a placa do veículo atendido). "Aplicar a todos" copia o texto de uma linha para as outras. O texto vai no `infAdProd` do item, aparece na revisão e sai no DANFE abaixo da descrição, em cinza. Texto com mais de 500 caracteres ou com caractere que a NF-e não aceita é recusado antes de reservar o número.
+
 ## [0.1.0] - 2026-12-17
 
 Primeira versão publicada do app `emissor-nfe`, com instaladores para Windows, macOS e Linux e atualização automática.
