@@ -322,16 +322,16 @@ pub async fn salvar_produto(
     cadastros::salvar_produto(&estado, empresa_id, id, formulario).await
 }
 
-/// "Importar do Bling (CSV)" (spec 0020, R1): abre o seletor do sistema, lê o arquivo escolhido e
+/// "Importar produtos (CSV)" (spec 0020, R1): abre o seletor do sistema, lê o arquivo escolhido e
 /// devolve as linhas e a prévia. O caminho fica no lado Rust. `None` se cancelar.
 #[tauri::command]
-pub async fn escolher_csv_bling(app: AppHandle, estado: State<'_, Estado>, empresa_id: i64) -> R<Option<Leitura>> {
+pub async fn escolher_csv_produtos(app: AppHandle, estado: State<'_, Estado>, empresa_id: i64) -> R<Option<Leitura>> {
     importacao::permitida(&estado, empresa_id).await?;
     let (envio, recebimento) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Importar produtos do Bling")
-        .add_filter("CSV exportado pelo Bling", &["csv"])
+        .set_title("Importar produtos")
+        .add_filter("CSV de produtos", &["csv"])
         .pick_file(move |a| {
             let _ = envio.send(a);
         });

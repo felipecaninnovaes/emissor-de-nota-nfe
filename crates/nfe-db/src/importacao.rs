@@ -1,4 +1,4 @@
-//! Importação de produtos por planilha (spec 0020): as linhas lidas do CSV do Bling, já com o
+//! Importação de produtos por planilha (spec 0020): as linhas lidas do CSV, já com o
 //! de-para, são conferidas com as regras do cadastro pelo diálogo ([`NovoProduto::de_formulario`]).
 
 use std::collections::{HashMap, HashSet};
@@ -14,7 +14,7 @@ use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
 /// Recusa do emitente do Regime Normal (R2): o CSV não traz o CST do ICMS.
 pub const MENSAGEM_REGIME_NORMAL: &str =
-    "o CSV do Bling não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo";
+    "o CSV de produtos não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo";
 
 /// Quantas outras linhas o erro do código repetido cita (R5).
 const MAX_LINHAS_CITADAS: usize = 5;

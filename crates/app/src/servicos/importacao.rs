@@ -1,4 +1,4 @@
-//! Importação de produtos do CSV do Bling (spec 0020). O caminho do arquivo vem do seletor do
+//! Importação de produtos do CSV (spec 0020). O caminho do arquivo vem do seletor do
 //! sistema, no lado Rust (como o do `.pfx`), e não sai dele: o arquivo é lido uma vez para a
 //! memória, e a interface só recebe as linhas lidas e a prévia (R1). A conferência e a gravação são
 //! do `nfe-db`, com a regra do cadastro pelo diálogo.
@@ -9,7 +9,7 @@ use nfe_core::Crt;
 use nfe_db::importacao::{Desfecho, LinhaImportacao, MENSAGEM_REGIME_NORMAL, ModoExistente, Previa};
 use serde::Serialize;
 
-use crate::bling::{self, ErroArquivo};
+use crate::csv_produtos::{self, ErroArquivo};
 use crate::{Estado, R, texto};
 
 /// O que a interface recebe do arquivo lido: as linhas da grade e a prévia delas, sem o caminho.
@@ -34,11 +34,11 @@ pub async fn permitida(estado: &Estado, empresa_id: i64) -> R<()> {
 pub async fn ler_arquivo(estado: &Estado, empresa_id: i64, caminho: &Path) -> R<Leitura> {
     permitida(estado, empresa_id).await?;
     let ler = |e: std::io::Error| format!("não foi possível ler o arquivo: {e}");
-    if std::fs::metadata(caminho).map_err(ler)?.len() > bling::TAMANHO_MAXIMO {
+    if std::fs::metadata(caminho).map_err(ler)?.len() > csv_produtos::TAMANHO_MAXIMO {
         return Err(ErroArquivo::GrandeDemais.to_string());
     }
     let bytes = std::fs::read(caminho).map_err(ler)?;
-    let linhas = bling::ler(&bytes).map_err(texto)?;
+    let linhas = csv_produtos::ler(&bytes).map_err(texto)?;
     let previa = conferir(estado, empresa_id, &linhas, ModoExistente::default()).await?;
     Ok(Leitura { linhas, previa })
 }

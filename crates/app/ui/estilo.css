@@ -689,7 +689,7 @@ kbd {
 .avancadas > summary .ajuda { font-weight: 400; margin-left: var(--espaco-2); }
 .avancadas > .blocos { margin-top: var(--espaco-3); }
 
-/* ---------- importação do Bling (spec 0020) ---------- */
+/* ---------- importação de produtos do CSV (spec 0020) ---------- */
 .importacao-opcoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-5); margin-bottom: var(--espaco-2); }
 .importacao-grade { border: 1px solid var(--fio); border-radius: var(--raio-fino); margin: var(--espaco-3) 0; }
 .importacao-grade table { table-layout: fixed; min-width: 72rem; }

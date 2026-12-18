@@ -1,4 +1,4 @@
-//! Importação de produtos do CSV do Bling pelo app, sem janela (spec 0020).
+//! Importação de produtos do CSV pelo app, sem janela (spec 0020).
 
 mod comum;
 
@@ -10,9 +10,9 @@ use emissor_nfe::servicos::importacao::{self, Leitura};
 use emissor_nfe::servicos::{cadastros, notas};
 use nfe_db::importacao::{Desfecho, Importados, LinhaImportacao, MENSAGEM_REGIME_NORMAL, ModoExistente};
 
-/// O CSV sintético no formato do Bling (BOM, CRLF, 59 colunas).
+/// O CSV sintético no layout padrão (BOM, CRLF, 59 colunas).
 fn sintetico() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/produtos-bling.csv")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/produtos.csv")
 }
 
 /// Uma cópia do arquivo com este nome na pasta do teste.

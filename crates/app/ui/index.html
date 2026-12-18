@@ -211,14 +211,14 @@
           </div>
           <div class="barra-acoes">
             <button class="botao primario" id="novo-produto">Novo produto</button>
-            <button class="botao" id="importar-bling" aria-describedby="importar-bling-ajuda">Importar do Bling (CSV)</button>
+            <button class="botao" id="importar-csv" aria-describedby="importar-csv-ajuda">Importar produtos (CSV)</button>
             <label class="linha-check"><input type="checkbox" id="mostrar-produtos-desativados"> Mostrar desativados</label>
           </div>
-          <p class="ajuda atencao" id="importar-bling-ajuda" hidden>O CSV do Bling não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo.</p>
+          <p class="ajuda atencao" id="importar-csv-ajuda" hidden>O CSV de produtos não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo.</p>
         </div>
-        <!-- spec 0020: prévia da importação do CSV do Bling -->
+        <!-- spec 0020: prévia da importação de produtos do CSV -->
         <div class="cartao" id="importacao" hidden>
-          <h2 id="titulo-importacao" tabindex="-1">Importar produtos do Bling</h2>
+          <h2 id="titulo-importacao" tabindex="-1">Importar produtos do CSV</h2>
           <p class="ajuda">Confira as linhas antes de gravar. Os campos podem ser corrigidos aqui, inclusive o código que falta; desmarque o que não deve entrar. Os produtos novos entram com a tributação padrão do cadastro (CFOP 5102/6102, CSOSN 102, IBS/CBS 000/000001).</p>
           <div id="importacao-resumo" class="aviso" role="status"></div>
           <div class="importacao-opcoes" role="radiogroup" aria-label="Códigos já cadastrados">

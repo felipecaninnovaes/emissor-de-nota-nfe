@@ -20,12 +20,12 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - [x] **T3** — Leitor do CSV do Bling e de-para
   - Requisitos: R3, R4
   - Arquivos:
-    - `crates/app/src/bling.rs` (novo) e `crates/app/src/lib.rs`;
-    - `crates/app/tests/fixtures/produtos-bling.csv` (novo): as 59 colunas copiadas só do cabeçalho do arquivo de referência, sem nenhuma linha de dados dele. Tem BOM, CRLF, `"7\t"`, `"\t"`, NCM com pontos, `1.234,56`, `PÇ`, um "Inativo", um `0,00`, origem vazia e informações adicionais com quebra e espaços.
+    - `crates/app/src/csv_produtos.rs` (novo) e `crates/app/src/lib.rs`;
+    - `crates/app/tests/fixtures/produtos.csv` (novo): as 59 colunas copiadas só do cabeçalho do arquivo de referência, sem nenhuma linha de dados dele. Tem BOM, CRLF, `"7\t"`, `"\t"`, NCM com pontos, `1.234,56`, `PÇ`, um "Inativo", um `0,00`, origem vazia e informações adicionais com quebra e espaços.
 
     Usa `nfe_db::importacao::LinhaImportacao` (T2).
-  - Teste: `bling::tests::ca1_csv_sintetico`, `ca2_ordem_lf_sem_bom_e_aspas`, `ca3_sem_coluna_ncm`, `ca3_windows_1252`, `ca3_campos_a_menos_com_o_numero_da_linha`, `ca3_so_cabecalho`, `ca3_acima_de_10000_linhas`, `coluna_obrigatoria_repetida`, `coluna_desconhecida_ignorada`, `linha_em_branco_no_fim_ignorada_e_no_meio_recusada`
-  - Verificar: `just test -p emissor-nfe bling`
+  - Teste: `csv_produtos::tests::ca1_csv_sintetico`, `ca2_ordem_lf_sem_bom_e_aspas`, `ca3_sem_coluna_ncm`, `ca3_windows_1252`, `ca3_campos_a_menos_com_o_numero_da_linha`, `ca3_so_cabecalho`, `ca3_acima_de_10000_linhas`, `coluna_obrigatoria_repetida`, `coluna_desconhecida_ignorada`, `linha_em_branco_no_fim_ignorada_e_no_meio_recusada`
+  - Verificar: `just test -p emissor-nfe csv_produtos`
 
 - [x] **T4** — Gravação da importação numa transação
   - Requisitos: R6, R8, R9
@@ -44,7 +44,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 - [x] **T5** — Serviço e comandos do app
   - Requisitos: R1, R2, R8, R9, R10
   - Arquivos: `crates/app/src/servicos/importacao.rs` (novo), `crates/app/src/servicos/mod.rs`, `crates/app/src/comandos.rs`, `crates/app/src/main.rs`, `crates/app/tests/importacao.rs` (novo)
-  - Conteúdo: `ler_arquivo` (CRT 3 antes de abrir, 10 MB pelo `metadata`), `escolher_csv_bling` (seletor, `None` ao cancelar), `conferir_importacao`, `importar_produtos` e o log só com as quantidades.
+  - Conteúdo: `ler_arquivo` (CRT 3 antes de abrir, 10 MB pelo `metadata`), `escolher_csv_produtos` (seletor, `None` ao cancelar), `conferir_importacao`, `importar_produtos` e o log só com as quantidades.
   - Teste: em `app/tests/importacao.rs`:
     - `ca1_le_o_csv_sintetico_do_disco`;
     - `ca3_arquivo_acima_de_10_mb_recusado`;

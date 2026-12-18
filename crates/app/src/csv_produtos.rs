@@ -1,4 +1,4 @@
-//! Leitor do CSV de produtos exportado pelo Bling (spec 0020, R3, R4). Recebe os bytes já lidos do
+//! Leitor do CSV de produtos no layout padrão do programa (spec 0020, R3, R4). Recebe os bytes já lidos do
 //! disco e devolve as linhas da prévia, com o de-para feito, ou o motivo da recusa do arquivo
 //! inteiro. Não valida o produto: isso é da conferência do `nfe-db`, com a regra do diálogo.
 
@@ -43,7 +43,7 @@ impl fmt::Display for ErroArquivo {
         match self {
             Self::GrandeDemais => write!(f, "o arquivo passa de 10 MB; divida-o em partes"),
             Self::LinhasDemais => write!(f, "o arquivo passa de 10.000 linhas de produtos; divida-o em partes"),
-            Self::NaoUtf8 => write!(f, "o arquivo não está em UTF-8; exporte de novo do Bling em UTF-8"),
+            Self::NaoUtf8 => write!(f, "o arquivo não está em UTF-8; salve o arquivo de novo em UTF-8"),
             Self::FaltaColuna(c) => write!(f, "falta a coluna \"{c}\" no cabeçalho"),
             Self::ColunaRepetida(c) => write!(f, "a coluna \"{c}\" aparece mais de uma vez no cabeçalho"),
             Self::CamposDiferentes {
@@ -151,7 +151,7 @@ impl Colunas<'_> {
     }
 }
 
-/// Preço do Bling: com vírgula, os pontos são de milhar (`1.234,56` → `1234,56`).
+/// Preço do CSV: com vírgula, os pontos são de milhar (`1.234,56` → `1234,56`).
 fn preco(texto: &str) -> String {
     let texto = texto.trim();
     if texto.contains(',') {
@@ -161,7 +161,7 @@ fn preco(texto: &str) -> String {
     }
 }
 
-/// As linhas do CSV do Bling, com o de-para de R4, ou a recusa do arquivo inteiro (R3).
+/// As linhas do CSV, com o de-para de R4, ou a recusa do arquivo inteiro (R3).
 pub fn ler(bytes: &[u8]) -> Result<Vec<LinhaImportacao>, ErroArquivo> {
     if bytes.len() as u64 > TAMANHO_MAXIMO {
         return Err(ErroArquivo::GrandeDemais);
@@ -218,13 +218,13 @@ pub fn ler(bytes: &[u8]) -> Result<Vec<LinhaImportacao>, ErroArquivo> {
 mod tests {
     use super::*;
 
-    const SINTETICO: &[u8] = include_bytes!("../tests/fixtures/produtos-bling.csv");
+    const SINTETICO: &[u8] = include_bytes!("../tests/fixtures/produtos.csv");
 
     fn texto_sintetico() -> &'static str {
         std::str::from_utf8(SINTETICO).unwrap()
     }
 
-    /// Serializa como o Bling: todo campo entre aspas, com `""` dentro.
+    /// Serializa como o layout: todo campo entre aspas, com `""` dentro.
     fn csv(registros: &[Vec<String>], fim: &str) -> String {
         registros
             .iter()

@@ -2,9 +2,9 @@
 //! comandos do Tauri (`src/main.rs`). Nada aqui depende da janela, para os testes rodarem sem ela
 //! (spec 0002, R13; ADR 0007).
 
-pub mod bling;
 pub mod cep;
 pub mod cnpj;
+pub mod csv_produtos;
 pub mod emissao;
 pub mod estado;
 pub mod instancia;

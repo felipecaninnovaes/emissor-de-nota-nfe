@@ -6,7 +6,7 @@
 ## Abordagem
 A importação tem três partes. O app lê o CSV e faz o de-para. O `nfe-db` confere as linhas e grava tudo numa transação só. A interface mostra a prévia. A regra de validação é uma só, `NovoProduto::de_formulario`, e roda na prévia, no "Conferir" e de novo dentro da transação da gravação.
 
-**1. Leitor do CSV do Bling (`crates/app/src/bling.rs`, novo; R3, R4).**
+**1. Leitor do CSV do Bling (`crates/app/src/csv_produtos.rs`, novo; R3, R4).**
 O módulo é puro, sem disco: recebe os bytes já lidos e devolve as linhas ou o motivo da recusa.
 - `registros(texto) -> Result<Vec<Registro>, ErroArquivo>`: um leitor de CSV pequeno, com `;` como separador, campos entre aspas, `""` dentro das aspas e quebra de linha dentro das aspas. Aceita CRLF e LF. Cada `Registro` guarda o número da linha física onde começa (o cabeçalho é a linha 1, a 1ª linha de dados é a 2). As linhas em branco do fim são descartadas.
 - `ler(bytes) -> Result<Vec<LinhaImportacao>, ErroArquivo>`, nesta ordem:
@@ -50,13 +50,13 @@ O módulo é puro, sem disco: recebe os bytes já lidos e devolve as linhas ou o
 - `ler_arquivo(estado, empresa_id, caminho: &Path) -> R<Option<Previa>>`, chamado só pelo lado Rust:
   - recusa logo o emitente CRT 3, sem abrir o arquivo;
   - confere o tamanho pelo `metadata` (10 MB) e lê o arquivo uma vez para a memória;
-  - chama `bling::ler` e depois `Banco::conferir_importacao` com o modo padrão;
+  - chama `csv_produtos::ler` e depois `Banco::conferir_importacao` com o modo padrão;
   - devolve as linhas lidas e a prévia, sem o caminho.
-- `escolher_csv_bling(empresa_id)` abre o seletor com o filtro `csv`, do mesmo jeito que `escolher_certificado` (`comandos.rs:190`), e chama `ler_arquivo` com o caminho. Seletor cancelado devolve `None`. O caminho não vai para o `Estado`, porque o arquivo é lido uma vez só.
+- `escolher_csv_produtos(empresa_id)` abre o seletor com o filtro `csv`, do mesmo jeito que `escolher_certificado` (`comandos.rs:190`), e chama `ler_arquivo` com o caminho. Seletor cancelado devolve `None`. O caminho não vai para o `Estado`, porque o arquivo é lido uma vez só.
 - `conferir_importacao(empresa_id, linhas, modo)` e `importar_produtos(empresa_id, linhas, modo)` repassam ao banco. Depois de gravar, o serviço registra um `tracing::info!` só com o `empresa_id` e as quantidades.
 
 **4. Interface (`index.html`, `js/importacao.js` novo, `js/cadastros.js`; R1, R2, R7, R8, R10).**
-- Na tela Produtos, o botão "Importar do Bling (CSV)". Fica desabilitado com `crtAtual() === 3`, com a explicação de R2 no `title` e num texto de ajuda.
+- Na tela Produtos, o botão "Importar produtos (CSV)". Fica desabilitado com `crtAtual() === 3`, com a explicação de R2 no `title` e num texto de ajuda.
 - A prévia é um painel da tela Produtos:
   - o resumo, a opção "códigos já cadastrados: ignorar / atualizar" e o filtro "só com erro";
   - a grade editável, paginada de 100 em 100 (o mesmo `desenharPaginacao`), porque 10.000 linhas de inputs travariam a janela;
@@ -79,8 +79,8 @@ O módulo é puro, sem disco: recebe os bytes já lidos e devolve as linhas ou o
 ## Mudanças
 | Módulo / arquivo | Mudança | Requisitos |
 |---|---|---|
-| `crates/app/src/bling.rs`, `lib.rs` | leitor do CSV e de-para | R3, R4 |
-| `crates/app/tests/fixtures/produtos-bling.csv` (+ variantes de CA2 e CA3 geradas nos testes) | CSV sintético de 59 colunas | CA1 a CA4, CA8 |
+| `crates/app/src/csv_produtos.rs`, `lib.rs` | leitor do CSV e de-para | R3, R4 |
+| `crates/app/tests/fixtures/produtos.csv` (+ variantes de CA2 e CA3 geradas nos testes) | CSV sintético de 59 colunas | CA1 a CA4, CA8 |
 | `crates/nfe-db/src/importacao.rs`, `lib.rs` | tipos, `conferir`, `conferir_importacao`, `importar_produtos` | R2, R5, R6, R8, R9 |
 | `crates/nfe-db/src/produtos.rs` | `inserir_produto_em` extraída de `cadastrar_produto` | R8 |
 | `crates/nfe-db/tests/importacao.rs` | testes do banco | CA4 a CA10 |
@@ -91,7 +91,7 @@ O módulo é puro, sem disco: recebe os bytes já lidos e devolve as linhas ou o
 
 ## Contratos alterados
 - **IPC (novos):**
-  - `escolher_csv_bling(empresaId) -> { linhas, previa } | null`;
+  - `escolher_csv_produtos(empresaId) -> { linhas, previa } | null`;
   - `conferir_importacao(empresaId, linhas, modo) -> Previa`;
   - `importar_produtos(empresaId, linhas, modo) -> { gravado } | { comErros }`.
 
@@ -103,9 +103,9 @@ O módulo é puro, sem disco: recebe os bytes já lidos e devolve as linhas ou o
 ## Estratégia de teste
 | Requisito / CA | Tipo de teste | Onde |
 |---|---|---|
-| R3, R4 / CA1 | unitário | `bling::tests::ca1_csv_sintetico` |
-| R3 / CA2 | unitário | `bling::tests::ca2_ordem_lf_sem_bom_e_aspas` (o campo com `""` e quebra fica numa coluna ignorada, "Descrição Complementar", e o teste do leitor confere o texto cru) |
-| R3 / CA3 | unitário | `bling::tests::ca3_*` (sem NCM, Windows-1252, campos a menos, só cabeçalho, 10.001 linhas, coluna obrigatória repetida, linha em branco no meio e no fim) |
+| R3, R4 / CA1 | unitário | `csv_produtos::tests::ca1_csv_sintetico` |
+| R3 / CA2 | unitário | `csv_produtos::tests::ca2_ordem_lf_sem_bom_e_aspas` (o campo com `""` e quebra fica numa coluna ignorada, "Descrição Complementar", e o teste do leitor confere o texto cru) |
+| R3 / CA3 | unitário | `csv_produtos::tests::ca3_*` (sem NCM, Windows-1252, campos a menos, só cabeçalho, 10.001 linhas, coluna obrigatória repetida, linha em branco no meio e no fim) |
 | R5, R7 / CA4 | unitário + integração | `importacao::tests` no `nfe-db` (duplicados, resumo); `app/tests/importacao.rs` com o CSV sintético e o "Conferir" depois da correção |
 | R6, R8 / CA5 | integração | `nfe-db/tests/importacao.rs::ca5_*` (ignorar e atualizar mantendo CSOSN 101 e desativado) |
 | R8 / CA6 | integração | `nfe-db/tests/importacao.rs::ca6_*` (erro não grava nada; desmarcada não entra) |

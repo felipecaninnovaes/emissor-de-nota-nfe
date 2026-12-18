@@ -1,4 +1,4 @@
-//! Importação de produtos do CSV do Bling (spec 0020): conferência e gravação.
+//! Importação de produtos do CSV (spec 0020): conferência e gravação.
 
 mod comum;
 

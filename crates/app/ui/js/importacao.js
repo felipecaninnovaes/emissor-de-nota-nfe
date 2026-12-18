@@ -1,4 +1,4 @@
-// Importação de produtos do CSV exportado pelo Bling (spec 0020). O seletor e a leitura do
+// Importação de produtos do CSV (spec 0020). O seletor e a leitura do
 // arquivo ficam no Rust: aqui só chegam as linhas lidas e a prévia. A grade é editável; a regra é
 // a do Rust, chamada por "Conferir", ao trocar a opção ou ao marcar e desmarcar uma linha.
 
@@ -30,7 +30,7 @@ const COLUNAS = [
 const painel = $("#importacao");
 const corpo = $("#importacao-linhas");
 const soErros = $("#importacao-so-erros");
-const botao = $("#importar-bling");
+const botao = $("#importar-csv");
 const erro = $("#erro-importacao");
 
 /** Linhas da grade (`LinhaImportacao`), como a pessoa as deixou. */
@@ -52,7 +52,7 @@ export function ligarImportacao(recarregar) {
 function ajustarBotao() {
   const normal = crtAtual() === 3;
   botao.disabled = normal;
-  $("#importar-bling-ajuda").hidden = !normal;
+  $("#importar-csv-ajuda").hidden = !normal;
 }
 
 const modo = () => document.querySelector('input[name="importacao-modo"]:checked').value;
@@ -150,7 +150,7 @@ botao.addEventListener("click", async () => {
   const empresaId = emitenteAtual();
   if (!empresaId) return toast("Escolha um emitente no topo.", true);
   try {
-    const lido = await chamar("escolher_csv_bling", { empresaId });
+    const lido = await chamar("escolher_csv_produtos", { empresaId });
     if (!lido) return; // seletor cancelado (R1)
     linhas = lido.linhas;
     empresaDaPrevia = empresaId;

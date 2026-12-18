@@ -1,4 +1,4 @@
-# 0020 — Importação de produtos do CSV do Bling
+# 0020 — Importação de produtos por CSV
 
 - **Status:** aprovada <!-- rascunho | aprovada | implementada | abandonada -->
 - **Autor:** Felipe CN
@@ -16,8 +16,10 @@ O Bling exporta os produtos em CSV com 59 colunas. A [spec 0018](../0018-product
 
 O resto das colunas (estoque, fornecedor, custos, dimensões, GTIN vazio, CEST) não tem lugar no nosso cadastro.
 
+O layout desse CSV passa a ser o **layout padrão do programa** para importar produtos: o Bling é uma ferramenta consolidada, e quem vem dele importa a exportação sem mexer no arquivo. Por isso a interface, as mensagens e o código falam em "CSV de produtos", sem citar o Bling; ele aparece só como referência do layout.
+
 ## Objetivos
-- A pessoa escolhe o CSV exportado pelo Bling e vê, antes de gravar, o que vai entrar, com o motivo de cada problema.
+- A pessoa escolhe um CSV de produtos no layout padrão (o mesmo da exportação do Bling) e vê, antes de gravar, o que vai entrar, com o motivo de cada problema.
 - A prévia deixa corrigir as linhas, inclusive digitar o código que falta, desmarcar linhas e decidir se os códigos já cadastrados são ignorados ou atualizados.
 - A gravação é tudo ou nada.
 
@@ -34,8 +36,8 @@ O resto das colunas (estoque, fornecedor, custos, dimensões, GTIN vazio, CEST) 
 ## Requisitos
 | ID | Requisito | Prioridade |
 |---|---|---|
-| R1 | **Entrada:** a tela de Produtos tem "Importar do Bling (CSV)". O arquivo vem do seletor do sistema, no lado Rust (como o `.pfx`): a interface nunca recebe nem manda o caminho. Cancelar o seletor não faz nada. | obrigatório |
-| R2 | **Regime:** a importação só vale para emitente do Simples (CRT 1, 2 e 4). Com CRT 3, o botão fica desabilitado com a explicação "o CSV do Bling não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo", e o Rust recusa a leitura e a gravação com a mesma mensagem. | obrigatório |
+| R1 | **Entrada:** a tela de Produtos tem "Importar produtos (CSV)". O arquivo vem do seletor do sistema, no lado Rust (como o `.pfx`): a interface nunca recebe nem manda o caminho. Cancelar o seletor não faz nada. | obrigatório |
+| R2 | **Regime:** a importação só vale para emitente do Simples (CRT 1, 2 e 4). Com CRT 3, o botão fica desabilitado com a explicação "o CSV de produtos não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo", e o Rust recusa a leitura e a gravação com a mesma mensagem. | obrigatório |
 | R3 | **Formato aceito:** <br>- UTF-8, com ou sem BOM;<br>- `;` como separador, campos entre aspas com aspas internas dobradas (`""`) e quebra de linha permitida dentro das aspas;<br>- fim de linha CRLF ou LF;<br>- a 1ª linha é o cabeçalho, e as colunas são achadas pelo nome, em qualquer ordem.<br>As colunas obrigatórias são "Código", "Descrição", "Unidade", "NCM" e "Preço"; "Origem", "Situação" e "Informações Adicionais" são opcionais. O arquivo é recusado inteiro, com a mensagem do motivo, quando:<br>- passa de 10 MB ou de 10.000 linhas de dados;<br>- não é UTF-8 válido;<br>- falta uma coluna obrigatória (a mensagem a nomeia);<br>- uma linha tem um número de campos diferente do cabeçalho (a mensagem dá o número da linha);<br>- não tem nenhuma linha de dados. | obrigatório |
 | R4 | **De-para:** cada linha de dados vira um produto, mantendo o número da linha no arquivo:<br>- **Código:** o texto sem os espaços e tabulações das pontas.<br>- **Descrição:** o texto sem os espaços das pontas.<br>- **Unidade:** o texto sem os espaços das pontas.<br>- **NCM:** como vier (o `Ncm::parse` já aceita pontos).<br>- **Preço:** quando o texto tem vírgula, os pontos são tirados antes (`1.234,56` → `1234,56`).<br>- **Origem:** de 0 a 8; vazia ou ausente vira 0.<br>- **Situação:** "Inativo" (sem diferenciar maiúsculas) torna o produto desativado; qualquer outro valor torna o produto ativo.<br>- **Informações Adicionais:** o texto padrão da spec 0018.<br>A tributação dos produtos novos é o padrão do cadastro (CFOP 5102/6102, CSOSN 102, `cAtivSN` 01, IBS/CBS 000/000001). | obrigatório |
 | R5 | **Validação:** cada linha é conferida com as regras do cadastro de hoje (`NovoProduto::de_formulario`, com o CRT do emitente). Também são erros:<br>- dois ou mais códigos iguais entre as linhas marcadas: o erro vai em todas elas, com os números das outras.<br>Os erros vêm por linha e por campo (`linha N: campo: motivo`), para a tela mostrá-los junto da célula. | obrigatório |
@@ -131,3 +133,4 @@ O arquivo real do Bling não entra nos testes. Os critérios marcados *manual* e
 | 2026-12-18 | Criação | Pedido da pessoa responsável: importar os produtos do Bling para migrar para o app |
 | 2026-12-18 | Status → aprovada | Aprovação da pessoa responsável |
 | 2026-12-18 | R9: `produto_atualizado` → `produto_editado` | O `/plan` viu que a edição pelo diálogo grava `produto_editado`; R9 pede o mesmo registro do diálogo |
+| 2026-12-18 | Layout padrão do programa: título, objetivo, R1 ("Importar produtos (CSV)") e R2 ("o CSV de produtos não traz…") sem o nome do Bling | A pessoa responsável: o layout do Bling vira o padrão do programa, por ser de uma ferramenta consolidada; o Bling fica só como referência |

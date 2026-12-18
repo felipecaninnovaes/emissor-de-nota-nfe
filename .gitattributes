@@ -15,5 +15,5 @@
 xsd/** -text
 *.pfx binary
 
-# CSV de teste do Bling (spec 0020): BOM e CRLF como o Bling exporta
+# CSV de teste da importação de produtos (spec 0020): BOM e CRLF, como no layout
 crates/app/tests/fixtures/*.csv -text

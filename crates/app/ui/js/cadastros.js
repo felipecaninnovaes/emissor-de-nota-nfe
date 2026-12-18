@@ -464,7 +464,7 @@ const listaProdutos = listaComBusca({
       .join(""),
 });
 const carregarProdutos = listaProdutos.carregar;
-// Depois de importar do Bling, a lista mostra os novos sem reabrir o app (spec 0020, R10).
+// Depois de importar o CSV, a lista mostra os novos sem reabrir o app (spec 0020, R10).
 ligarImportacao(() => listaProdutos.doInicio());
 
 $("#lista-produtos").addEventListener("click", async (ev) => {
