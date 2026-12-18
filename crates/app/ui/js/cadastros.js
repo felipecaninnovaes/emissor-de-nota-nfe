@@ -6,6 +6,7 @@ import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
 import { ligarCampoMunicipio } from "./componentes.js";
 import { crtAtual, emitenteAtual } from "./navegacao.js";
+import { ligarImportacao } from "./importacao.js";
 import { quandoEntrar } from "./trava.js";
 
 document.addEventListener("emitente", () => {
@@ -463,6 +464,8 @@ const listaProdutos = listaComBusca({
       .join(""),
 });
 const carregarProdutos = listaProdutos.carregar;
+// Depois de importar do Bling, a lista mostra os novos sem reabrir o app (spec 0020, R10).
+ligarImportacao(() => listaProdutos.doInicio());
 
 $("#lista-produtos").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button[data-acao]");

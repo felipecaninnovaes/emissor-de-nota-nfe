@@ -688,3 +688,20 @@ kbd {
 .avancadas > summary { cursor: pointer; font-weight: 600; }
 .avancadas > summary .ajuda { font-weight: 400; margin-left: var(--espaco-2); }
 .avancadas > .blocos { margin-top: var(--espaco-3); }
+
+/* ---------- importação do Bling (spec 0020) ---------- */
+.importacao-opcoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-5); margin-bottom: var(--espaco-2); }
+.importacao-grade { border: 1px solid var(--fio); border-radius: var(--raio-fino); margin: var(--espaco-3) 0; }
+.importacao-grade table { table-layout: fixed; min-width: 72rem; }
+.importacao-grade td { vertical-align: top; white-space: normal; overflow: visible; padding: var(--espaco-1); }
+.importacao-grade input:not([type="checkbox"]) { padding: var(--espaco-1) var(--espaco-2); }
+.importacao-grade .erro-campo { white-space: normal; }
+.importacao-grade tr.ja-cadastrado { background: var(--caneta-claro); }
+.importacao-grade .w-linha { width: 7.5rem; }
+.importacao-grade .w-importar { width: 4.5rem; }
+.importacao-grade .w-codigo { width: 8rem; }
+.importacao-grade .w-unidade { width: 5.5rem; }
+.importacao-grade .w-ncm { width: 8rem; }
+.importacao-grade .w-preco { width: 7.5rem; }
+.importacao-grade .w-origem { width: 5rem; }
+#importacao .barra-acoes { margin-top: var(--espaco-3); }

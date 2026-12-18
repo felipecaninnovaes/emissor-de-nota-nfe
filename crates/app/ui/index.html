@@ -211,7 +211,40 @@
           </div>
           <div class="barra-acoes">
             <button class="botao primario" id="novo-produto">Novo produto</button>
+            <button class="botao" id="importar-bling" aria-describedby="importar-bling-ajuda">Importar do Bling (CSV)</button>
             <label class="linha-check"><input type="checkbox" id="mostrar-produtos-desativados"> Mostrar desativados</label>
+          </div>
+          <p class="ajuda atencao" id="importar-bling-ajuda" hidden>O CSV do Bling não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo.</p>
+        </div>
+        <!-- spec 0020: prévia da importação do CSV do Bling -->
+        <div class="cartao" id="importacao" hidden>
+          <h2 id="titulo-importacao" tabindex="-1">Importar produtos do Bling</h2>
+          <p class="ajuda">Confira as linhas antes de gravar. Os campos podem ser corrigidos aqui, inclusive o código que falta; desmarque o que não deve entrar. Os produtos novos entram com a tributação padrão do cadastro (CFOP 5102/6102, CSOSN 102, IBS/CBS 000/000001).</p>
+          <div id="importacao-resumo" class="aviso" role="status"></div>
+          <div class="importacao-opcoes" role="radiogroup" aria-label="Códigos já cadastrados">
+            <label class="linha-check"><input type="radio" name="importacao-modo" value="ignorar" checked> Ignorar os códigos já cadastrados</label>
+            <label class="linha-check"><input type="radio" name="importacao-modo" value="atualizar"> Atualizar os já cadastrados (descrição, NCM, unidade, preço, origem e informações adicionais; a tributação e a situação ficam)</label>
+          </div>
+          <label class="linha-check"><input type="checkbox" id="importacao-so-erros"> Mostrar só as linhas com erro</label>
+          <div class="tabela importacao-grade">
+            <div class="rolagem">
+            <table>
+              <caption class="sr">Linhas do arquivo a importar</caption>
+              <thead><tr><th scope="col" class="w-linha">Linha</th><th scope="col" class="w-importar">Importar</th><th scope="col" class="w-codigo">Código</th><th scope="col">Descrição</th><th scope="col" class="w-unidade">Unidade</th><th scope="col" class="w-ncm">NCM</th><th scope="col" class="w-preco">Preço (R$)</th><th scope="col" class="w-origem">Origem</th><th scope="col" class="w-importar">Ativo</th><th scope="col">Informações adicionais</th></tr></thead>
+              <tbody id="importacao-linhas"></tbody>
+            </table>
+            </div>
+            <div class="paginacao" id="paginacao-importacao" role="navigation" aria-label="Páginas da prévia" hidden>
+              <span id="importacao-faixa" aria-live="polite"></span>
+              <button type="button" class="botao pequeno" id="importacao-anterior">‹ Anterior</button>
+              <button type="button" class="botao pequeno" id="importacao-proxima">Próxima ›</button>
+            </div>
+          </div>
+          <div id="erro-importacao" class="aviso erro" role="alert" hidden></div>
+          <div class="barra-acoes">
+            <button type="button" class="botao" id="importacao-cancelar">Cancelar</button>
+            <button type="button" class="botao" id="importacao-conferir">Conferir</button>
+            <button type="button" class="botao primario" id="importacao-gravar">Importar</button>
           </div>
         </div>
         <div class="cartao tabela">

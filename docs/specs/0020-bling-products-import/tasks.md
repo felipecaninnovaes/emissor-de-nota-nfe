@@ -55,7 +55,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - `r10_busca_mostra_os_importados`.
   - Verificar: `just test -p emissor-nfe --test importacao`
 
-- [ ] **T6** — Interface: botão, prévia e grade
+- [x] **T6** — Interface: botão, prévia e grade
   - Requisitos: R1, R2, R7, R8, R10
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/importacao.js` (novo), `crates/app/ui/js/cadastros.js`, `crates/app/ui/estilo.css`
   - Conteúdo:
@@ -80,3 +80,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T3: o CSV de teste com BOM e CRLF ficou fora do `mixed-line-ending` do pre-commit e com `-text` no `.gitattributes`; sem isso, o git e o hook trocariam o CRLF por LF. A coluna opcional repetida também recusa o arquivo, como a obrigatória, para não escolher uma das duas em silêncio.
 - T5: além de `ler_arquivo`, o serviço tem `permitida`, que o comando chama antes de abrir o seletor: com CRT 3, nem o seletor abre (R2). O `ler_arquivo` também a chama.
+- T6: além do `node --check`, a grade foi conferida numa cópia da interface com o Tauri simulado, servida em `127.0.0.1` (sem o banco): erros junto da célula, filtro, Conferir, troca da opção, desmarcar, Importar desabilitado sem linha marcada, recusa com erro, gravação e o botão com CRT 3. Por isso o foco agora volta ao mesmo campo quando a grade é redesenhada.
