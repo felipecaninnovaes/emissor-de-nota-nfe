@@ -8,7 +8,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — gerador `gerar_ncm`
+- [x] **T2** — gerador `gerar_ncm`
   - Requisitos: R2, R3
   - Arquivos: `crates/nfe-core/examples/gerar_ncm.rs`, `crates/nfe-core/Cargo.toml`
   - Teste: CA2 (capítulo, 4 a 8 dígitos, hifens, `:` e `.`, "-- Outros", texto repetido, marcação HTML, entrada fora da vigência, cabeçalho); erro com campo ausente
