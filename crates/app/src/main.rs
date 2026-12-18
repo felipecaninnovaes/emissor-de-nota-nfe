@@ -155,6 +155,9 @@ fn main() {
             comandos::buscar_produtos,
             comandos::produtos_por_id,
             comandos::salvar_produto,
+            comandos::escolher_csv_bling,
+            comandos::conferir_importacao,
+            comandos::importar_produtos,
             comandos::desativar_produto,
             comandos::reativar_produto,
         ])

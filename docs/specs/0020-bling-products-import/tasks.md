@@ -41,7 +41,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     Os testes atuais de `produtos.rs` passam sem mudar.
   - Verificar: `just test -p nfe-db`
 
-- [ ] **T5** — Serviço e comandos do app
+- [x] **T5** — Serviço e comandos do app
   - Requisitos: R1, R2, R8, R9, R10
   - Arquivos: `crates/app/src/servicos/importacao.rs` (novo), `crates/app/src/servicos/mod.rs`, `crates/app/src/comandos.rs`, `crates/app/src/main.rs`, `crates/app/tests/importacao.rs` (novo)
   - Conteúdo: `ler_arquivo` (CRT 3 antes de abrir, 10 MB pelo `metadata`), `escolher_csv_bling` (seletor, `None` ao cancelar), `conferir_importacao`, `importar_produtos` e o log só com as quantidades.
@@ -79,3 +79,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
 - T3: o CSV de teste com BOM e CRLF ficou fora do `mixed-line-ending` do pre-commit e com `-text` no `.gitattributes`; sem isso, o git e o hook trocariam o CRLF por LF. A coluna opcional repetida também recusa o arquivo, como a obrigatória, para não escolher uma das duas em silêncio.
+- T5: além de `ler_arquivo`, o serviço tem `permitida`, que o comando chama antes de abrir o seletor: com CRT 3, nem o seletor abre (R2). O `ler_arquivo` também a chama.

@@ -11,5 +11,6 @@ pub mod cofre;
 pub mod consultas;
 pub mod empresas;
 pub mod exportar;
+pub mod importacao;
 pub mod notas;
 pub mod status;

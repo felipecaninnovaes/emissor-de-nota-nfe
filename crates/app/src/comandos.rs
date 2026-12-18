@@ -14,6 +14,7 @@ use emissor_nfe::servicos::carta_correcao::{self, PreparoCartaCorrecao};
 use emissor_nfe::servicos::certificados::{self, ArquivoEscolhido, CertificadoImportado};
 use emissor_nfe::servicos::cofre::{self, SituacaoCofre};
 use emissor_nfe::servicos::exportar::{self, Exportacao};
+use emissor_nfe::servicos::importacao::{self, Leitura};
 use emissor_nfe::servicos::notas::{self, DetalheNota, Disponibilidade};
 use emissor_nfe::servicos::status::{self, ResultadoStatus};
 use emissor_nfe::servicos::{cadastros, consultas, empresas};
@@ -25,6 +26,7 @@ use nfe_db::cartas_correcao::CartaCorrecao;
 use nfe_db::certificados::EmpresaNaLista;
 use nfe_db::destinatarios::{Destinatario, FormularioDestinatario};
 use nfe_db::empresas::{Empresa, FormularioEmpresa};
+use nfe_db::importacao::{Desfecho, LinhaImportacao, ModoExistente, Previa};
 use nfe_db::notas::Nota;
 use nfe_db::numeracao::Numeracao;
 use nfe_db::produtos::{FormularioProduto, Produto};
@@ -318,6 +320,46 @@ pub async fn salvar_produto(
     formulario: FormularioProduto,
 ) -> R<Produto> {
     cadastros::salvar_produto(&estado, empresa_id, id, formulario).await
+}
+
+/// "Importar do Bling (CSV)" (spec 0020, R1): abre o seletor do sistema, lê o arquivo escolhido e
+/// devolve as linhas e a prévia. O caminho fica no lado Rust. `None` se cancelar.
+#[tauri::command]
+pub async fn escolher_csv_bling(app: AppHandle, estado: State<'_, Estado>, empresa_id: i64) -> R<Option<Leitura>> {
+    importacao::permitida(&estado, empresa_id).await?;
+    let (envio, recebimento) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Importar produtos do Bling")
+        .add_filter("CSV exportado pelo Bling", &["csv"])
+        .pick_file(move |a| {
+            let _ = envio.send(a);
+        });
+    let Some(arquivo) = recebimento.await.map_err(texto)? else {
+        return Ok(None);
+    };
+    let caminho = arquivo.into_path().map_err(texto)?;
+    importacao::ler_arquivo(&estado, empresa_id, &caminho).await.map(Some)
+}
+
+#[tauri::command]
+pub async fn conferir_importacao(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    linhas: Vec<LinhaImportacao>,
+    modo: ModoExistente,
+) -> R<Previa> {
+    importacao::conferir(&estado, empresa_id, &linhas, modo).await
+}
+
+#[tauri::command]
+pub async fn importar_produtos(
+    estado: State<'_, Estado>,
+    empresa_id: i64,
+    linhas: Vec<LinhaImportacao>,
+    modo: ModoExistente,
+) -> R<Desfecho> {
+    importacao::importar(&estado, empresa_id, &linhas, modo).await
 }
 
 #[tauri::command]
