@@ -14,8 +14,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use nfe_core::{
     Ambiente, AtividadeSimples, CamposChave, Cfop, ChaveAcesso, ChaveInvalida, ClassTrib, Cnpj, CodigoBeneficio,
-    CodigoNumerico, Cpf, Crt, Csosn, CstIbsCbs, CstIcms, Exigencia, MODELO_NFE, NumeroNf, Origem, Serie,
-    TP_EMIS_NORMAL, Uf, texto_tstring_valido,
+    CodigoNumerico, Cpf, Crt, Csosn, CstIbsCbs, CstIcms, Exigencia, MAX_INF_AD_PROD, MODELO_NFE, NumeroNf, Origem,
+    Serie, TP_EMIS_NORMAL, Uf, texto_tstring_valido,
 };
 use sha1::{Digest, Sha1};
 
@@ -194,6 +194,9 @@ pub struct Item {
     pub icms: IcmsItem,
     /// CST e `cClassTrib` do IBS/CBS do item.
     pub ibs_cbs: ClassificacaoIbsCbs,
+    /// `infAdProd`, já normalizado (spec 0018, R6): no máximo 500 caracteres do `TString`. Sem
+    /// texto, o item sai sem a tag.
+    pub informacoes_adicionais: Option<String>,
 }
 
 /// Classificação do IBS/CBS do item (spec 0013, R6 e R18).
@@ -724,6 +727,18 @@ fn validar(d: &DadosNfe) -> Result<(), NfeInvalida> {
             });
         }
     }
+    // O app já normalizou e validou o texto de cada linha (spec 0018, R5); aqui é a defesa do leiaute.
+    for it in &d.itens {
+        if let Some(t) = &it.informacoes_adicionais {
+            texto("infAdProd", t)?;
+            if t.chars().count() > MAX_INF_AD_PROD {
+                return Err(NfeInvalida::Formato {
+                    campo: "infAdProd",
+                    esperado: "até 500 caracteres",
+                });
+            }
+        }
+    }
     if d.ambiente == Ambiente::Producao {
         // Em homologação o nome não vai na nota; em Produção é o `xNome` (TString de 2 a 60).
         texto("xNome do destinatário", &d.destinatario.nome)?;
@@ -1134,27 +1149,26 @@ pub fn gerar_nfe(d: &DadosNfe) -> Result<NfeGerada, NfeInvalida> {
         x.fechar("COFINSOutr");
         x.fechar("COFINS");
         // Sem o grupo na dispensa do Simples (spec 0015, R4).
-        if matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
-            x.fechar("imposto");
-            x.fechar("det");
-            continue;
-        }
-        let c = &it.ibs_cbs;
-        x.abrir("IBSCBS");
-        x.campo("CST", c.cst.codigo());
-        x.campo("cClassTrib", c.c_class_trib.as_str());
-        // O item imune (410) sai só com o CST e o `cClassTrib` (o choice do XSD é opcional).
-        if c.cst != CstIbsCbs::Imunidade {
-            match &d.tributacao {
-                TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => {
-                    escrever_gibscbs(&mut x, ib, reducao_ibs_cbs(n + 1, c)?, v);
+        if !matches!(d.tributacao, TributacaoIbsCbs::DispensaSimples) {
+            let c = &it.ibs_cbs;
+            x.abrir("IBSCBS");
+            x.campo("CST", c.cst.codigo());
+            x.campo("cClassTrib", c.c_class_trib.as_str());
+            // O item imune (410) sai só com o CST e o `cClassTrib` (o choice do XSD é opcional).
+            if c.cst != CstIbsCbs::Imunidade {
+                match &d.tributacao {
+                    TributacaoIbsCbs::AnoTeste2026(ib) | TributacaoIbsCbs::Regular2027(ib) => {
+                        escrever_gibscbs(&mut x, ib, reducao_ibs_cbs(n + 1, c)?, v);
+                    }
+                    TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
+                    TributacaoIbsCbs::DispensaSimples => unreachable!("a dispensa não tem o IBSCBS"),
                 }
-                TributacaoIbsCbs::Simples(sn) => escrever_gtribsn(&mut x, sn, v),
-                TributacaoIbsCbs::DispensaSimples => unreachable!("o item da dispensa sai antes do IBSCBS"),
             }
+            x.fechar("IBSCBS");
         }
-        x.fechar("IBSCBS");
         x.fechar("imposto");
+        // Depois do `imposto` (sem `impostoDevol`) e antes do fim do `det` (spec 0018, R6).
+        x.opcional("infAdProd", it.informacoes_adicionais.as_deref());
         x.fechar("det");
     }
 
@@ -1295,6 +1309,7 @@ pub fn dados_de_exemplo() -> DadosNfe {
             c_benef: None,
             icms: IcmsItem::Simples(Csosn::SemCredito),
             ibs_cbs: ClassificacaoIbsCbs::integral(),
+            informacoes_adicionais: None,
         }],
         tributacao: TributacaoIbsCbs::AnoTeste2026(AliquotasIbsCbs::ano_teste_2026()),
         responsavel_tecnico: ResponsavelTecnico {
@@ -2620,6 +2635,138 @@ mod tests {
             inf_cpl(&xml),
             Some(format!("{MENCAO_SIMPLES_NACIONAL}; {frase}; Pedido 123").as_str())
         );
+    }
+
+    /// Os `infAdProd` do XML, um por `det`, sem as tags (`None` no item sem a tag).
+    fn inf_ad_prod(xml: &str) -> Vec<Option<&str>> {
+        xml.split("<det nItem=")
+            .skip(1)
+            .map(|det| {
+                let det = &det[..det.find("</det>").unwrap()];
+                let inicio = det.find("<infAdProd>")? + "<infAdProd>".len();
+                Some(&det[inicio..det.find("</infAdProd>").unwrap()])
+            })
+            .collect()
+    }
+
+    /// Dois itens: o 1º com `texto`, o 2º sem.
+    fn com_inf_ad_prod(mut d: DadosNfe, texto: &str) -> DadosNfe {
+        let mut segundo = item("2", 10_000, 123_456);
+        segundo.icms = d.itens[0].icms.clone();
+        d.itens[0].informacoes_adicionais = Some(texto.into());
+        d.itens.push(segundo);
+        d
+    }
+
+    /// As quatro variantes do IBS/CBS (spec 0018, CA1): ano-teste 2026, Simples 2027, Regular 2027
+    /// e dispensa do Simples.
+    fn quatro_variantes(texto: &str) -> [DadosNfe; 4] {
+        [
+            com_inf_ad_prod(dados_de_exemplo(), texto),
+            com_inf_ad_prod(simples(5_000, 32_500), texto),
+            com_inf_ad_prod(regular_2027(), texto),
+            com_inf_ad_prod(dispensa(), texto),
+        ]
+    }
+
+    /// Texto de 500 caracteres com acentos (spec 0018, CA5).
+    fn inf_ad_prod_no_limite() -> String {
+        let t = format!("{}Placa", "Ação ".repeat(99));
+        assert_eq!(t.chars().count(), MAX_INF_AD_PROD);
+        t
+    }
+
+    /// Spec 0018, CA1: o item com texto tem o `infAdProd` logo depois do `imposto`; o item sem
+    /// texto não tem a tag. Vale nas quatro variantes do IBS/CBS.
+    #[test]
+    fn ca1_inf_ad_prod_so_no_item_com_texto() {
+        for d in quatro_variantes("VEICULO PLACA CNR 2E38") {
+            let xml = gerar_nfe(&d).unwrap().xml;
+            assert_eq!(inf_ad_prod(&xml), [Some("VEICULO PLACA CNR 2E38"), None], "{xml}");
+            assert_eq!(
+                xml.matches("</imposto><infAdProd>VEICULO PLACA CNR 2E38</infAdProd></det>")
+                    .count(),
+                1,
+                "{xml}"
+            );
+            assert_eq!(xml.matches("</imposto></det>").count(), 1, "{xml}");
+        }
+    }
+
+    /// Spec 0018, CA3: o texto sai pelo escape do gerador.
+    #[test]
+    fn ca3_inf_ad_prod_com_escape() {
+        let xml = gerar_nfe(&com_inf_ad_prod(dados_de_exemplo(), "A & B <C>"))
+            .unwrap()
+            .xml;
+        assert_eq!(inf_ad_prod(&xml), [Some("A &amp; B &lt;C&gt;"), None]);
+    }
+
+    /// Spec 0018, R5: o gerador também recusa texto fora do `TString` ou longo demais.
+    #[test]
+    fn inf_ad_prod_fora_do_leiaute_recusado() {
+        for ruim in ["", " A", "Frete 10 €", "linha 1\nlinha 2"] {
+            assert!(
+                matches!(
+                    gerar_nfe(&com_inf_ad_prod(dados_de_exemplo(), ruim)),
+                    Err(NfeInvalida::Texto("infAdProd"))
+                ),
+                "{ruim:?}"
+            );
+        }
+        let longo = format!("{}x", inf_ad_prod_no_limite());
+        assert!(matches!(
+            gerar_nfe(&com_inf_ad_prod(dados_de_exemplo(), &longo)),
+            Err(NfeInvalida::Formato { campo: "infAdProd", .. })
+        ));
+        assert!(gerar_nfe(&com_inf_ad_prod(dados_de_exemplo(), &inf_ad_prod_no_limite())).is_ok());
+    }
+
+    /// Spec 0018, CA1, CA3 e CA5: o `infAdProd` valida no XSD do PL_010h nas quatro variantes, com
+    /// escape e no limite de 500 caracteres com acentos.
+    #[test]
+    #[ignore = "requer xmllint no PATH"]
+    fn valida_no_xsd_oficial_inf_ad_prod() {
+        let variantes = [
+            quatro_variantes("VEICULO PLACA CNR 2E38"),
+            quatro_variantes(&inf_ad_prod_no_limite()),
+        ];
+        for dados in variantes
+            .into_iter()
+            .flatten()
+            .chain([com_inf_ad_prod(dados_de_exemplo(), "A & B <C>")])
+        {
+            let assinado = gerar_nfe(&dados).unwrap().assinar(&certificado()).unwrap();
+            Xmllint::padrao()
+                .validar(&assinado, Esquema::NFe)
+                .unwrap_or_else(|e| panic!("{e}: {assinado}"));
+        }
+    }
+
+    /// Spec 0018, CA3: a NF-e com `&`, `<` e `>` no `infAdProd` tem a assinatura conferida por uma
+    /// implementação independente (xmlsec1).
+    #[test]
+    #[ignore = "requer xmlsec1 no PATH"]
+    fn assinatura_do_inf_ad_prod_confere_com_xmlsec1() {
+        let dir = std::env::temp_dir().join("nfe-xml-xmlsec1-infadprod");
+        std::fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join("nfe-assinada.xml");
+        let assinado = gerar_nfe(&com_inf_ad_prod(dados_de_exemplo(), "A & B <C>"))
+            .unwrap()
+            .assinar(&certificado())
+            .unwrap();
+        std::fs::write(&arquivo, assinado).unwrap();
+        let saida = std::process::Command::new("xmlsec1")
+            .args([
+                "--verify",
+                "--insecure",
+                "--id-attr:Id",
+                "http://www.portalfiscal.inf.br/nfe:infNFe",
+            ])
+            .arg(&arquivo)
+            .output()
+            .unwrap();
+        assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
     }
 
     /// Spec 0015, CA5: a nota sem o grupo IBS/CBS valida no XSD do PL_010h.

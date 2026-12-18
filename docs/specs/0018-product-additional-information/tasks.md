@@ -16,7 +16,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - os testes da spec 0014 em `montagem::tests` passam sem mudar.
   - Verificar: `just test -p nfe-core texto`
 
-- [ ] **T3** — `infAdProd` no gerador
+- [x] **T3** — `infAdProd` no gerador
   - Requisitos: R6
   - Arquivos: `crates/nfe-xml/src/nfe.rs`, `crates/nfe-poc/src/config.rs`, `crates/app/src/emissao/montagem.rs`
   - Teste:

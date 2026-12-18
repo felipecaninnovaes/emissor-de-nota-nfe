@@ -303,6 +303,8 @@ fn itens(
                 c_class_trib: produto.tributacao.c_class_trib.clone(),
                 p_red_aliq_e4: produto.tributacao.p_red_aliq_e4,
             },
+            // O texto da linha entra com a spec 0018 (T5).
+            informacoes_adicionais: None,
         });
         // R18: não está claro como a redução entra no grupo do Simples (questões em aberto).
         if !dispensa

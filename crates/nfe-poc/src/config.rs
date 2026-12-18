@@ -274,6 +274,8 @@ impl Config {
             c_benef: None,
             icms: IcmsItem::Simples(Csosn::SemCredito),
             ibs_cbs: self.classificacao_ibs_cbs()?,
+            // A CLI não escreve `infAdProd` (spec 0018, fora de escopo).
+            informacoes_adicionais: None,
         })
     }
 
