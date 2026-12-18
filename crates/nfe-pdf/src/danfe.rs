@@ -597,7 +597,8 @@ struct Registro {
     /// Linhas de informações complementares e do fisco desenhadas na folha.
     complementares: Vec<String>,
     fisco: Vec<String>,
-    /// Linhas desenhadas em cinza (o `infAdProd` dos itens, spec 0018, R8).
+    /// Textos desenhados com o preenchimento diferente do preto, conforme a cor ativa no momento
+    /// do desenho (o `infAdProd` dos itens, spec 0018, R8).
     cinzas: Vec<String>,
 }
 
@@ -607,13 +608,16 @@ struct Pintor<'s, 'f> {
     s: Option<Surface<'s>>,
     f: &'f Fontes,
     reg: Registro,
+    /// Nível de cinza do preenchimento ativo (0 é o preto), mesmo sem superfície.
+    nivel: u8,
 }
 
 impl Pintor<'_, '_> {
-    fn preencher(&mut self, paint: Paint) {
+    fn preencher(&mut self, nivel: u8) {
+        self.nivel = nivel;
         if let Some(s) = &mut self.s {
             s.set_fill(Some(Fill {
-                paint,
+                paint: Paint::from(luma::Color::new(nivel)),
                 opacity: NormalizedF32::ONE,
                 rule: Default::default(),
             }));
@@ -621,12 +625,12 @@ impl Pintor<'_, '_> {
     }
 
     fn preto(&mut self) {
-        self.preencher(luma::Color::black().into());
+        self.preencher(0);
     }
 
     /// Cinza do `infAdProd` (spec 0018, R8): mais claro que o preto do resto, legível impresso.
     fn cinza(&mut self) {
-        self.preencher(luma::Color::new(100).into());
+        self.preencher(100);
     }
 
     fn contorno(&mut self, pb: PathBuilder, tracejado: bool) {
@@ -663,10 +667,13 @@ impl Pintor<'_, '_> {
         self.contorno(pb, true);
     }
 
-    /// Desenha um texto sem registrá-lo.
+    /// Desenha um texto sem registrá-lo em `textos`; o que sai fora do preto vai para `cinzas`.
     fn desenhar(&mut self, x: f32, base: f32, fonte: &Fonte, tamanho: f32, texto: &str) {
         if texto.is_empty() {
             return;
+        }
+        if self.nivel != 0 {
+            self.reg.cinzas.push(texto.to_owned());
         }
         if let Some(s) = &mut self.s {
             s.draw_text(
@@ -816,7 +823,7 @@ impl Pintor<'_, '_> {
         let tamanho = 60.0;
         let largura = fonte.largura(texto, tamanho);
         let (cx, cy) = (10.5 * CM, centro_y * CM);
-        self.preencher(luma::Color::new(190).into());
+        self.preencher(190);
         if let Some(s) = &mut self.s {
             s.push_transform(&Transform::from_rotate_at(-35.0, cx, cy));
             s.draw_text(
@@ -1276,7 +1283,6 @@ fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) -> f32 
                     Linha::Info(t) => {
                         p.cinza();
                         p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, t);
-                        p.reg.cinzas.push(t.clone());
                         p.preto();
                     }
                     Linha::Pontilhado(trechos) => p.pontilhado(x + MARGEM_CELULA, util, base, trechos),
@@ -1315,6 +1321,7 @@ fn inicio_dos_itens(d: &DadosDanfe, fontes: &Fontes, barras: &[u8]) -> (f32, f32
         s: None,
         f: fontes,
         reg: Registro::default(),
+        nivel: 0,
     };
     let y = canhoto(&mut p, d, TOPO);
     let y = cabecalho(&mut p, d, barras, 1, 1, y);
@@ -1375,6 +1382,7 @@ fn gerar_com_registro(proc_xml: &str, fontes: &Fontes, cancelada: bool) -> Resul
                 s: Some(pagina.surface()),
                 f: fontes,
                 reg: Registro::default(),
+                nivel: 0,
             };
             p.preto();
             if n == 0 {
@@ -1888,6 +1896,8 @@ mod tests {
         let Some(folhas) = registro(&proc_regime_normal()) else {
             return;
         };
+        // `cinzas` vem da cor ativa no desenho: sem o cinza o `infAdProd` sai daqui, e sem a volta
+        // ao preto a linha do NCM entra.
         assert_eq!(folhas[0].cinzas, ["Lote 42"]);
         assert!(folhas[0].tem("Lote 42") && folhas[0].tem("001 - Produto de teste"));
         let Some(sem) = registro(PROC) else {
