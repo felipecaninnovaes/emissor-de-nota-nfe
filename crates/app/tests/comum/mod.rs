@@ -302,6 +302,7 @@ pub fn linha(produto_id: i64, quantidade: &str, preco_unitario: &str) -> LinhaEm
         quantidade: quantidade.into(),
         preco_unitario: preco_unitario.into(),
         cfop: None,
+        informacoes_adicionais: String::new(),
     }
 }
 

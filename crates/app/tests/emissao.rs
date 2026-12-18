@@ -1444,3 +1444,174 @@ async fn ca6_dispensa_sem_aliquotas_e_com_cst_200() {
         .unwrap_err();
     assert_eq!(erro, SEM_ALIQUOTAS_DO_SIMPLES);
 }
+
+/// O formulário do cenário com duas linhas (o produto do cenário e um extra) e estes textos.
+async fn com_textos(c: &Cenario, primeiro: &str, segundo: &str) -> FormularioEmissao {
+    let extra = produtos_extras(c, 1).await[0];
+    FormularioEmissao {
+        itens: vec![
+            LinhaEmissao {
+                informacoes_adicionais: primeiro.into(),
+                ..linha(c.produto, "2", "50,00")
+            },
+            LinhaEmissao {
+                informacoes_adicionais: segundo.into(),
+                ..linha(extra, "1", "1,00")
+            },
+        ],
+        ..formulario(c)
+    }
+}
+
+/// Os `infAdProd` do lote, um por `det`, sem as tags (`None` no item sem a tag).
+fn inf_ad_prod(lote: &str) -> Vec<Option<String>> {
+    lote.split("<det nItem=")
+        .skip(1)
+        .map(|det| {
+            let det = &det[..det.find("</det>").unwrap()];
+            let inicio = det.find("<infAdProd>")? + "<infAdProd>".len();
+            Some(det[inicio..det.find("</infAdProd>").unwrap()].to_owned())
+        })
+        .collect()
+}
+
+/// Spec 0018, CA4: o texto da linha é normalizado na montagem; só espaços e quebras dão linha sem
+/// texto.
+#[tokio::test]
+async fn ca4_texto_da_linha_normalizado() {
+    let c = cenario("emissao-0018-ca4").await;
+    let f = com_textos(&c, "  Placa\r\nABC\t1234  ", " \n \t ").await;
+    let r = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap();
+    let textos: Vec<_> = r.itens.iter().map(|it| it.informacoes_adicionais.clone()).collect();
+    assert_eq!(textos, [Some("Placa ABC 1234".to_owned()), None]);
+    let lote = lote_autorizado(&c, f).await;
+    assert_eq!(inf_ad_prod(&lote), [Some("Placa ABC 1234".to_owned()), None]);
+}
+
+/// Spec 0018, CA5: o texto normalizado de 501 caracteres na linha 2 é recusado em revisar, em
+/// confirmar e no reenvio, com a linha e o tamanho, e a numeração não anda; o de 500 com acentos é
+/// montado.
+#[tokio::test]
+async fn ca5_inf_ad_prod_longo_na_linha_2_sem_reservar() {
+    let c = cenario("emissao-0018-ca5").await;
+    let limite = format!("{}Placa", "Ação ".repeat(99));
+    let longo = com_textos(&c, "Placa 1", &format!("{limite}x")).await;
+    let mensagem = "linha 2: informações adicionais: o texto tem 501 caracteres; o limite é 500";
+    recusada_sem_reservar(&c, &longo, mensagem).await;
+    let nota = rejeitada(&c, &formulario(&c)).await;
+    reenvio_recusado(&c, &nota, &longo, mensagem).await;
+    let f = FormularioEmissao {
+        itens: longo
+            .itens
+            .iter()
+            .map(|l| LinhaEmissao {
+                informacoes_adicionais: format!("\r\n{limite} "),
+                ..l.clone()
+            })
+            .collect(),
+        ..longo.clone()
+    };
+    let r = notas::preparar(&c.estado, c.empresa, f).await.unwrap();
+    assert_eq!(r.itens[1].informacoes_adicionais.as_deref(), Some(limite.as_str()));
+}
+
+/// Spec 0018, CA6: aspas curvas e euro são recusados com a linha e o caractere, sem reservar
+/// número.
+#[tokio::test]
+async fn ca6_inf_ad_prod_com_caractere_fora_do_leiaute() {
+    let c = cenario("emissao-0018-ca6").await;
+    let base = com_textos(&c, "", "").await;
+    for (texto, caractere) in [("Placa \u{201C}ABC\u{201D}", "\u{201C}"), ("Frete 10 €", "€")] {
+        let mut f = base.clone();
+        f.itens[0].informacoes_adicionais = texto.into();
+        recusada_sem_reservar(
+            &c,
+            &f,
+            &format!(
+                "linha 1: informações adicionais: o caractere \"{caractere}\" não é aceito pela NF-e; troque-o e \
+                 revise de novo"
+            ),
+        )
+        .await;
+    }
+}
+
+/// Spec 0018, CA8, R2 e R9: a rejeitada guarda o texto de cada linha no formulário, e o reenvio sai
+/// com o texto do formulário, mesmo com o cadastro do produto mudado depois.
+#[tokio::test]
+async fn ca8_reenvio_com_o_texto_do_formulario() {
+    let c = cenario("emissao-0018-ca8").await;
+    let nota = rejeitada(&c, &com_textos(&c, "VEICULO PLACA CNR 2E38", "").await).await;
+    cadastros::salvar_produto(
+        &c.estado,
+        c.empresa,
+        Some(c.produto),
+        nfe_db::produtos::FormularioProduto {
+            informacoes_adicionais: Some("Texto novo do cadastro".into()),
+            ..formulario_produto()
+        },
+    )
+    .await
+    .unwrap();
+    let guardado = notas::detalhe(&c.estado, nota.id).await.unwrap().formulario.unwrap();
+    let textos: Vec<_> = guardado
+        .itens
+        .iter()
+        .map(|l| l.informacoes_adicionais.as_str())
+        .collect();
+    assert_eq!(textos, ["VEICULO PLACA CNR 2E38", ""]);
+    let sefaz = SefazSimulada::com(vec![Ok(autorizado())]);
+    let reenviada = notas::reenviar(
+        &c.estado,
+        c.empresa,
+        nota.id,
+        guardado,
+        &ValidadorAceita,
+        sefaz.cliente(),
+    )
+    .await
+    .unwrap()
+    .valor;
+    assert_eq!(reenviada.situacao, Situacao::Autorizada);
+    let lote = sefaz.pedido(0);
+    assert_eq!(inf_ad_prod(&lote), [Some("VEICULO PLACA CNR 2E38".to_owned()), None]);
+    assert!(!lote.contains("Texto novo do cadastro"));
+}
+
+/// Spec 0018, CA9 e CA1: a revisão devolve, em cada item, o texto igual ao `infAdProd` do XML
+/// enviado; o item sem texto vem sem ele e o XML não tem a tag.
+#[tokio::test]
+async fn ca9_revisao_com_o_inf_ad_prod_do_xml() {
+    let c = cenario("emissao-0018-ca9").await;
+    let f = com_textos(&c, "Placa & frete <CIF>", "").await;
+    let r = notas::preparar(&c.estado, c.empresa, f.clone()).await.unwrap();
+    assert_eq!(
+        r.itens[0].informacoes_adicionais.as_deref(),
+        Some("Placa & frete <CIF>")
+    );
+    assert_eq!(r.itens[1].informacoes_adicionais, None);
+    let lote = lote_autorizado(&c, f).await;
+    assert_eq!(
+        inf_ad_prod(&lote),
+        [Some("Placa &amp; frete &lt;CIF&gt;".to_owned()), None]
+    );
+    // Sem texto em nenhuma linha, nenhum item tem a tag.
+    assert!(!lote_autorizado(&c, formulario(&c)).await.contains("infAdProd"));
+}
+
+/// Spec 0018, CA11 e R10: depois de uma rejeitada e de uma autorizada com texto nos itens, nenhum
+/// registro da auditoria leva o texto.
+#[tokio::test]
+async fn ca11_auditoria_sem_o_texto_dos_itens() {
+    let c = cenario("emissao-0018-ca11").await;
+    let f = com_textos(&c, "Placa XYZ9K87 do cliente", "Pedido 98765").await;
+    rejeitada(&c, &f).await;
+    lote_autorizado(&c, f).await;
+    let auditoria = c.estado.sessao().unwrap().banco.clone().auditoria(100).await.unwrap();
+    assert!(auditoria.iter().any(|(_, acao, _, _)| acao == "nfe_enviada"));
+    for (_, acao, _, detalhe) in &auditoria {
+        for segredo in ["XYZ9K87", "98765"] {
+            assert!(!acao.contains(segredo) && !detalhe.as_deref().unwrap_or("").contains(segredo));
+        }
+    }
+}

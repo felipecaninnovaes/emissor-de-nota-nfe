@@ -31,13 +31,13 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `produtos::ca7_informacoes_adicionais_do_produto` (normaliza, sem texto, recusa sem mudar nada) e `migracao_inf_ad_prod::produtos_gravados_ficam_sem_texto`; checksum da 0015 em `migracoes_imutaveis`
   - Verificar: `just test -p nfe-db ca7`
 
-- [ ] **T5** — Texto da linha, validação e revisão no app
+- [x] **T5** — Texto da linha, validação e revisão no app
   - Requisitos: R2, R4, R5, R7, R9, R10
-  - Arquivos: `crates/app/src/emissao/montagem.rs`, `crates/app/tests/*.rs`
+  - Arquivos: `crates/app/src/emissao/montagem.rs`, `crates/app/tests/comum/mod.rs`, `crates/app/tests/emissao.rs`
   - Teste:
-    - `montagem::tests::ca4_*` e `ca8_formulario_sem_o_texto_nas_linhas`;
-    - em `emissao.rs`: `ca5_*`, `ca6_*`, `ca8_reenvio_*`, `ca9_*` e `ca11_*`.
-  - Verificar: `just test -p emissor-nfe inf_ad_prod`
+    - `montagem::tests::ca8_formulario_sem_o_texto_nas_linhas`;
+    - em `emissao.rs`: `ca4_texto_da_linha_normalizado`, `ca5_inf_ad_prod_longo_na_linha_2_sem_reservar`, `ca6_inf_ad_prod_com_caractere_fora_do_leiaute`, `ca8_reenvio_com_o_texto_do_formulario`, `ca9_revisao_com_o_inf_ad_prod_do_xml` e `ca11_auditoria_sem_o_texto_dos_itens`.
+  - Verificar: `just test -p emissor-nfe --test emissao`
 
 - [ ] **T6** — `infAdProd` em cinza no DANFE
   - Requisitos: R8

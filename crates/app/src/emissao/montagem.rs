@@ -6,8 +6,8 @@ use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
 use nfe_core::{
-    Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, TextoLivreRecusado, Uf,
-    decimal_e4, texto_livre, texto_tstring_valido,
+    Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, MAX_INF_AD_PROD, NumeroNf, Serie,
+    TextoLivreRecusado, Uf, decimal_e4, texto_livre, texto_tstring_valido,
 };
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
@@ -63,6 +63,11 @@ pub struct LinhaEmissao {
     /// pode trocar. Sem ele (formulário guardado antes da spec 0013), vale o do produto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cfop: Option<String>,
+    /// Texto do `infAdProd` (spec 0018, R2), como a pessoa digitou: a tela começa com o do produto
+    /// e a montagem normaliza. Vazio no formulário guardado antes da spec 0018; sem texto, o JSON
+    /// gravado continua o mesmo de antes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub informacoes_adicionais: String,
 }
 
 /// O que a tela de emissão manda. Também fica guardado na nota (JSON) para corrigir e reenviar; a
@@ -100,6 +105,8 @@ pub struct ItemRevisao {
     pub situacao: String,
     /// No Regime Normal com alíquota, a base e o ICMS do item, já em texto; vazio nos outros casos.
     pub icms: Vec<String>,
+    /// O `infAdProd` como vai no XML (spec 0018, R7); `None` sem texto.
+    pub informacoes_adicionais: Option<String>,
 }
 
 /// Tudo o que vai na nota, para o usuário conferir antes do envio (R6).
@@ -271,6 +278,9 @@ fn itens(
         let quantidade_e4 = decimal_e4("quantidade", &linha.quantidade, 4).map_err(linha_erro)?;
         let preco_e4 = decimal_e4("preço unitário", &linha.preco_unitario, 4).map_err(linha_erro)?;
         let valor = valor_do_item(quantidade_e4, preco_e4).map_err(|e| format!("linha {n}: {e}"))?;
+        // Spec 0018, R4 e R5: só o texto vem da linha; o resto do item vem do cadastro.
+        let informacoes_adicionais = texto_livre(&linha.informacoes_adicionais, MAX_INF_AD_PROD)
+            .map_err(|e| recusa(&format!("linha {n}: informações adicionais"), e))?;
         if valor == 0 {
             return Err(format!(
                 "linha {n}: o valor da linha dá R$ 0,00; confira a quantidade e o preço"
@@ -303,8 +313,7 @@ fn itens(
                 c_class_trib: produto.tributacao.c_class_trib.clone(),
                 p_red_aliq_e4: produto.tributacao.p_red_aliq_e4,
             },
-            // O texto da linha entra com a spec 0018 (T5).
-            informacoes_adicionais: None,
+            informacoes_adicionais,
         });
         // R18: não está claro como a redução entra no grupo do Simples (questões em aberto).
         if !dispensa
@@ -600,6 +609,7 @@ pub fn montar(
             cfop: it.cfop.as_str().to_owned(),
             situacao: situacao(&it.icms),
             icms: icms_do_item(&it.icms, v),
+            informacoes_adicionais: it.informacoes_adicionais.clone(),
         })
         .collect();
     Ok(Montada {
@@ -680,6 +690,7 @@ mod tests {
                     quantidade: "2,5".into(),
                     preco_unitario: "50,00".into(),
                     cfop: None,
+                    informacoes_adicionais: String::new(),
                 }],
                 natureza_operacao: "Venda de mercadoria".into(),
                 forma_pagamento: "17".into(),
@@ -746,6 +757,27 @@ mod tests {
             "naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true}"#;
         let f: FormularioEmissao = serde_json::from_str(antigo).unwrap();
         assert_eq!(f.informacoes_complementares, "");
+    }
+
+    /// Spec 0018, CA8 e R2: o formulário guardado antes da spec 0018 (linhas sem o campo) é lido com
+    /// as linhas sem texto; com texto, o campo vai no JSON guardado e volta igual.
+    #[test]
+    fn ca8_formulario_sem_o_texto_nas_linhas() {
+        let antigo = r#"{"destinatarioId":3,"itens":[{"produtoId":7,"quantidade":"1","precoUnitario":"10,00"},
+            {"produtoId":8,"quantidade":"2","precoUnitario":"5,00","cfop":"5102"}],
+            "naturezaOperacao":"Venda de mercadoria","formaPagamento":"17","consumidorFinal":true}"#;
+        let f: FormularioEmissao = serde_json::from_str(antigo).unwrap();
+        assert!(f.itens.iter().all(|l| l.informacoes_adicionais.is_empty()));
+        let com = LinhaEmissao {
+            informacoes_adicionais: "VEICULO PLACA CNR 2E38".into(),
+            ..f.itens[0].clone()
+        };
+        let json = serde_json::to_string(&com).unwrap();
+        assert!(
+            json.contains(r#""informacoesAdicionais":"VEICULO PLACA CNR 2E38""#),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<LinhaEmissao>(&json).unwrap(), com);
     }
 
     /// Spec 0013, R11: o formulário guardado antes da spec 0013 (sem `cfop`) é lido com `None`, que
