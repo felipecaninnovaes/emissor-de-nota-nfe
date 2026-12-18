@@ -8,7 +8,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — Conferência das linhas no `nfe-db`
+- [x] **T2** — Conferência das linhas no `nfe-db`
   - Requisitos: R2, R5, R6, R7 (resumo)
   - Arquivos: `crates/nfe-db/src/importacao.rs` (novo), `crates/nfe-db/src/lib.rs`
   - Conteúdo: `LinhaImportacao`, `ModoExistente`, `ErroLinha`, `Previa`/`Resumo`, a função pura `conferir` e `Banco::conferir_importacao`.
