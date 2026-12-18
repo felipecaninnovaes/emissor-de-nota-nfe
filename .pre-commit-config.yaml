@@ -1,9 +1,8 @@
 # Hooks agnósticos de linguagem. `just setup` instala; `just hooks-update` atualiza versões.
 # Hooks específicos da stack devem chamar o justfile (repo: local) para não duplicar config.
 default_install_hook_types: [pre-commit, commit-msg]
-# Schemas oficiais da SEFAZ ficam byte a byte como publicados (xsd/README.md); o CSV de teste do
-# Bling (spec 0020) fica com o BOM e o CRLF que o Bling exporta.
-exclude: ^(xsd/|crates/app/tests/fixtures/produtos-bling\.csv$)
+# Schemas oficiais da SEFAZ ficam byte a byte como publicados (xsd/README.md).
+exclude: ^xsd/
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -14,7 +13,8 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: \.(ps1|bat|cmd)$
+        # O CSV de teste do Bling (spec 0020) fica com o CRLF que o Bling exporta.
+        exclude: \.(ps1|bat|cmd)$|^crates/app/tests/fixtures/produtos-bling\.csv$
       - id: check-yaml
       - id: check-json
       - id: check-toml
