@@ -110,6 +110,7 @@
                 <tfoot><tr><th scope="row" colspan="4">Total da nota</th><td class="num dado" id="emitir-total">0,00</td><td></td></tr></tfoot>
               </table>
               <p class="ajuda">Quantidade e preço com até 4 casas; o preço vem do produto e pode ser mudado. Cada produto entra uma vez só, até 990 itens. Os valores aqui são uma prévia: a revisão confere tudo.</p>
+              <p class="ajuda" id="emitir-info-ajuda">As informações adicionais de cada linha vêm do produto e podem ser editadas ou apagadas; saem abaixo do item na nota e no DANFE, com até 500 caracteres. "Aplicar a todos" copia o texto da linha para as outras.</p>
               <p class="ajuda" id="emitir-cfop-ajuda">O CFOP vem do produto para o destino da nota (começa com 5 dentro da UF do emitente e com 6 fora) e pode ser trocado. Trocar o destinatário para outra UF volta as linhas ao CFOP do produto.</p>
               <div class="celula-botoes linha-campo"><button type="button" class="botao" id="emitir-adicionar">Adicionar item</button><span class="ajuda" id="emitir-contagem" aria-live="polite"></span></div>
             </fieldset>
@@ -526,6 +527,9 @@
         <div class="c4"><label for="prod-preco">Preço (R$)</label><input id="prod-preco" name="preco" required inputmode="decimal" autocomplete="off"></div>
         <div class="c12"><label for="prod-atividade">Atividade no Simples (cAtivSN)</label><select id="prod-atividade" name="atividadeSimples">
           <option value="01">01 — Revenda ou venda de mercadoria industrializada pelo contribuinte (Anexo I)</option></select></div>
+        <div class="c12"><label for="prod-informacoes">Informações adicionais (opcional)</label>
+          <textarea id="prod-informacoes" name="informacoesAdicionais" rows="2" aria-describedby="prod-informacoes-ajuda"></textarea>
+          <p class="ajuda" id="prod-informacoes-ajuda">Texto padrão de cada linha da emissão com este produto, que pode ser editado na nota. Sai abaixo do item na nota e no DANFE (como a placa do veículo). Até 500 caracteres; as quebras de linha viram espaço.</p></div>
       </div>
       <p class="ajuda">Preço com até 4 casas decimais.</p>
       <fieldset class="bloco">

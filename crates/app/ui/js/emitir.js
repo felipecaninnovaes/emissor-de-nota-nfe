@@ -96,6 +96,8 @@ const linhas = () => [...corpoLinhas.querySelectorAll("tr")];
 const produtoDa = (tr) => tr.produto;
 const campoProduto = (tr) => tr.querySelector("[data-produto]");
 const campoCfop = (tr) => tr.querySelector('[data-campo="cfop"]');
+/** Informações adicionais da linha (`infAdProd`, spec 0018, R2). */
+const campoInfo = (tr) => tr.querySelector("[data-info]");
 
 /** `idDest` de um destinatário: 2 quando a UF é outra que a do emitente (spec 0013, R11). */
 const idDestDe = (d) => (d?.endereco?.uf && d.endereco.uf !== ufAtual() ? 2 : 1);
@@ -141,7 +143,9 @@ function adicionarLinha(dados = null) {
   const tr = document.createElement("tr");
   tr.innerHTML = `
     <td><div class="busca"><input data-produto autocomplete="off" spellcheck="false" placeholder="Código ou descrição">
-      <div class="resultados" hidden></div></div><p class="erro-campo" hidden></p></td>
+      <div class="resultados" hidden></div></div><p class="erro-campo" hidden></p>
+      <div class="linha-info"><input data-info autocomplete="off" placeholder="Informações adicionais (opcional)" aria-describedby="emitir-info-ajuda">
+        <button type="button" class="botao pequeno" data-aplicar-todos>Aplicar a todos</button></div></td>
     <td><input inputmode="numeric" maxlength="4" required autocomplete="off" spellcheck="false" data-campo="cfop"></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="quantidade"></td>
     <td><input inputmode="decimal" required autocomplete="off" data-campo="preco"></td>
@@ -154,6 +158,8 @@ function adicionarLinha(dados = null) {
   campoCfop(tr).value = dados?.cfop ?? cfopDoProduto(dados?.produto);
   tr.querySelector('[data-campo="quantidade"]').value = dados ? dados.quantidade : "1";
   tr.querySelector('[data-campo="preco"]').value = dados ? dados.precoUnitario : "";
+  // O texto guardado na nota vale no reenvio e na cópia (spec 0018, R9); vazio nas de antes da spec.
+  campoInfo(tr).value = dados?.informacoesAdicionais ?? "";
   rotular();
   recalcular();
   return tr;
@@ -166,8 +172,11 @@ function ligarProduto(tr) {
     escolherProduto(tr, p);
     tr.querySelector('[data-campo="preco"]').value = precoDoProduto(p);
     campoCfop(tr).value = cfopDoProduto(p);
+    // R2: o texto padrão do produto substitui o da linha, inclusive o editado.
+    campoInfo(tr).value = p.informacoesAdicionais ?? "";
     recalcular();
-    anunciar(`Produto escolhido: ${rotuloProduto(p)}. Preço unitário ${precoDoProduto(p)}. CFOP ${cfopDoProduto(p)}.`);
+    const info = p.informacoesAdicionais ? ` Informações adicionais: ${p.informacoesAdicionais}.` : "";
+    anunciar(`Produto escolhido: ${rotuloProduto(p)}. Preço unitário ${precoDoProduto(p)}. CFOP ${cfopDoProduto(p)}.${info}`);
   };
   ligarCombobox(input, tr.querySelector(".resultados"), {
     rotulo: "Produtos",
@@ -212,6 +221,8 @@ function rotular() {
     campoCfop(tr).setAttribute("aria-describedby", "emitir-cfop-ajuda");
     tr.querySelector('[data-campo="quantidade"]').setAttribute("aria-label", `Quantidade da linha ${n}`);
     tr.querySelector('[data-campo="preco"]').setAttribute("aria-label", `Preço unitário da linha ${n}`);
+    campoInfo(tr).setAttribute("aria-label", `Informações adicionais da linha ${n}`);
+    tr.querySelector("[data-aplicar-todos]").setAttribute("aria-label", `Aplicar as informações adicionais da linha ${n} a todas as linhas`);
     tr.querySelector("[data-remover]").setAttribute("aria-label", `Remover a linha ${n}`);
   });
 }
@@ -266,20 +277,33 @@ function recalcular() {
 }
 
 /**
- * Marca a linha citada numa mensagem do Rust ("linha N: …") e põe o foco no campo dela: o CFOP
- * quando o erro é dele, senão o produto.
+ * Marca a linha citada numa mensagem do Rust ("linha N: …") e põe o foco no campo dela: o CFOP ou as
+ * informações adicionais quando o erro é deles, senão o produto.
  */
 function marcarLinhaDoErro(mensagem) {
-  const m = /linha (\d+): (CFOP)?/.exec(String(mensagem));
+  const m = /linha (\d+): (CFOP|informações adicionais)?/.exec(String(mensagem));
   const tr = m ? linhas()[Number(m[1]) - 1] : null;
   if (tr) {
     tr.classList.add("linha-invalida");
-    (m[2] ? campoCfop(tr) : campoProduto(tr)).focus();
+    const campo = m[2] === "CFOP" ? campoCfop(tr) : m[2] ? campoInfo(tr) : campoProduto(tr);
+    campo.focus();
   }
 }
 
 $("#emitir-adicionar").addEventListener("click", () => {
   adicionarLinha()?.querySelector("[data-produto]").focus();
+});
+
+// R3: copia o texto da linha (mesmo vazio) para todas as outras; o cadastro não muda.
+corpoLinhas.addEventListener("click", (ev) => {
+  const botao = ev.target.closest("[data-aplicar-todos]");
+  if (!botao) return;
+  const origem = botao.closest("tr");
+  const outras = linhas().filter((tr) => tr !== origem);
+  for (const tr of outras) campoInfo(tr).value = campoInfo(origem).value;
+  if (outras.length) {
+    anunciar(outras.length === 1 ? "Texto aplicado à outra linha." : `Texto aplicado às outras ${outras.length} linhas.`);
+  }
 });
 
 corpoLinhas.addEventListener("click", (ev) => {
@@ -509,6 +533,8 @@ function lerFormulario() {
       quantidade: tr.querySelector('[data-campo="quantidade"]').value.trim(),
       precoUnitario: tr.querySelector('[data-campo="preco"]').value.trim(),
       cfop: campoCfop(tr).value.trim(),
+      // Como foi digitado: o Rust normaliza e valida (spec 0018, R4 e R5).
+      informacoesAdicionais: campoInfo(tr).value,
     })),
     naturezaOperacao: campo("naturezaOperacao").value.trim(),
     formaPagamento: campo("formaPagamento").value,
@@ -615,7 +641,7 @@ function mostrarRevisao(r) {
           <th scope="col" class="num">Quantidade</th><th scope="col" class="num">Preço unitário</th><th scope="col" class="num">Valor</th></tr></thead>
         <tbody>${r.itens
           .map(
-            (it, i) => `<tr><td class="num dado">${i + 1}</td><td class="texto">${esc(it.codigo)}</td><td class="texto">${esc(it.descricao)}</td>
+            (it, i) => `<tr><td class="num dado">${i + 1}</td><td class="texto">${esc(it.codigo)}</td><td class="texto">${esc(it.descricao)}${it.informacoesAdicionais ? `<br><small class="info-adicional">${esc(it.informacoesAdicionais)}</small>` : ""}</td>
               <td class="dado">${esc(it.ncm)}</td><td class="dado">${esc(it.cfop)}</td>
               <td class="texto">${esc(it.situacao)}${it.icms.length ? `<br><small class="dado">${it.icms.map(esc).join("; ")}</small>` : ""}</td>
               <td class="num dado">${esc(decimalE4(it.quantidadeE4))} ${esc(it.unidade)}</td>

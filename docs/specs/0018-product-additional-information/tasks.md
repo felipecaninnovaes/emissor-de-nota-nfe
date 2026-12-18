@@ -45,7 +45,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `danfe::tests::ca10_inf_ad_prod_em_cinza_abaixo_da_descricao`
   - Verificar: `just test -p nfe-pdf ca10`
 
-- [ ] **T7** — Interface do cadastro e da emissão
+- [x] **T7** — Interface do cadastro e da emissão
   - Requisitos: R1, R2, R3, R7, R9
   - Arquivos: `crates/app/ui/index.html`, `crates/app/ui/js/cadastros.js`, `crates/app/ui/js/emitir.js`
   - Teste: conferido à mão no roteiro (T8, CA12); `node --check` nos JS

@@ -455,6 +455,12 @@ section.soltando .soltar-aqui { display: block; padding: var(--espaco-3); margin
 .linhas-itens th, .linhas-itens td { padding-inline: var(--espaco-2); vertical-align: top; }
 .linhas-itens td.num { padding-top: calc(var(--espaco-2) + 0.5rem); }
 .linhas-itens .w-cfop { width: 5.5rem; }
+/* Informações adicionais da linha (spec 0018): o campo e "Aplicar a todos" abaixo do produto. */
+.linhas-itens .linha-info { display: flex; gap: var(--espaco-2); align-items: center; margin-top: var(--espaco-1); }
+.linhas-itens .linha-info input { flex: 1; min-width: 0; }
+.linhas-itens .linha-info .botao { white-space: nowrap; }
+/* Na revisão, como no DANFE: o texto do infAdProd abaixo da descrição, mais claro. */
+.info-adicional { color: var(--tinta-suave); }
 .linhas-itens .w-qtd { width: 6.5rem; }
 .linhas-itens .w-preco { width: 8rem; }
 .linhas-itens .w-valor { width: 7rem; }

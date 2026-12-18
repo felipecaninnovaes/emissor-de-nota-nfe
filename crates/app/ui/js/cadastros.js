@@ -224,6 +224,7 @@ const CAMPOS_PRODUTO = {
   "CST do IBS/CBS": "cstIbsCbs",
   cClassTrib: "cClassTrib",
   "redução da alíquota do IBS/CBS": "reducaoAliquotaIbsCbs",
+  informacoesAdicionais: "informacoesAdicionais",
 };
 
 
@@ -520,6 +521,7 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null, copia = false
     escolher("cstIbsCbs", t.cstIbsCbs);
     campoProd("cClassTrib").value = t.cClassTrib;
     campoProd("reducaoAliquotaIbsCbs").value = percentual(t.pRedAliqE4);
+    campoProd("informacoesAdicionais").value = p.informacoesAdicionais ?? "";
   } else {
     campoProd("descricao").value = descricao;
     // Produto novo: o CSOSN de hoje (R9); o CST do Regime Normal fica para a pessoa escolher.
@@ -555,6 +557,8 @@ async function salvarProduto() {
       cstIbsCbs: campoProd("cstIbsCbs").value,
       cClassTrib: texto("cClassTrib"),
       reducaoAliquotaIbsCbs: texto("reducaoAliquotaIbsCbs"),
+      // Vai como foi digitado: o Rust normaliza e valida (spec 0018, R1).
+      informacoesAdicionais: campoProd("informacoesAdicionais").value,
     },
   });
   toast(produtoEditado ? "Produto atualizado." : "Produto cadastrado.");
