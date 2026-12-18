@@ -1,7 +1,7 @@
 # 0020 — Plano técnico
 
 - **Spec:** [spec.md](spec.md)
-- **Status:** rascunho
+- **Status:** aprovado
 
 ## Abordagem
 A importação tem três partes. O app lê o CSV e faz o de-para. O `nfe-db` confere as linhas e grava tudo numa transação só. A interface mostra a prévia. A regra de validação é uma só, `NovoProduto::de_formulario`, e roda na prévia, no "Conferir" e de novo dentro da transação da gravação.
