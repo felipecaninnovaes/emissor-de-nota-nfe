@@ -16,6 +16,9 @@ use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 pub const MENSAGEM_REGIME_NORMAL: &str =
     "o CSV do Bling não traz o CST do ICMS; cadastre os produtos do Regime Normal pelo diálogo";
 
+/// Quantas outras linhas o erro do código repetido cita (R5).
+const MAX_LINHAS_CITADAS: usize = 5;
+
 /// Uma linha da grade da prévia (R4, R7), com os campos como a pessoa os vê.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,15 +160,23 @@ pub(crate) fn avaliar(linhas: &[LinhaImportacao], crt: Crt, existentes: &HashSet
             if l.importar
                 && let Some(numeros) = por_codigo.get(codigo).filter(|n| n.len() > 1)
             {
-                let outras: Vec<String> = numeros
+                // Só as primeiras: com milhares de linhas iguais, a mensagem não cresce com o arquivo.
+                let citadas: Vec<String> = numeros
                     .iter()
                     .filter(|n| **n != l.linha)
+                    .take(MAX_LINHAS_CITADAS)
                     .map(ToString::to_string)
                     .collect();
+                let resto = numeros.len() - 1 - citadas.len();
+                let mais = if resto > 0 {
+                    format!(" e em mais {resto}")
+                } else {
+                    String::new()
+                };
                 erros.push(ErroLinha {
                     linha: l.linha,
                     campo: "código".into(),
-                    motivo: format!("repetido nas linhas {}", outras.join(", ")),
+                    motivo: format!("repetido nas linhas {}{mais}", citadas.join(", ")),
                 });
             }
             Avaliada {
@@ -449,6 +460,27 @@ mod tests {
         assert_eq!(mensagens(&p, 2), ["linha 4: código: repetido nas linhas 2, 5"]);
         assert_eq!(mensagens(&p, 3), ["linha 5: código: repetido nas linhas 2, 4"]);
         assert_eq!(p.resumo.com_erro, 3);
+    }
+
+    /// O código repetido em muitas linhas cita só as 5 primeiras outras: a mensagem não cresce com
+    /// o arquivo (10.000 linhas com o mesmo código).
+    #[test]
+    fn codigo_repetido_cita_no_maximo_5_linhas() {
+        let linhas: Vec<_> = (2..=9).map(|n| linha(n, "7")).collect();
+        let p = previa(&linhas, &[], ModoExistente::Ignorar);
+        assert_eq!(
+            mensagens(&p, 0),
+            ["linha 2: código: repetido nas linhas 3, 4, 5, 6, 7 e em mais 2"]
+        );
+        assert_eq!(
+            mensagens(&p, 7),
+            ["linha 9: código: repetido nas linhas 2, 3, 4, 5, 6 e em mais 2"]
+        );
+
+        let muitas: Vec<_> = (2..10_002).map(|n| linha(n, "7")).collect();
+        let p = previa(&muitas, &[], ModoExistente::Ignorar);
+        let tamanho: usize = p.linhas.iter().flat_map(|l| &l.erros).map(|e| e.motivo.len()).sum();
+        assert!(tamanho < 1_000_000, "{tamanho} bytes de mensagens");
     }
 
     /// Desmarcada, a linha não conta para o código repetido.
