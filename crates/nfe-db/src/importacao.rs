@@ -9,8 +9,8 @@ use sqlx::Row;
 
 use nfe_core::Crt;
 
-use crate::produtos::{FormularioProduto, NovoProduto, campos};
-use crate::{Banco, ErroBanco, Resultado};
+use crate::produtos::{FormularioProduto, NovoProduto, campos, inserir_produto_em, preco};
+use crate::{Banco, ErroBanco, Resultado, agora, auditar_em};
 
 /// Recusa do emitente do Regime Normal (R2): o CSV não traz o CST do ICMS.
 pub const MENSAGEM_REGIME_NORMAL: &str =
@@ -95,9 +95,10 @@ impl Previa {
     }
 }
 
-/// Uma linha conferida.
+/// Uma linha conferida e, sem erro, o produto que ela grava.
 pub(crate) struct Avaliada {
     pub conferida: LinhaConferida,
+    pub produto: Option<NovoProduto>,
 }
 
 fn formulario(l: &LinhaImportacao) -> FormularioProduto {
@@ -142,13 +143,17 @@ pub(crate) fn avaliar(linhas: &[LinhaImportacao], crt: Crt, existentes: &HashSet
         .map(|l| {
             let codigo = l.codigo.trim();
             let mut erros = Vec::new();
-            if let Err(e) = NovoProduto::de_formulario(formulario(l), crt) {
-                erros.push(ErroLinha {
-                    linha: l.linha,
-                    campo: nome_do_campo(e.campo).to_owned(),
-                    motivo: e.motivo,
-                });
-            }
+            let produto = match NovoProduto::de_formulario(formulario(l), crt) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    erros.push(ErroLinha {
+                        linha: l.linha,
+                        campo: nome_do_campo(e.campo).to_owned(),
+                        motivo: e.motivo,
+                    });
+                    None
+                }
+            };
             if l.importar
                 && let Some(numeros) = por_codigo.get(codigo).filter(|n| n.len() > 1)
             {
@@ -164,6 +169,7 @@ pub(crate) fn avaliar(linhas: &[LinhaImportacao], crt: Crt, existentes: &HashSet
                 });
             }
             Avaliada {
+                produto: produto.filter(|_| erros.is_empty()),
                 conferida: LinhaConferida {
                     linha: l.linha,
                     ja_cadastrado: existentes.contains(codigo),
@@ -254,6 +260,123 @@ impl Banco {
         let existentes = codigos_do_emitente(self.pool(), empresa_id).await?;
         conferir(linhas, crt, &existentes, modo)
     }
+
+    /// "Importar" (R8): confere de novo as linhas dentro da transação e, sem erro numa linha
+    /// marcada, grava tudo nela; com erro, nada é gravado e a prévia volta com os erros.
+    pub async fn importar_produtos(
+        &self,
+        empresa_id: i64,
+        linhas: &[LinhaImportacao],
+        modo: ModoExistente,
+    ) -> Resultado<Desfecho> {
+        let mut tx = self.transacao().await?;
+        // Dentro da transação: o CRT e os códigos de agora, não os da prévia (CA7).
+        let crt: u8 = sqlx::query("SELECT crt FROM empresa WHERE id = ?")
+            .bind(empresa_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ErroBanco::NaoEncontrado("empresa"))?
+            .get(0);
+        let crt = Crt::parse(crt).map_err(|e| ErroBanco::DadoInvalido(format!("crt: {e}")))?;
+        let existentes = codigos_do_emitente(&mut *tx, empresa_id).await?;
+        let avaliadas = avaliar(linhas, crt, &existentes)?;
+        let previa_resumo = resumo(&avaliadas, linhas, modo);
+        if previa_resumo.com_erro > 0 {
+            // A transação cai sem gravar nada.
+            return Ok(Desfecho::ComErros(Previa {
+                linhas: avaliadas.into_iter().map(|a| a.conferida).collect(),
+                resumo: previa_resumo,
+            }));
+        }
+        let mut importados = Importados::default();
+        for (l, a) in linhas.iter().zip(&avaliadas) {
+            let destino = destino(l, a, modo);
+            let Some(p) = a.produto.as_ref() else {
+                continue;
+            };
+            match destino {
+                Destino::Desmarcada | Destino::ComErro => {}
+                Destino::Nova => {
+                    let id = inserir_produto_em(&mut tx, empresa_id, p).await?;
+                    if !l.ativo {
+                        sqlx::query("UPDATE produto SET ativo = 0 WHERE id = ?")
+                            .bind(id)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    importados.criados += 1;
+                }
+                Destino::Atualizada => {
+                    atualizar_pela_importacao(&mut tx, empresa_id, p).await?;
+                    importados.atualizados += 1;
+                }
+                Destino::Ignorada => importados.ignorados += 1,
+            }
+        }
+        auditar_em(
+            &mut tx,
+            "produtos_importados",
+            empresa_id,
+            &format!(
+                "criados {}, atualizados {}, ignorados {}",
+                importados.criados, importados.atualizados, importados.ignorados
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Desfecho::Gravado(importados))
+    }
+}
+
+/// O "atualizar" de R6: só os dados que vêm do arquivo. A tributação (CFOP, CSOSN, CST, IBS/CBS,
+/// `cAtivSN`) e a situação do produto existente ficam como estão.
+async fn atualizar_pela_importacao(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    empresa_id: i64,
+    p: &NovoProduto,
+) -> Resultado<()> {
+    let id: i64 = sqlx::query(
+        "UPDATE produto SET descricao = ?, ncm = ?, unidade = ?, preco_e4 = ?, orig = ?,
+             informacoes_adicionais = ?, atualizado_em = ?
+         WHERE empresa_id = ? AND codigo = ? RETURNING id",
+    )
+    .bind(&p.descricao)
+    .bind(p.ncm.as_str())
+    .bind(&p.unidade)
+    .bind(preco(p.preco_e4)?)
+    .bind(i64::from(p.origem.codigo().parse::<u8>().unwrap_or(0)))
+    .bind(p.informacoes_adicionais.as_deref())
+    .bind(agora())
+    .bind(empresa_id)
+    .bind(&p.codigo)
+    .fetch_one(&mut **tx)
+    .await?
+    .get(0);
+    // O mesmo registro da edição pelo diálogo (R9).
+    auditar_em(
+        tx,
+        "produto_editado",
+        empresa_id,
+        &format!("produto {id} ({})", p.codigo),
+    )
+    .await
+}
+
+/// Quantidades gravadas pela importação (R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Importados {
+    pub criados: usize,
+    pub atualizados: usize,
+    pub ignorados: usize,
+}
+
+/// O que a gravação fez: gravou tudo ou recusou tudo, com os erros da prévia (R8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Desfecho {
+    Gravado(Importados),
+    ComErros(Previa),
 }
 
 #[cfg(test)]

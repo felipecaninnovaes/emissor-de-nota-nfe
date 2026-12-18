@@ -349,7 +349,7 @@ async fn codigo_repetido(
     }
 }
 
-fn preco(p: u64) -> Resultado<i64> {
+pub(crate) fn preco(p: u64) -> Resultado<i64> {
     i64::try_from(p).map_err(|_| ErroBanco::Regra("preço grande demais".into()))
 }
 
@@ -394,42 +394,53 @@ async fn gravar_tributacao(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: i64
     Ok(())
 }
 
+/// Cria o produto na transação, com a auditoria do cadastro. O diálogo e a importação (spec 0020,
+/// R8, R9) gravam do mesmo jeito.
+pub(crate) async fn inserir_produto_em(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    empresa_id: i64,
+    novo: &NovoProduto,
+) -> Resultado<i64> {
+    codigo_repetido(tx, empresa_id, &novo.codigo, None).await?;
+    let id: i64 = sqlx::query(
+        "INSERT INTO produto (empresa_id, codigo, descricao, ncm, unidade, preco_e4, c_ativ_sn, criado_em,
+             atualizado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(empresa_id)
+    .bind(&novo.codigo)
+    .bind(&novo.descricao)
+    .bind(novo.ncm.as_str())
+    .bind(&novo.unidade)
+    .bind(preco(novo.preco_e4)?)
+    .bind(novo.atividade_simples.codigo())
+    .bind(agora())
+    .bind(agora())
+    .fetch_one(&mut **tx)
+    .await?
+    .get(0);
+    // A coluna `csosn` nasce com 102 (padrão da migração, R9); o produto novo do Regime Normal
+    // não tem CSOSN.
+    sqlx::query("UPDATE produto SET csosn = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    gravar_tributacao(tx, id, novo).await?;
+    auditar_em(
+        tx,
+        "produto_cadastrado",
+        empresa_id,
+        &format!("produto {id} ({})", novo.codigo),
+    )
+    .await?;
+    Ok(id)
+}
+
 impl Banco {
     pub async fn cadastrar_produto(&self, empresa_id: i64, novo: &NovoProduto) -> Resultado<Produto> {
         self.empresa(empresa_id).await?;
         let mut tx = self.transacao().await?;
-        codigo_repetido(&mut tx, empresa_id, &novo.codigo, None).await?;
-        let id: i64 = sqlx::query(
-            "INSERT INTO produto (empresa_id, codigo, descricao, ncm, unidade, preco_e4, c_ativ_sn, criado_em,
-                 atualizado_em)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        )
-        .bind(empresa_id)
-        .bind(&novo.codigo)
-        .bind(&novo.descricao)
-        .bind(novo.ncm.as_str())
-        .bind(&novo.unidade)
-        .bind(preco(novo.preco_e4)?)
-        .bind(novo.atividade_simples.codigo())
-        .bind(agora())
-        .bind(agora())
-        .fetch_one(&mut *tx)
-        .await?
-        .get(0);
-        // A coluna `csosn` nasce com 102 (padrão da migração, R9); o produto novo do Regime Normal
-        // não tem CSOSN.
-        sqlx::query("UPDATE produto SET csosn = NULL WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        gravar_tributacao(&mut tx, id, novo).await?;
-        auditar_em(
-            &mut tx,
-            "produto_cadastrado",
-            empresa_id,
-            &format!("produto {id} ({})", novo.codigo),
-        )
-        .await?;
+        let id = inserir_produto_em(&mut tx, empresa_id, novo).await?;
         tx.commit().await?;
         self.produto(id).await
     }

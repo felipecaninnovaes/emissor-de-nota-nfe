@@ -27,7 +27,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: `bling::tests::ca1_csv_sintetico`, `ca2_ordem_lf_sem_bom_e_aspas`, `ca3_sem_coluna_ncm`, `ca3_windows_1252`, `ca3_campos_a_menos_com_o_numero_da_linha`, `ca3_so_cabecalho`, `ca3_acima_de_10000_linhas`, `coluna_obrigatoria_repetida`, `coluna_desconhecida_ignorada`, `linha_em_branco_no_fim_ignorada_e_no_meio_recusada`
   - Verificar: `just test -p emissor-nfe bling`
 
-- [ ] **T4** — Gravação da importação numa transação
+- [x] **T4** — Gravação da importação numa transação
   - Requisitos: R6, R8, R9
   - Arquivos: `crates/nfe-db/src/importacao.rs`, `crates/nfe-db/src/produtos.rs` (extrai `inserir_produto_em`), `crates/nfe-db/tests/importacao.rs`
   - Teste: em `nfe-db/tests/importacao.rs`:
