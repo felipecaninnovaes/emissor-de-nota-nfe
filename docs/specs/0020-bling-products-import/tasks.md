@@ -17,7 +17,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - `nfe-db/tests/importacao.rs::ca4_conferir_depois_de_corrigir`.
   - Verificar: `just test -p nfe-db importacao`
 
-- [ ] **T3** — Leitor do CSV do Bling e de-para
+- [x] **T3** — Leitor do CSV do Bling e de-para
   - Requisitos: R3, R4
   - Arquivos:
     - `crates/app/src/bling.rs` (novo) e `crates/app/src/lib.rs`;
@@ -78,3 +78,4 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T3: o CSV de teste com BOM e CRLF ficou fora do `mixed-line-ending` do pre-commit e com `-text` no `.gitattributes`; sem isso, o git e o hook trocariam o CRLF por LF. A coluna opcional repetida também recusa o arquivo, como a obrigatória, para não escolher uma das duas em silêncio.

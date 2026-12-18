@@ -14,3 +14,6 @@
 # Schemas oficiais da SEFAZ: bytes exatamente como publicados
 xsd/** -text
 *.pfx binary
+
+# CSV de teste do Bling (spec 0020): BOM e CRLF como o Bling exporta
+crates/app/tests/fixtures/*.csv -text
