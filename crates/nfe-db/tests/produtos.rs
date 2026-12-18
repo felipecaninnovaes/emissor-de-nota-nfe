@@ -482,3 +482,47 @@ async fn edicao_mantem_o_grupo_do_outro_regime() {
         serde_json::json!("00")
     );
 }
+
+/// Spec 0018, CA7: o texto padrão é normalizado ao salvar; só espaços e quebras ficam sem texto; o
+/// texto longo ou com caractere fora do `TString` é recusado com o prefixo do campo, e nada muda.
+#[tokio::test]
+async fn ca7_informacoes_adicionais_do_produto() {
+    let (banco, emitente, _) = banco_com_empresas().await;
+    let com = |texto: &str| FormularioProduto {
+        informacoes_adicionais: Some(texto.into()),
+        ..formulario_produto()
+    };
+    let p = banco
+        .cadastrar_produto(emitente, &novo(com("  Lote\n42 ")))
+        .await
+        .unwrap();
+    assert_eq!(p.informacoes_adicionais.as_deref(), Some("Lote 42"));
+    assert_eq!(banco.produto(p.id).await.unwrap(), p);
+    assert_eq!(
+        serde_json::to_value(&p).unwrap()["informacoesAdicionais"],
+        serde_json::json!("Lote 42")
+    );
+
+    let vazio = banco.atualizar_produto(p.id, &novo(com(" \r\n\t "))).await.unwrap();
+    assert_eq!(vazio.informacoes_adicionais, None);
+    // Sem o campo no formulário (a tela antiga), o produto fica sem texto.
+    assert_eq!(novo(formulario_produto()).informacoes_adicionais, None);
+
+    let limite = "é".repeat(500);
+    let no_limite = banco.atualizar_produto(p.id, &novo(com(&limite))).await.unwrap();
+    assert_eq!(no_limite.informacoes_adicionais, Some(limite.clone()));
+    for (texto, mensagem) in [
+        (
+            format!("{limite}x"),
+            "informacoesAdicionais: o texto tem 501 caracteres; o limite é 500",
+        ),
+        (
+            "Placa € 1".to_owned(),
+            "informacoesAdicionais: o caractere \"€\" não é aceito pela NF-e",
+        ),
+    ] {
+        let erro = NovoProduto::de_formulario(com(&texto), Crt::SimplesNacional).unwrap_err();
+        assert_eq!(erro.to_string(), mensagem);
+    }
+    assert_eq!(banco.produto(p.id).await.unwrap(), no_limite);
+}

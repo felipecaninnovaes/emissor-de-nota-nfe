@@ -25,11 +25,11 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - CA2: os golden atuais passam sem mudar.
   - Verificar: `just test -p nfe-xml inf_ad_prod` e `just test-xml`
 
-- [ ] **T4** — Texto padrão no cadastro do produto
+- [x] **T4** — Texto padrão no cadastro do produto
   - Requisitos: R1
-  - Arquivos: `crates/nfe-db/migrations/0015_informacoes_adicionais_produto.sql`, `crates/nfe-db/src/produtos.rs`
-  - Teste: `ca7_*` em `crates/app/tests/cadastros.rs` (normaliza, sem texto, recusa sem gravar, produto antigo sem texto)
-  - Verificar: `just test -p emissor-nfe ca7`
+  - Arquivos: `crates/nfe-db/migrations/0015_informacoes_adicionais_produto.sql`, `crates/nfe-db/src/produtos.rs`, `crates/nfe-db/tests/*.rs`
+  - Teste: `produtos::ca7_informacoes_adicionais_do_produto` (normaliza, sem texto, recusa sem mudar nada) e `migracao_inf_ad_prod::produtos_gravados_ficam_sem_texto`; checksum da 0015 em `migracoes_imutaveis`
+  - Verificar: `just test -p nfe-db ca7`
 
 - [ ] **T5** — Texto da linha, validação e revisão no app
   - Requisitos: R2, R4, R5, R7, R9, R10
@@ -58,4 +58,5 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Verificar: `just check`
 
 ## Notas de desvio
-<!-- T#: o que mudou em relação ao plano e por quê -->
+- T2: além da normalização e do nome do caractere, o `nfe-core` ganhou `texto_livre` e `TextoLivreRecusado`, que fazem a validação inteira (tamanho e caractere). Assim o cadastro e a linha não repetem a regra; o app acrescenta "troque-o e revise de novo" ao caractere recusado, como na spec 0014.
+- T4: os testes de CA7 ficaram no `nfe-db` (`tests/produtos.rs` e `tests/migracao_inf_ad_prod.rs`), onde estão os do cadastro e os das migrações, e não em `app/tests/cadastros.rs`.

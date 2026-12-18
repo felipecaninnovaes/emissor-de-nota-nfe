@@ -1,13 +1,14 @@
 //! Produtos por emitente (spec 0003, R4): código único no emitente, NCM com 8 dígitos, unidade e
-//! preço unitário com até 4 casas, e a tributação do produto (spec 0013). Nunca são apagados.
+//! preço unitário com até 4 casas, a tributação do produto (spec 0013) e o texto padrão do
+//! `infAdProd` (spec 0018). Nunca são apagados.
 
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use nfe_core::{
-    AtividadeSimples, Cfop, ClassTrib, CodigoBeneficio, Crt, Csosn, CstIbsCbs, CstIcms, ErroCadastro, Exigencia, Ncm,
-    Origem, aliquota_e4_opcional, decimal_e4, reducao_e4,
+    AtividadeSimples, Cfop, ClassTrib, CodigoBeneficio, Crt, Csosn, CstIbsCbs, CstIcms, ErroCadastro, Exigencia,
+    MAX_INF_AD_PROD, Ncm, Origem, aliquota_e4_opcional, decimal_e4, reducao_e4, texto_livre,
 };
 
 use crate::busca::{Pagina, Termo, ordenar_produtos, paginar};
@@ -65,6 +66,9 @@ pub struct FormularioProduto {
     /// Redução da alíquota do IBS/CBS (`pRedAliq`, %), com o CST 200 (R6).
     #[serde(default)]
     pub reducao_aliquota_ibs_cbs: Option<String>,
+    /// Texto padrão do `infAdProd` (spec 0018, R1), como a pessoa digitou: o cadastro normaliza.
+    #[serde(default)]
+    pub informacoes_adicionais: Option<String>,
 }
 
 /// Campos dos erros da tributação (a interface põe a mensagem junto deles).
@@ -75,6 +79,8 @@ pub mod campos {
     pub const REDUCAO_BASE: &str = "redução da base";
     pub const PERCENTUAL_DIFERIDO: &str = "percentual diferido";
     pub const REDUCAO_ALIQUOTA_IBS_CBS: &str = "redução da alíquota do IBS/CBS";
+    /// Prefixo dos erros do texto padrão (spec 0018, R1).
+    pub const INFORMACOES_ADICIONAIS: &str = "informacoesAdicionais";
 }
 
 /// ICMS do Regime Normal do produto (spec 0013, R4): só os percentuais que o CST usa.
@@ -128,6 +134,8 @@ pub struct NovoProduto {
     pub cst_ibs_cbs: CstIbsCbs,
     pub c_class_trib: ClassTrib,
     pub p_red_aliq_e4: Option<u32>,
+    /// Texto padrão normalizado; `None` sem texto.
+    pub informacoes_adicionais: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -146,6 +154,8 @@ pub struct Produto {
     pub atividade_simples: AtividadeSimples,
     /// Tributação do produto (spec 0013).
     pub tributacao: TributacaoProduto,
+    /// Texto padrão do `infAdProd` (spec 0018, R1), já normalizado; `None` sem texto.
+    pub informacoes_adicionais: Option<String>,
 }
 
 /// Texto do campo: ausente vira o padrão; presente (mesmo vazio) é conferido.
@@ -214,7 +224,10 @@ impl NovoProduto {
         } else {
             None
         };
+        let informacoes_adicionais = texto_livre(f.informacoes_adicionais.as_deref().unwrap_or(""), MAX_INF_AD_PROD)
+            .map_err(|e| erro(campos::INFORMACOES_ADICIONAIS, e.to_string()))?;
         Ok(Self {
+            informacoes_adicionais,
             origem: ou_padrao(&f.origem, Origem::Nacional.codigo()).parse()?,
             cfop_interno: Cfop::parse(campos::CFOP_INTERNO, ou_padrao(&f.cfop_interno, "5102"), '5')?,
             cfop_interestadual: Cfop::parse(
@@ -243,7 +256,7 @@ impl NovoProduto {
 
 const SELECT: &str = "SELECT id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, ativo, c_ativ_sn, orig,
     cfop_interno, cfop_interestadual, csosn, cst_icms, p_icms_e4, p_red_bc_e4, p_dif_e4, c_benef, cst_ibs_cbs,
-    c_class_trib, p_red_aliq_e4 FROM produto";
+    c_class_trib, p_red_aliq_e4, informacoes_adicionais FROM produto";
 
 /// Percentual gravado (`INTEGER` de 0 a 1.000.000, pelo CHECK).
 fn percentual_de(r: &SqliteRow, coluna: usize, campo: &str) -> Resultado<Option<u32>> {
@@ -302,6 +315,7 @@ fn produto_de(r: &SqliteRow) -> Resultado<Produto> {
         ativo: r.get(7),
         atividade_simples: r.get::<String, _>(8).parse().map_err(|e| invalido("c_ativ_sn", e))?,
         tributacao: tributacao_de(r)?,
+        informacoes_adicionais: r.get(21),
     })
 }
 
@@ -339,12 +353,12 @@ fn preco(p: u64) -> Resultado<i64> {
     i64::try_from(p).map_err(|_| ErroBanco::Regra("preço grande demais".into()))
 }
 
-/// Grava a tributação comum aos dois regimes e o grupo de ICMS do regime do formulário; o grupo do
-/// outro regime fica como está (spec 0013, R8).
+/// Grava a tributação comum aos dois regimes, o grupo de ICMS do regime do formulário e o texto
+/// padrão (spec 0018); o grupo do outro regime fica como está (spec 0013, R8).
 async fn gravar_tributacao(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: i64, p: &NovoProduto) -> Resultado<()> {
     sqlx::query(
         "UPDATE produto SET orig = ?, cfop_interno = ?, cfop_interestadual = ?, c_benef = ?, cst_ibs_cbs = ?,
-             c_class_trib = ?, p_red_aliq_e4 = ?
+             c_class_trib = ?, p_red_aliq_e4 = ?, informacoes_adicionais = ?
          WHERE id = ?",
     )
     .bind(i64::from(p.origem.codigo().parse::<u8>().unwrap_or(0)))
@@ -354,6 +368,7 @@ async fn gravar_tributacao(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: i64
     .bind(p.cst_ibs_cbs.codigo())
     .bind(p.c_class_trib.as_str())
     .bind(p.p_red_aliq_e4)
+    .bind(p.informacoes_adicionais.as_deref())
     .bind(id)
     .execute(&mut **tx)
     .await?;
