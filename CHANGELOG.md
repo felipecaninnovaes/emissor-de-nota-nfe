@@ -6,6 +6,12 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 
 ### Added
 - Informações adicionais do produto (`infAdProd`): texto padrão opcional no cadastro do produto e um campo em cada linha da emissão, que começa com o texto do produto e pode ser editado ou apagado (como a placa do veículo atendido). "Aplicar a todos" copia o texto de uma linha para as outras. O texto vai no `infAdProd` do item, aparece na revisão e sai no DANFE abaixo da descrição, em cinza. Texto com mais de 500 caracteres ou com caractere que a NF-e não aceita é recusado antes de reservar o número.
+- Importação de produtos do Bling: "Importar do Bling (CSV)" na tela Produtos lê o CSV exportado pelo Bling (até 10 MB e 10.000 produtos) e mostra uma prévia antes de gravar. Na prévia:
+  - cada linha aparece com o seu número no arquivo, e o erro de cada uma fica junto do campo;
+  - dá para corrigir os campos (inclusive digitar o código que falta), desmarcar linhas e filtrar só as com erro;
+  - uma opção decide se os códigos já cadastrados são ignorados ou atualizados (descrição, NCM, unidade, preço, origem e informações adicionais; a tributação e a situação ficam).
+
+  A gravação é tudo ou nada. Os produtos novos entram com a tributação padrão do cadastro, e os "Inativo" do Bling entram desativados. Só para emitentes do Simples Nacional: o CSV do Bling não traz o CST do ICMS do Regime Normal.
 
 ## [0.1.0] - 2026-12-17
 

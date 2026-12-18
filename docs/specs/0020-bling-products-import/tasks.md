@@ -67,7 +67,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: conferido à mão no roteiro (T7, CA11); `node --check` nos JS
   - Verificar: `just check`
 
-- [ ] **T7** — Roteiro, arquitetura e changelog
+- [x] **T7** — Roteiro, arquitetura e changelog
   - Requisitos: R11
   - Arquivos:
     - `docs/roteiro-app-homologacao-sp.md`: importar, digitar um código, corrigir um 0,00, reimportar com "ignorar" e com "atualizar", emitir com um importado;
