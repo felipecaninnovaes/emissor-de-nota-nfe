@@ -127,6 +127,25 @@ mod testes {
     /// Códigos de 8 dígitos vigentes no JSON de origem (o gerador imprime este número).
     const TOTAL: usize = 10_516;
 
+    /// Uma marcação HTML (`<i>`, `</sup>`): `<`, `/` opcional, letras e `>`. "< 1 kVA" não é.
+    fn tem_marcacao(texto: &str) -> bool {
+        texto.match_indices('<').any(|(i, _)| {
+            let depois = &texto[i + 1..];
+            let nome = depois.strip_prefix('/').unwrap_or(depois);
+            let letras = nome.bytes().take_while(u8::is_ascii_alphabetic).count();
+            letras > 0 && nome.as_bytes().get(letras) == Some(&b'>')
+        })
+    }
+
+    #[test]
+    fn marcacao_e_reconhecida_mesmo_com_menor_que_no_texto() {
+        assert!(tem_marcacao("Aves <i>Gallus</i>"));
+        assert!(tem_marcacao("potência < 1 kVA <i>x</i>"));
+        assert!(tem_marcacao("m</sup>"));
+        assert!(!tem_marcacao("potência < 1 kVA e > 0,5 kVA"));
+        assert!(!tem_marcacao("a <> b, x<1>"));
+    }
+
     fn codigos(termo: &str) -> Vec<&'static str> {
         buscar(termo, 30).iter().map(|i| i.codigo).collect()
     }
@@ -152,12 +171,8 @@ mod testes {
                 i.codigo
             );
             assert!(!i.descricao.is_empty(), "{}", i.codigo);
-            assert!(
-                !i.descricao.contains(['<', '\t']) || i.descricao.contains("< "),
-                "marcação em {}: {}",
-                i.codigo,
-                i.descricao
-            );
+            assert!(!i.descricao.contains('\t'), "tab em {}", i.codigo);
+            assert!(!tem_marcacao(i.descricao), "marcação em {}: {}", i.codigo, i.descricao);
         }
         assert!(por_codigo("61091000").is_some());
         assert!(por_codigo("61091099").is_none());
