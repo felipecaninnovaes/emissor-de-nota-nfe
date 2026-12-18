@@ -555,3 +555,54 @@ impl Banco {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+    use std::str::FromStr;
+
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+    use super::*;
+
+    static COMPLETO: Migrator = sqlx::migrate!("./migrations");
+
+    /// Migração 0015 (spec 0018, CA7): o produto gravado na 0014 é lido por [`Banco::produto`]
+    /// sem o texto padrão do `infAdProd`, com o resto como estava.
+    #[tokio::test]
+    async fn produto_gravado_antes_da_0015_sem_texto() {
+        let opcoes = SqliteConnectOptions::from_str("sqlite::memory:")
+            .unwrap()
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opcoes)
+            .await
+            .unwrap();
+        let ate_0014 = Migrator {
+            migrations: Cow::Owned(COMPLETO.iter().filter(|m| m.version <= 14).cloned().collect()),
+            ignore_missing: false,
+            locking: COMPLETO.locking,
+            no_tx: COMPLETO.no_tx,
+        };
+        ate_0014.run(&pool).await.unwrap();
+        for sql in [
+            "INSERT INTO pessoa (id, tipo, documento, nome, atualizado_em) VALUES (1, 'cnpj', '11222333000181', 'Um', 'a')",
+            "INSERT INTO empresa (id, pessoa_id, ie, crt, criado_em) VALUES (1, 1, '1', 1, 'a')",
+            "INSERT INTO produto (id, empresa_id, codigo, descricao, ncm, unidade, preco_e4, criado_em, atualizado_em)
+                 VALUES (1, 1, 'P1', 'Rele', '85364900', 'UN', 100000, 'a', 'a')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let banco = Banco::com_pool(pool);
+        banco.preparar().await.unwrap();
+
+        let p = banco.produto(1).await.unwrap();
+        assert_eq!(p.informacoes_adicionais, None);
+        assert_eq!(
+            (p.codigo.as_str(), p.descricao.as_str(), p.preco_e4),
+            ("P1", "Rele", 100000)
+        );
+    }
+}
