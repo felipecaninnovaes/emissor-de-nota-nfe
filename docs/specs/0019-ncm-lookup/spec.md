@@ -26,7 +26,7 @@ A spec 0011 resolveu o mesmo problema para o município: a tabela do IBGE embuti
 | ID | Requisito | Prioridade |
 |---|---|---|
 | R1 | **Tabela embutida:** o `nfe-core` embute a tabela NCM vigente do Siscomex só com os códigos de 8 dígitos, cada um com a descrição composta (R2), e informa a data de atualização e o ato da tabela de onde ela veio. | obrigatório |
-| R2 | **Descrição composta:** a descrição de cada código junta, separados por " › ", os textos da posição (4 dígitos), da subposição (6), do item (7) e do subitem (8) que existem para ele, sem os hifens do começo nem os dois-pontos do fim, e sem repetir um texto igual ao do nível anterior. O capítulo não entra. | obrigatório |
+| R2 | **Descrição composta:** a descrição de cada código junta, separados por " › ", os textos da posição (4 dígitos), das subposições (5 e 6), do item (7) e do subitem (8) que existem para ele, sem marcação HTML, sem os hifens do começo nem os dois-pontos e o ponto do fim, e sem repetir um texto igual ao do nível anterior. O capítulo não entra. | obrigatório |
 | R3 | **Gerador:** um exemplo do `nfe-core` (`gerar_ncm`) lê o JSON da tabela NCM baixado do Siscomex e escreve o TSV embutido, com a data e o ato no cabeçalho. Usa só dependências que o projeto já tem (o `serde_json` como dependência de desenvolvimento). O JSON baixado não é versionado. | obrigatório |
 | R4 | **Busca de NCM:** com só dígitos (pontos, hifens e espaços ignorados), devolve os códigos que começam com eles. Com texto, devolve os códigos cuja descrição composta contém todas as palavras do termo, sem diferenciar acento, maiúscula nem pontuação. Nos dois casos, em ordem de código, até 30 resultados. Termo vazio ou só pontuação não devolve nada. | obrigatório |
 | R5 | **Campo NCM no diálogo de produto:** o campo vira um campo de busca (combobox, como o de município da spec 0011) que aceita código ou texto. A lista mostra o código formatado (`6109.10.00`) e a descrição composta. Escolhido um código, o campo fica com ele e a descrição composta aparece embaixo do campo. Com 8 dígitos digitados que estão na tabela, a descrição também aparece. Com 8 dígitos fora da tabela, aparece "NCM não encontrado na tabela do Siscomex de <data>; confira o código" e o produto pode ser salvo. | obrigatório |
@@ -39,7 +39,7 @@ A spec 0011 resolveu o mesmo problema para o município: a tabela do IBGE embuti
 Os critérios de regra (tabela, descrição, busca, gerador) viram testes sem janela. Os de interface (*manual*) entram na conferência manual da pessoa responsável, em homologação.
 
 - **CA1 (R1)** — Dado a tabela embutida, quando é carregada, então todos os códigos têm 8 dígitos, estão em ordem e não se repetem; a data e o ato são os do arquivo de origem; `61091000` está na tabela e `61091099` não.
-- **CA2 (R2, R3)** — Dado um JSON pequeno de teste no formato do Siscomex com capítulo, posição, subposição, item e subitem (com hifens e dois-pontos nos textos, um subitem "-- Outros" e um nível com texto igual ao anterior), quando o gerador roda, então o TSV tem só os códigos de 8 dígitos, com a descrição composta de R2 (sem o capítulo, sem hifens nem dois-pontos, sem o texto repetido), e a data e o ato no cabeçalho.
+- **CA2 (R2, R3)** — Dado um JSON pequeno de teste no formato do Siscomex com capítulo, posição, subposições de 5 e 6 dígitos, item e subitem (com hifens, dois-pontos, ponto final e marcação HTML nos textos, um subitem "-- Outros" e um nível com texto igual ao anterior), quando o gerador roda, então o TSV tem só os códigos de 8 dígitos, com a descrição composta de R2 (sem o capítulo, sem marcação, sem hifens, dois-pontos nem ponto final, sem o texto repetido), e a data e o ato no cabeçalho.
 - **CA3 (R2)** — Dado a tabela embutida, quando se pega a descrição de `61091000`, então ela começa com o texto da posição 6109 e tem um " › " antes do texto da subposição.
 - **CA4 (R4)** — Dado a tabela embutida, quando se busca "6109", "6109.10" e "61091000", então todos os resultados começam com esses dígitos e vêm em ordem de código; "61091000" devolve só ele.
 - **CA5 (R4)** — Dado a tabela embutida, quando se busca "camisetas algodao" e "CAMISETAS ALGODÃO", então as duas devolvem os mesmos resultados, entre eles `61091000`, todos com as duas palavras na descrição; nenhuma busca devolve mais de 30; termo vazio, "-" ou "." não devolvem nada.
@@ -71,9 +71,10 @@ Os critérios de regra (tabela, descrição, busca, gerador) viram testes sem ja
 - **Interface:** HTML/CSS/JS sem bundler; o combobox das specs 0010 e 0011 é reaproveitado.
 
 ## Questões em aberto
-- [ ] **Formato e endereço do JSON do Siscomex:** conferir no `/plan`, com o arquivo baixado pela pessoa responsável, os nomes dos campos (código, descrição, datas de vigência, ato) e se o arquivo traz só códigos vigentes ou também os extintos (nesse caso, o gerador filtra pela data de fim).
-- [ ] **Tamanho real do TSV** com as descrições compostas; se passar muito de 2 MB, decidir no `/plan` se vale compactar.
+- [x] **Formato e endereço do JSON do Siscomex:** respondida no [plano](plan.md#respostas-às-questões-em-aberto-da-spec). Era: conferir no `/plan`, com o arquivo baixado pela pessoa responsável, os nomes dos campos (código, descrição, datas de vigência, ato) e se o arquivo traz só códigos vigentes ou também os extintos (nesse caso, o gerador filtra pela data de fim).
+- [x] **Tamanho real do TSV:** respondida no [plano](plan.md#respostas-às-questões-em-aberto-da-spec). Era: o tamanho com as descrições compostas; se passar muito de 2 MB, decidir no `/plan` se vale compactar.
 
 ## Histórico de mudanças
 | Data | Mudança | Motivo |
 |---|---|---|
+| 2026-12-18 | R2 e CA2: entram a subposição de 1º nível (5 dígitos) e a retirada da marcação HTML e do ponto final de cada nível. | No JSON real, a subposição de 5 dígitos ("- Cavalos:") é o que diz de que é o código de 8 abaixo dela, e as descrições têm `<i>`, `<sup>` e `<sub>`; decidido com a pessoa responsável no `/plan`. |
