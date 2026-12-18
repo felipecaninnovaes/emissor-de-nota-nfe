@@ -203,7 +203,11 @@ $("#importacao-proxima").addEventListener("click", () => {
 $("#importacao-conferir").addEventListener("click", () => avisar(conferir()));
 $("#importacao-cancelar").addEventListener("click", fechar);
 
-$("#importacao-gravar").addEventListener("click", async () => {
+$("#importacao-gravar").addEventListener("click", async (ev) => {
+  // Desabilitado enquanto grava: um duplo clique gravaria a importação duas vezes na auditoria.
+  const gravar = ev.currentTarget;
+  if (gravar.disabled) return;
+  gravar.disabled = true;
   erro.hidden = true;
   try {
     const r = await chamar("importar_produtos", { empresaId: empresaDaPrevia, linhas, modo: modo() });
@@ -220,6 +224,8 @@ $("#importacao-gravar").addEventListener("click", async () => {
   } catch (e) {
     erro.textContent = String(e);
     erro.hidden = false;
+  } finally {
+    gravar.disabled = !linhas.some((l) => l.importar);
   }
 });
 
