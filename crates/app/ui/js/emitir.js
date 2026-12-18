@@ -5,7 +5,7 @@
 import { $, avisarPasta, chamar, decimalE4, destinoSefaz, documento, esc, invoke, mostrarErro, nomeAmbiente, reais, seloHomologacao, toast } from "./util.js";
 import { ambienteAtual, crtAtual, emitenteAtual, irPara, ufAtual } from "./navegacao.js";
 import { quandoEntrar } from "./trava.js";
-import { anunciar, ligarCombobox } from "./componentes.js";
+import { anunciar, formatarNcm, ligarCombobox } from "./componentes.js";
 import { erroNoCampo, limparErro, marcarErro } from "./formularios.js";
 import { abrirDestinatario, abrirProduto } from "./cadastros.js";
 
@@ -107,6 +107,8 @@ const cfopDoProduto = (p) =>
 
 /** Preço do produto como a tela mostra: vírgula, sem separador de milhar. */
 const precoDoProduto = (p) => decimalE4(p.precoE4).replace(/\./g, "");
+/** "NCM 6109.10.00 · descrição" da tabela do Siscomex, ou só o código fora dela (spec 0019, R8). */
+const ncmDoProduto = (p) => `NCM ${formatarNcm(p.ncm)}${p.descricaoNcm ? ` · ${p.descricaoNcm}` : ""}`;
 const INDISPONIVEL = "Produto indisponível (desativado ou de outro emitente)";
 /** O que o campo mostra com o produto escolhido. */
 const rotuloProduto = (p) => (!p ? "" : p.descricao === undefined ? INDISPONIVEL : `${p.codigo} — ${p.descricao}`);
@@ -188,7 +190,7 @@ function ligarProduto(tr) {
       const empresaId = emitenteAtual();
       return empresaId ? invoke("buscar_produtos", { empresaId, termo }) : null;
     },
-    opcao: (p) => `${esc(p.codigo)} — ${esc(p.descricao)}<small>R$ ${esc(precoDoProduto(p))} / ${esc(p.unidade)}</small>`,
+    opcao: (p) => `${esc(p.codigo)} — ${esc(p.descricao)}<small>R$ ${esc(precoDoProduto(p))} / ${esc(p.unidade)} · ${esc(ncmDoProduto(p))}</small>`,
     aoEscolher,
     acaoFinal: {
       texto: "Cadastrar novo produto…",

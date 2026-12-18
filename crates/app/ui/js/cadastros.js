@@ -451,7 +451,7 @@ const listaProdutos = listaComBusca({
         (p, i) => `<tr>
         <td class="dado">${esc(p.codigo)}</td>
         <td>${esc(p.descricao)}${p.ativo ? "" : ` <span class="selo cancelada">Desativado</span>`}</td>
-        <td class="dado">${esc(p.ncm)}</td>
+        <td class="dado"${p.descricaoNcm ? ` title="${esc(p.descricaoNcm)}"` : ""}>${esc(p.ncm)}</td>
         <td>${esc(p.unidade)}</td>
         <td class="num">${esc(decimalE4(p.precoE4))}</td>
         <td><div class="acoes-linha">${

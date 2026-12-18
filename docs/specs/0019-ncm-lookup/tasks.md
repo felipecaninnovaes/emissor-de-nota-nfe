@@ -32,7 +32,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA7 (manual)
   - Verificar: `just check`
 
-- [ ] **T6** — descrição do NCM na lista de produtos e na busca da emissão
+- [x] **T6** — descrição do NCM na lista de produtos e na busca da emissão
   - Requisitos: R7, R8
   - Arquivos: `crates/app/ui/js/{cadastros,emitir}.js`
   - Teste: CA8 (manual)
