@@ -4,7 +4,7 @@
 import { $, chamar, decimalE4, documento, esc, invoke, mostrarErro, toast } from "./util.js";
 import { abrirDialogo, aplicarMascara } from "./formularios.js";
 import { copiarSeVeio, ligarBuscaCep, ligarConsultaCep, ligarConsultaCnpj } from "./consultas.js";
-import { ligarCampoMunicipio } from "./componentes.js";
+import { ligarCampoMunicipio, ligarCampoNcm } from "./componentes.js";
 import { crtAtual, emitenteAtual } from "./navegacao.js";
 import { ligarImportacao } from "./importacao.js";
 import { quandoEntrar } from "./trava.js";
@@ -370,6 +370,8 @@ let produtoEditado = null;
 let aoSalvarProduto = null;
 const formProd = $("#form-produto");
 const campoProd = (nome) => formProd.elements.namedItem(nome);
+// NCM pela tabela do Siscomex (spec 0019, R5, R6).
+const descreverNcm = ligarCampoNcm(campoProd("ncm"), $("#prod-ncm-descricao"));
 /** Os CST do ICMS e do IBS/CBS com o que cada um pede (spec 0013, R7), vindos do Rust. */
 let cstsIcms = [];
 let cstsIbsCbs = [];
@@ -531,6 +533,8 @@ export function abrirProduto(p, { descricao = "", aoSalvar = null, copia = false
     escolher("csosn", "102");
   }
   ajustarTributacao();
+  // A descrição do NCM gravado, ou o aviso de fora da tabela; no produto novo, limpa (R6).
+  descreverNcm();
   // O retrato do "descartar alterações" é tirado aqui, já com a cópia: só o que mudar depois conta.
   abrirDialogo($("#dlg-produto"), { erro: $("#erro-produto"), mapa: CAMPOS_PRODUTO, salvar: salvarProduto });
   if (copia) campoProd("codigo").focus();

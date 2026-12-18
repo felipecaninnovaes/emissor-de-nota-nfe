@@ -26,7 +26,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: `buscar_ncm` devolve data, ato e itens; CA6 (lista, busca e por id com `61091000` e `61091099`)
   - Verificar: `just test -p emissor-nfe`
 
-- [ ] **T5** — campo NCM com busca no diálogo de produto
+- [x] **T5** — campo NCM com busca no diálogo de produto
   - Requisitos: R5, R6
   - Arquivos: `crates/app/ui/{index.html,estilo.css}`, `crates/app/ui/js/{componentes,cadastros}.js`
   - Teste: CA7 (manual)

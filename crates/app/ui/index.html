@@ -555,7 +555,10 @@
       <div class="grade">
         <div class="c4"><label for="prod-codigo">Código</label><input id="prod-codigo" name="codigo" required maxlength="60" autocomplete="off"></div>
         <div class="c8"><label for="prod-descricao">Descrição</label><input id="prod-descricao" name="descricao" required maxlength="120"></div>
-        <div class="c4"><label for="prod-ncm">NCM</label><input id="prod-ncm" name="ncm" required inputmode="numeric" maxlength="10" autocomplete="off"></div>
+        <div class="c12 campo-ncm"><label for="prod-ncm">NCM</label>
+          <div class="busca"><input id="prod-ncm" name="ncm" required autocomplete="off" placeholder="Código ou descrição da mercadoria">
+            <div class="resultados" hidden></div></div>
+          <p class="ajuda" id="prod-ncm-descricao" aria-live="polite"></p></div>
         <div class="c4"><label for="prod-unidade">Unidade</label><input id="prod-unidade" name="unidade" required maxlength="6" value="UN"></div>
         <div class="c4"><label for="prod-preco">Preço (R$)</label><input id="prod-preco" name="preco" required inputmode="decimal" autocomplete="off"></div>
         <div class="c12"><label for="prod-atividade">Atividade no Simples (cAtivSN)</label><select id="prod-atividade" name="atividadeSimples">

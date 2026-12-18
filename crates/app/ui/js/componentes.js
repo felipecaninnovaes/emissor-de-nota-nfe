@@ -1,6 +1,6 @@
 // Campo de busca no padrão combobox (ARIA 1.2) para o destinatário e o produto da emissão
-// (spec 0010, R3, R5, R6) e o campo de município (spec 0011, R3). Adaptado do componentes.js do
-// Emissor de NFS-e.
+// (spec 0010, R3, R5, R6), o campo de município (spec 0011, R3) e o campo NCM do produto
+// (spec 0019, R5). Adaptado do componentes.js do Emissor de NFS-e.
 
 import { $, esc, invoke, toast } from "./util.js";
 import { limparErro, soDigitos } from "./formularios.js";
@@ -239,6 +239,61 @@ export function ligarCampoMunicipio(campo, ajuda, { uf = () => "SP", aoMudar = (
       campo.value = m.codigo;
       limparErro(campo);
       aoMudar();
+      descrever();
+    },
+  });
+  return descrever;
+}
+
+/** NCM de 8 dígitos como na tabela do Siscomex: "61091000" → "6109.10.00". Outro tamanho fica como veio. */
+export function formatarNcm(codigo) {
+  const d = soDigitos(codigo);
+  return d.length === 8 ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6)}` : String(codigo ?? "");
+}
+
+/**
+ * Campo NCM do produto (spec 0019, R5, R6): aceita o código ou a descrição da mercadoria e busca na
+ * tabela do Siscomex embutida. Escolher na lista põe o código formatado no campo. Com um código de 8
+ * dígitos no campo, `ajuda` mostra a descrição composta ou o aviso de código fora da tabela; o
+ * produto pode ser salvo assim mesmo. Devolve `descrever()`, que atualiza a ajuda (ao abrir um
+ * produto) e resolve com o código da tabela ou `null`.
+ */
+export function ligarCampoNcm(campo, ajuda) {
+  let sequencia = 0;
+
+  async function descrever() {
+    const minha = ++sequencia;
+    const valor = campo.value.trim();
+    // Só um código (dígitos com pontos, hífens ou espaços) tem descrição; texto é termo de busca.
+    const codigo = /^[\d.\-\s]+$/.test(valor) ? soDigitos(valor) : "";
+    if (codigo.length !== 8) {
+      ajuda.textContent = "";
+      return null;
+    }
+    try {
+      const { data, itens } = await invoke("buscar_ncm", { termo: codigo });
+      // A pessoa já mudou o campo: a descrição desta resposta não vale mais.
+      if (minha !== sequencia) return null;
+      const item = itens.find((i) => i.codigo === codigo) ?? null;
+      ajuda.textContent = item ? item.descricao : `NCM não encontrado na tabela do Siscomex de ${data}; confira o código`;
+      return item;
+    } catch (e) {
+      toast(String(e), true);
+      return null;
+    }
+  }
+
+  campo.addEventListener("input", descrever);
+  ligarCombobox(campo, campo.parentElement.querySelector(".resultados"), {
+    rotulo: "Códigos NCM",
+    vazio: "Nenhum NCM encontrado.",
+    contagem: (n) => (n === 1 ? "1 NCM encontrado." : `${n} NCM encontrados.`),
+    // Campo vazio não abre a lista: a tabela tem mais de 10 mil códigos.
+    buscar: async (termo) => (termo ? (await invoke("buscar_ncm", { termo })).itens : null),
+    opcao: (i) => `${esc(formatarNcm(i.codigo))}<small>${esc(i.descricao)}</small>`,
+    aoEscolher(i) {
+      campo.value = formatarNcm(i.codigo);
+      limparErro(campo);
       descrever();
     },
   });
