@@ -38,7 +38,7 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA8 (manual)
   - Verificar: `just check`
 
-- [ ] **T7** — documentação
+- [x] **T7** — documentação
   - Requisitos: R9
   - Arquivos: `docs/architecture.md`, `CHANGELOG.md`
   - Teste: —
