@@ -8,7 +8,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
   - Teste: —
   - Verificar: `just check`
 
-- [ ] **T2** — Normalização e nome do caractere no `nfe-core`
+- [x] **T2** — Normalização e nome do caractere no `nfe-core`
   - Requisitos: R4, R5
   - Arquivos: `crates/nfe-core/src/texto.rs`, `crates/nfe-core/src/lib.rs`, `crates/app/src/emissao/montagem.rs`
   - Teste:

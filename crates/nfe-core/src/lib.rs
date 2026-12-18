@@ -16,7 +16,9 @@ pub use cadastro::{
 };
 pub use chave::{CamposChave, ChaveAcesso, ChaveInvalida, CodigoNumerico, MODELO_NFE, TP_EMIS_NORMAL, gerar_cnf};
 pub use documento::{Cnpj, Cpf, DocumentoInvalido};
-pub use texto::sem_acento_minusculo;
+pub use texto::{
+    MAX_INF_AD_PROD, TextoLivreRecusado, nome_do_caractere, normalizar_texto_livre, sem_acento_minusculo, texto_livre,
+};
 pub use tipos::{
     Correcao, FaixaInutilizacao, Justificativa, NumeroNf, Serie, Uf, ValorInvalido, primeiro_fora_do_tstring,
     texto_tstring_valido,

@@ -6,8 +6,8 @@ use chrono::{DateTime, Datelike, FixedOffset};
 use serde::{Deserialize, Serialize};
 
 use nfe_core::{
-    Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, Uf, decimal_e4,
-    primeiro_fora_do_tstring, texto_tstring_valido,
+    Ambiente, Cfop, CodigoNumerico, Crt, Csosn, CstIbsCbs, DocumentoPessoa, NumeroNf, Serie, TextoLivreRecusado, Uf,
+    decimal_e4, texto_livre, texto_tstring_valido,
 };
 use nfe_db::destinatarios::Destinatario;
 use nfe_db::empresas::{Empresa, Endereco as EnderecoDb};
@@ -195,57 +195,18 @@ fn natureza(texto: &str) -> Result<String, String> {
 /// Prefixo dos erros do campo, que a tela usa para mostrá-los junto dele (spec 0014, R3).
 const CAMPO_INFORMACOES: &str = "informacoesComplementares";
 
-/// Normaliza o texto digitado (spec 0014, R2): quebras de linha e tabulações viram espaço, espaços
-/// seguidos viram um e os das pontas saem. Outros espaços (como o NBSP) ficam, para R3 recusá-los.
-fn normalizar_informacoes(texto: &str) -> String {
-    texto
-        .replace("\r\n", " ")
-        .replace(['\r', '\n', '\t'], " ")
-        .split(' ')
-        .filter(|parte| !parte.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// O texto das informações complementares normalizado e validado (spec 0014, R2 e R3); `None` sem
 /// texto. Erro é a mensagem com o prefixo do campo.
 fn informacoes_complementares(texto: &str) -> Result<Option<String>, String> {
-    let t = normalizar_informacoes(texto);
-    if t.is_empty() {
-        return Ok(None);
-    }
-    let n = t.chars().count();
-    if n > MAX_INFORMACOES_COMPLEMENTARES {
-        return Err(format!(
-            "{CAMPO_INFORMACOES}: o texto tem {} caracteres; o limite é 4.500",
-            milhar(n)
-        ));
-    }
-    if let Some(c) = primeiro_fora_do_tstring(&t) {
-        // Caractere invisível (controle, espaço especial) é nomeado pelo código.
-        let nome = if c.is_control() || c.is_whitespace() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{FEFF}') {
-            format!("U+{:04X}", u32::from(c))
-        } else {
-            format!("\"{c}\"")
-        };
-        return Err(format!(
-            "{CAMPO_INFORMACOES}: o caractere {nome} não é aceito pela NF-e; troque-o e revise de novo"
-        ));
-    }
-    Ok(Some(t))
+    texto_livre(texto, MAX_INFORMACOES_COMPLEMENTARES).map_err(|e| recusa(CAMPO_INFORMACOES, e))
 }
 
-/// `4501` → `"4.501"`.
-fn milhar(n: usize) -> String {
-    let s = n.to_string();
-    let mut saida = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            saida.push('.');
-        }
-        saida.push(c);
+/// A mensagem do texto livre recusado, com o `prefixo` do campo; o caractere pede a troca.
+fn recusa(prefixo: &str, e: TextoLivreRecusado) -> String {
+    match e {
+        TextoLivreRecusado::Longo { .. } => format!("{prefixo}: {e}"),
+        TextoLivreRecusado::Caractere(_) => format!("{prefixo}: {e}; troque-o e revise de novo"),
     }
-    saida
 }
 
 /// O ICMS do item pelo CRT do emitente (spec 0013, R8): CSOSN no Simples, CST no Regime Normal,
