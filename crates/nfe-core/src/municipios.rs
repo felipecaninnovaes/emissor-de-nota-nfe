@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use serde::Serialize;
 
 use crate::cadastro::{CAMPO_MUNICIPIO, erro};
-use crate::texto::sem_acento_minusculo;
+use crate::texto::normalizar_busca;
 use crate::{CodigoMunicipio, ErroCadastro, Uf};
 
 const TSV: &str = include_str!("../dados/municipios.tsv");
@@ -54,19 +54,9 @@ fn tabela() -> &'static Tabela {
                 itens.push(Municipio { codigo, nome, uf });
             }
         }
-        let nomes = itens.iter().map(|m| normalizar(m.nome)).collect();
+        let nomes = itens.iter().map(|m| normalizar_busca(m.nome)).collect();
         Tabela { fonte, itens, nomes }
     })
-}
-
-/// Sem acento, minúsculo e com hífen, apóstrofo e outra pontuação como espaço:
-/// "Embu-Guaçu" → "embu guacu", "Santa Bárbara d'Oeste" → "santa barbara d oeste".
-fn normalizar(texto: &str) -> String {
-    let texto: String = sem_acento_minusculo(texto)
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    texto.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Nome do arquivo da DTB de onde a tabela embutida foi gerada (indica a versão).
@@ -107,7 +97,7 @@ pub fn buscar(termo: &str, uf: Uf, limite: usize) -> Vec<&'static Municipio> {
             .take(limite)
             .collect();
     }
-    let termo = normalizar(termo);
+    let termo = normalizar_busca(termo);
     let palavras: Vec<&str> = termo.split_whitespace().collect();
     if palavras.is_empty() {
         return Vec::new();

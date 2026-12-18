@@ -14,9 +14,9 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
   - Teste: CA2 (capítulo, 4 a 8 dígitos, hifens, `:` e `.`, "-- Outros", texto repetido, marcação HTML, entrada fora da vigência, cabeçalho); erro com campo ausente
   - Verificar: `just test -p nfe-core --example gerar_ncm`
 
-- [ ] **T3** — tabela NCM embutida e busca no `nfe-core`
+- [x] **T3** — tabela NCM embutida e busca no `nfe-core`
   - Requisitos: R1, R2, R4
-  - Arquivos: `crates/nfe-core/dados/ncm.tsv`, `crates/nfe-core/src/{ncm,texto,municipios,lib}.rs`
+  - Arquivos: `crates/nfe-core/dados/ncm.tsv`, `crates/nfe-core/src/{ncm,texto,municipios,lib}.rs`, `.pre-commit-config.yaml`
   - Teste: CA1, CA3, CA4, CA5; busca em menos de 50 ms
   - Verificar: `just test -p nfe-core ncm`
 
@@ -46,3 +46,4 @@ Cada tarefa é um commit, deixa `just check` verde ao terminar e tem um teste qu
 
 ## Notas de desvio
 <!-- T#: o que mudou em relação ao plano e por quê -->
+- T3: o TSV gerado do JSON de 18/12/2026 tem 2,97 MB (10.516 códigos), acima da estimativa de 1 a 2 MB; sem compactação, como decidido com a pessoa responsável. O hook `check-added-large-files` (500 KB) ganhou exceção só para `crates/nfe-core/dados/ncm.tsv`.

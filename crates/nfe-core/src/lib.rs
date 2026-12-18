@@ -5,6 +5,7 @@ mod cadastro;
 mod chave;
 mod documento;
 pub mod municipios;
+pub mod ncm;
 mod texto;
 mod tipos;
 mod tributacao;

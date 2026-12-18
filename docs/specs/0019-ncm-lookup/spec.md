@@ -78,3 +78,4 @@ Os critérios de regra (tabela, descrição, busca, gerador) viram testes sem ja
 | Data | Mudança | Motivo |
 |---|---|---|
 | 2026-12-18 | R2 e CA2: entram a subposição de 1º nível (5 dígitos) e a retirada da marcação HTML e do ponto final de cada nível. | No JSON real, a subposição de 5 dígitos ("- Cavalos:") é o que diz de que é o código de 8 abaixo dela, e as descrições têm `<i>`, `<sup>` e `<sub>`; decidido com a pessoa responsável no `/plan`. |
+| 2026-12-18 | Restrição de tamanho: a tabela tem 2,97 MB, não 1 a 2 MB; fica sem compactação, e o hook de arquivos grandes do pre-commit tem exceção para ela. | Medido no TSV gerado do JSON real; decidido com a pessoa responsável na implementação. |

@@ -109,6 +109,17 @@ fn milhar(n: usize) -> String {
     saida
 }
 
+/// Texto para a busca nas tabelas embutidas: sem acento, minúsculo e com hífen, apóstrofo e outra
+/// pontuação como espaço, em espaços simples: "Embu-Guaçu" → "embu guacu",
+/// "Santa Bárbara d'Oeste" → "santa barbara d oeste".
+pub(crate) fn normalizar_busca(texto: &str) -> String {
+    let texto: String = sem_acento_minusculo(texto)
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    texto.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +181,17 @@ mod tests {
         // "José Ávila" com os acentos como caracteres combinantes.
         assert_eq!(sem_acento_minusculo("Jose\u{0301} A\u{0301}vila"), "jose avila");
         assert_eq!(sem_acento_minusculo("Ac\u{0327}u\u{0301}car"), "acucar");
+    }
+
+    #[test]
+    fn normalizar_busca_troca_pontuacao_por_espaco() {
+        assert_eq!(normalizar_busca("Embu-Guaçu"), "embu guacu");
+        assert_eq!(normalizar_busca("  Santa Bárbara d'Oeste "), "santa barbara d oeste");
+        assert_eq!(
+            normalizar_busca("Camisetas (T-shirts), de malha"),
+            "camisetas t shirts de malha"
+        );
+        assert_eq!(normalizar_busca(" - . "), "");
     }
 
     #[test]
