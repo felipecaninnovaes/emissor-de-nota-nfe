@@ -39,7 +39,7 @@ Cada tarefa: um commit, `just check` verde ao terminar, um teste que a prova.
     - em `emissao.rs`: `ca4_texto_da_linha_normalizado`, `ca5_inf_ad_prod_longo_na_linha_2_sem_reservar`, `ca6_inf_ad_prod_com_caractere_fora_do_leiaute`, `ca8_reenvio_com_o_texto_do_formulario`, `ca9_revisao_com_o_inf_ad_prod_do_xml` e `ca11_auditoria_sem_o_texto_dos_itens`.
   - Verificar: `just test -p emissor-nfe --test emissao`
 
-- [ ] **T6** — `infAdProd` em cinza no DANFE
+- [x] **T6** — `infAdProd` em cinza no DANFE
   - Requisitos: R8
   - Arquivos: `crates/nfe-pdf/src/danfe.rs`
   - Teste: `danfe::tests::ca10_inf_ad_prod_em_cinza_abaixo_da_descricao`

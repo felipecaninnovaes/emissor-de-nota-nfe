@@ -128,6 +128,9 @@ pub(crate) enum Alinhamento {
 pub(crate) enum Linha {
     /// Texto corrido, que quebra na largura da coluna.
     Texto(String, Alinhamento),
+    /// O `infAdProd` do item: texto corrido à esquerda, que quebra como o [`Linha::Texto`], na
+    /// mesma fonte e tamanho, desenhado em cinza (spec 0018, R8).
+    Info(String),
     /// Grupos que ficam juntos numa linha se couberem; se não, um por linha, sem partir nenhum
     /// ("[NCM 61091000] [cClassTrib 000001]").
     Grupos(Vec<String>),
@@ -158,7 +161,7 @@ fn descricao_do_item(it: &ItemDanfe) -> Vec<Linha> {
         .collect();
     [
         corrido(juntar(&[&it.codigo, &it.descricao], " - "), Alinhamento::Esquerda),
-        corrido(it.info_adicional.clone(), Alinhamento::Esquerda),
+        (!it.info_adicional.is_empty()).then(|| Linha::Info(it.info_adicional.clone())),
         (!grupos.is_empty()).then_some(Linha::Grupos(grupos)),
     ]
     .into_iter()
@@ -455,6 +458,7 @@ pub(crate) fn arrumar(linhas: Vec<Linha>, util: f32, medir: &impl Fn(&str) -> f3
             Linha::Texto(t, a) => {
                 saida.extend(quebrar(&t, util, medir).into_iter().map(|l| Linha::Texto(l, a)));
             }
+            Linha::Info(t) => saida.extend(quebrar(&t, util, medir).into_iter().map(Linha::Info)),
             Linha::Grupos(grupos) => {
                 let juntos = grupos.join(" ");
                 let separados = if medir(&juntos) <= util { vec![juntos] } else { grupos };
@@ -593,6 +597,8 @@ struct Registro {
     /// Linhas de informações complementares e do fisco desenhadas na folha.
     complementares: Vec<String>,
     fisco: Vec<String>,
+    /// Linhas desenhadas em cinza (o `infAdProd` dos itens, spec 0018, R8).
+    cinzas: Vec<String>,
 }
 
 /// Desenha numa folha; sem superfície, só mede (para saber onde os quadros acabam antes de
@@ -616,6 +622,11 @@ impl Pintor<'_, '_> {
 
     fn preto(&mut self) {
         self.preencher(luma::Color::black().into());
+    }
+
+    /// Cinza do `infAdProd` (spec 0018, R8): mais claro que o preto do resto, legível impresso.
+    fn cinza(&mut self) {
+        self.preencher(luma::Color::new(100).into());
     }
 
     fn contorno(&mut self, pb: PathBuilder, tracejado: bool) {
@@ -1262,6 +1273,12 @@ fn itens(p: &mut Pintor, titulo: &str, mut y: f32, linhas: &[LinhaItem]) -> f32 
                     Linha::Texto(t, a) => {
                         p.alinhado(x + MARGEM_CELULA, util, base, &f.conteudo, TAMANHO_ITEM, *a, t);
                     }
+                    Linha::Info(t) => {
+                        p.cinza();
+                        p.texto(x + MARGEM_CELULA, base, &f.conteudo, TAMANHO_ITEM, t);
+                        p.reg.cinzas.push(t.clone());
+                        p.preto();
+                    }
                     Linha::Pontilhado(trechos) => p.pontilhado(x + MARGEM_CELULA, util, base, trechos),
                     Linha::Grupos(grupos) => {
                         let t = grupos.join(" ");
@@ -1604,7 +1621,7 @@ mod tests {
     /// O texto de uma linha de célula; cada trecho de pontilhado vira "rótulo valor".
     fn escrita(l: &Linha) -> String {
         match l {
-            Linha::Texto(t, _) => t.clone(),
+            Linha::Texto(t, _) | Linha::Info(t) => t.clone(),
             Linha::Grupos(g) => g.join(" "),
             Linha::Pontilhado(trechos) => trechos
                 .iter()
@@ -1840,6 +1857,43 @@ mod tests {
     fn registro(proc: &str) -> Option<Vec<Registro>> {
         let fontes = fontes_ou_pula()?;
         Some(gerar_com_registro(proc, &fontes, false).unwrap().1)
+    }
+
+    /// Spec 0018, CA10: o `infAdProd` sai abaixo da descrição, na mesma fonte e tamanho, desenhado
+    /// em cinza; o código, a descrição e o resto da célula continuam em preto. O item sem a tag não
+    /// ganha linha a mais, e o texto longo quebra na coluna.
+    #[test]
+    fn ca10_inf_ad_prod_em_cinza_abaixo_da_descricao() {
+        let it = &ler(&proc_regime_normal()).unwrap().itens[0];
+        assert_eq!(
+            descricao_do_item(it),
+            [
+                Linha::Texto("001 - Produto de teste".into(), Alinhamento::Esquerda),
+                Linha::Info("Lote 42".into()),
+                Linha::Grupos(vec!["[NCM 61091000]".into(), "[cClassTrib 000001]".into()]),
+            ]
+        );
+        assert!(
+            !descricao_do_item(&ler(PROC).unwrap().itens[0])
+                .iter()
+                .any(|l| matches!(l, Linha::Info(_)))
+        );
+        let medir = |s: &str| s.chars().count() as f32 * 0.1;
+        let longa = arrumar(vec![Linha::Info("VEICULO PLACA CNR 2E38 ".repeat(3))], 2.5, &medir);
+        assert!(
+            longa.len() > 1 && longa.iter().all(|l| matches!(l, Linha::Info(_))),
+            "{longa:?}"
+        );
+
+        let Some(folhas) = registro(&proc_regime_normal()) else {
+            return;
+        };
+        assert_eq!(folhas[0].cinzas, ["Lote 42"]);
+        assert!(folhas[0].tem("Lote 42") && folhas[0].tem("001 - Produto de teste"));
+        let Some(sem) = registro(PROC) else {
+            return;
+        };
+        assert!(sem[0].cinzas.is_empty());
     }
 
     /// Spec 0007, CA1: o canhoto só na 1ª folha.
