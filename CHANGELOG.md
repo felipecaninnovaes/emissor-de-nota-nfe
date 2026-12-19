@@ -4,6 +4,8 @@ Todas as mudanças relevantes para usuários deste projeto. Formato baseado em [
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 - Informações adicionais do produto (`infAdProd`): texto padrão opcional no cadastro do produto e um campo em cada linha da emissão, que começa com o texto do produto e pode ser editado ou apagado (por exemplo, número de série, lote ou garantia). "Aplicar a todos" copia o texto de uma linha para as outras. O texto vai no `infAdProd` do item, aparece na revisão e sai no DANFE abaixo da descrição, em cinza. Texto com mais de 500 caracteres ou com caractere que a NF-e não aceita é recusado antes de reservar o número.
 - NCM pela tabela do Siscomex no cadastro de produto: o campo NCM busca por código ou pela descrição da mercadoria e mostra a descrição do código embaixo dele, ou um aviso se o código não está na tabela (o produto ainda pode ser salvo). A descrição também aparece como dica no NCM da lista de produtos e na busca de produto da emissão.
